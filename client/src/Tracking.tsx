@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
 Check,
@@ -22,6 +22,7 @@ type OrderT,
 type Settings,
 } from "./lib";
 import { useLocale } from "./i18n";
+import { trackPurchase } from "./pixels";
 
 const FIELDS = actionFields<typeof Actions>();
 
@@ -341,6 +342,14 @@ export function OrderCard({ order, settings }: { order: OrderT; settings: Settin
               </dd>
             </div>
           )}
+          {order.orderBumpCents > 0 && (
+            <div className="flex justify-between">
+              <dt className="text-[var(--dim)]">
+                {t("track.orderBumpLine", { title: order.orderBumpTitle || "Order bump" })}
+              </dt>
+              <dd className="font-semibold">+ {money(order.orderBumpCents)}</dd>
+            </div>
+          )}
           <div className="flex justify-between">
             <dt className="text-[var(--dim)]">{t("track.shippingLine", { name: order.shippingName })}</dt>
             <dd className="font-semibold">
@@ -464,6 +473,27 @@ export function OrderPage({ code, settings }: { code: string; settings: Settings
     queryFn: () => api.getOrder({ code }),
     refetchInterval: 30_000,
   });
+  // Evento de compra dos pixels (Admin > Anúncios / Pixels): dispara
+  // UMA vez por pedido, quando a página de pedido confirmado carrega,
+  // com o valor total em R$ (o total é guardado em centavos de real).
+  // A trava em sessionStorage impede duplicar no refetch de 30s ou ao
+  // recarregar a página.
+  const order = q.data?.order ?? null;
+  useEffect(() => {
+    if (!order) return;
+    const key = `vf-purchase-${order.code}`;
+    try {
+      if (sessionStorage.getItem(key)) return;
+      sessionStorage.setItem(key, "1");
+    } catch {
+      /* sem storage, dispara mesmo assim uma vez por montagem */
+    }
+    trackPurchase(settings.adPixels, {
+      valueBRL: order.totalCents / 100,
+      currency: "BRL",
+      transactionId: order.code,
+    });
+  }, [order?.code]);
   return (
     <PageShell settings={settings}>
       {q.isPending && <p className="py-10 text-center text-[var(--dim)]">{t("track.loading")}</p>}

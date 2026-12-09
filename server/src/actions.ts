@@ -44,6 +44,59 @@ const quantityTier = z.object({
   minQty: z.number().int().min(1).max(99),
   percent: z.number().int().min(0).max(90),
 });
+// Pixels de anúncio (Admin > Anúncios / Pixels). Todos opcionais e
+// vazios por padrão: sem ID, nenhum script é carregado. Regras de
+// formato (mesmas do cliente em client/src/pixels.ts):
+// - Meta Pixel: só números (ex.: 123456789012345).
+// - Google Ads / Google Tag: AW- + dígitos (ex.: AW-123456789) ou
+//   G- + letras/dígitos (ex.: G-ABC1234567).
+// - TikTok Pixel: letras e dígitos (ex.: C1234567890123456).
+const adPixelsSchema = z.object({
+  metaPixelId: z.string().max(30).default(""),
+  googleAdsId: z.string().max(30).default(""),
+  tiktokPixelId: z.string().max(30).default(""),
+});
+const DEFAULT_AD_PIXELS: z.infer<typeof adPixelsSchema> = {
+  metaPixelId: "",
+  googleAdsId: "",
+  tiktokPixelId: "",
+};
+export function validateAdPixels(p: z.infer<typeof adPixelsSchema>): string | null {
+  const meta = p.metaPixelId.trim();
+  if (meta && !/^\d{5,20}$/.test(meta)) {
+    return "ID do Meta Pixel inválido: use só números (ex.: 123456789012345).";
+  }
+  const g = p.googleAdsId.trim();
+  if (g && !/^(AW-\d{5,12}|G-[A-Z0-9]{5,15})$/i.test(g)) {
+    return "ID do Google Ads inválido: use AW- seguido de números (ex.: AW-123456789) ou G- seguido de letras e números (ex.: G-ABC1234567).";
+  }
+  const tt = p.tiktokPixelId.trim();
+  if (tt && !/^[A-Za-z0-9]{8,32}$/.test(tt)) {
+    return "ID do Pixel do TikTok inválido: use letras e números (ex.: C1234567890123456).";
+  }
+  return null;
+}
+// Order bump (Admin > Order bump): produto extra oferecido no checkout.
+// Desligado por padrão. Quando ligado e o cliente marca a caixinha, o
+// preço é somado ao total do pedido. Regra documentada: o desconto de
+// cupom e o desconto progressivo por quantidade valem SÓ para o produto
+// principal, nunca para o order bump; o order bump também não tem
+// desconto Pix nem entra na comissão do afiliado — o valor vai integral
+// para a loja (o dono vê isso no pedido, em orderBumpCents).
+const orderBumpSchema = z.object({
+  enabled: z.boolean().default(false),
+  title: z.string().max(120).default(""),
+  description: z.string().max(300).default(""),
+  priceCents: z.number().int().min(0).max(100000000).default(0),
+  imageUrl: z.string().max(2000).default(""),
+});
+const DEFAULT_ORDER_BUMP: z.infer<typeof orderBumpSchema> = {
+  enabled: false,
+  title: "",
+  description: "",
+  priceCents: 0,
+  imageUrl: "",
+};
 const supplierCred = z.object({
   enabled: z.boolean(),
   apiKey: z.string().max(500),
@@ -78,6 +131,9 @@ const settingsSchema = z.object({
   stockLeft: z.number().int().min(0).max(100000),
   coupons: z.array(coupon).max(20),
   quantityTiers: z.array(quantityTier).max(10),
+  // Pixels de anúncio e order bump (Admin, editáveis sem mexer em código).
+  adPixels: adPixelsSchema.default({ ...DEFAULT_AD_PIXELS }),
+  orderBump: orderBumpSchema.default({ ...DEFAULT_ORDER_BUMP }),
   shippingOptions: z.array(shippingOption).min(1).max(10),
   whatsapp: z.string().max(30),
   locale: z.string().max(10),
@@ -168,6 +224,8 @@ const DEFAULT_SETTINGS: StoreSettings = {
   countdownMinutes: 15,
   stockLeft: 17,
   coupons: [{ code: "VFSHOP10", percent: 10 }],
+  adPixels: { ...DEFAULT_AD_PIXELS },
+  orderBump: { ...DEFAULT_ORDER_BUMP },
   quantityTiers: [
     { minQty: 1, percent: 0 },
     { minQty: 2, percent: 10 },
@@ -224,6 +282,16 @@ async function loadSettings(ctx: Ctx): Promise<StoreSettings> {
       aliexpress: { ...EMPTY_SUPPLIER, ...(parsed.suppliers?.aliexpress ?? {}) },
       cj: { ...EMPTY_SUPPLIER, ...(parsed.suppliers?.cj ?? {}) },
       dropi: { ...EMPTY_SUPPLIER, ...(parsed.suppliers?.dropi ?? {}) },
+    };
+    // Mesma ideia para pixels e order bump: configurações salvas antes
+    // deles existirem ganham os campos padrão sem apagar o que já tem.
+    merged.adPixels = {
+      ...DEFAULT_AD_PIXELS,
+      ...(parsed.adPixels ?? {}),
+    };
+    merged.orderBump = {
+      ...DEFAULT_ORDER_BUMP,
+      ...(parsed.orderBump ?? {}),
     };
     if (typeof merged.defaultCommissionPercent !== "number") {
       merged.defaultCommissionPercent = DEFAULT_SETTINGS.defaultCommissionPercent;
@@ -725,6 +793,8 @@ const orderShape = z.object({
   quantity: z.number(),
   unitPriceCents: z.number(),
   subtotalCents: z.number(),
+  orderBumpCents: z.number(),
+  orderBumpTitle: z.string(),
   shippingCents: z.number(),
   discountCents: z.number(),
   totalCents: z.number(),
@@ -773,6 +843,8 @@ function toOrder(row: OrderRow): z.infer<typeof orderShape> {
     quantity: row.quantity,
     unitPriceCents: row.unitPriceCents,
     subtotalCents: row.subtotalCents,
+    orderBumpCents: row.orderBumpCents,
+    orderBumpTitle: row.orderBumpTitle,
     shippingCents: row.shippingCents,
     discountCents: row.discountCents,
     totalCents: row.totalCents,
@@ -906,6 +978,7 @@ const catalogShape = z.object({
   rating: z.string(),
   reviewsCount: z.number(),
   active: z.boolean(),
+  sortOrder: z.number(),
   createdAt: z.string(),
 });
 
@@ -938,6 +1011,7 @@ function toCatalog(row: CatalogRow): z.infer<typeof catalogShape> {
     rating: row.rating,
     reviewsCount: row.reviewsCount,
     active: row.active === 1,
+    sortOrder: row.sortOrder,
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -1003,7 +1077,9 @@ async function listSellableProducts(
   const rows = await db
     .select()
     .from(schema.catalogProducts)
-    .orderBy(desc(schema.catalogProducts.id))
+    // Ordem da vitrine definida no Admin (sortOrder); empate mantém a
+    // ordem antiga (mais novos primeiro, pelo id).
+    .orderBy(schema.catalogProducts.sortOrder, desc(schema.catalogProducts.id))
     .limit(200);
   const catalog: SellableProduct[] = rows
     .filter((r) => !onlyActive || r.active === 1)
@@ -1141,7 +1217,15 @@ async function publishImportedToCatalog(
       .slice(2, 6)}`;
   }
   if (slug === MAIN_PRODUCT_SLUG) slug = `${slug}-produto`;
-  await db.insert(schema.catalogProducts).values({ ...values, slug });
+  // Produto novo entra no FIM da vitrine (maior sortOrder que existe);
+  // o dono muda a ordem no Admin com subir/descer.
+  const all = await db
+    .select({ sortOrder: schema.catalogProducts.sortOrder })
+    .from(schema.catalogProducts);
+  const maxOrder = all.reduce((m, r) => Math.max(m, r.sortOrder), 0);
+  await db
+    .insert(schema.catalogProducts)
+    .values({ ...values, slug, sortOrder: maxOrder + 10 });
   return slug;
 }
 
@@ -1413,6 +1497,12 @@ export const Actions = {
         .max(2)
         .default([]),
       affiliateCode: z.string().max(40).default(""),
+      // Order bump: o cliente marcou a caixinha do produto extra no
+      // checkout. O servidor só aceita se o order bump estiver ligado
+      // no Admin e com preço/título válidos; o valor é somado DEPOIS
+      // dos descontos (cupom e quantidade valem só para o produto
+      // principal) e não entra na comissão do afiliado.
+      orderBump: z.boolean().default(false),
       // Which product is being bought: "" or "escova" = the main product
       // (the scrubber, from settings); any other value is the slug of a
       // vitrine product, which has its OWN price/title/photos/checkout
@@ -1528,6 +1618,23 @@ export const Actions = {
         }
       }
       const baseTotal = subtotal - discount + ship.priceCents;
+      // Order bump: valor fechado, somado depois de todos os descontos
+      // do produto principal (quantidade, cupom e frete já estão no
+      // baseTotal). Sem desconto Pix sobre o bump no pagamento único.
+      const bumpEnabled =
+        s.orderBump.enabled &&
+        s.orderBump.priceCents > 0 &&
+        s.orderBump.title.trim().length > 0;
+      let orderBumpCents = 0;
+      let orderBumpTitle = "";
+      if (args.orderBump) {
+        if (!bumpEnabled) {
+          throw new Error("Order bump indisponível no momento.");
+        }
+        orderBumpCents = s.orderBump.priceCents;
+        orderBumpTitle = s.orderBump.title.trim();
+      }
+      const prePixTotal = baseTotal + orderBumpCents;
       const buyer: BuyerInfo = {
         name: args.customerName,
         email: args.email,
@@ -1550,19 +1657,21 @@ export const Actions = {
         // ---- Split payment in two parts (one single order) ----
         const [p1, p2] = args.paymentParts;
         if (!p1 || !p2) throw new Error("Pagamento dividido inválido.");
-        if (p1.amountCents + p2.amountCents !== baseTotal) {
+        if (p1.amountCents + p2.amountCents !== prePixTotal) {
           throw new Error(
             "A soma das duas partes do pagamento precisa fechar exatamente o total do pedido.",
           );
         }
         // The Pix discount applies only to the Pix part(s) of the split.
+        // (No pagamento dividido o desconto Pix incide sobre a parte em
+        // Pix do total combinado, incluindo o order bump se houver.)
         const charged = args.paymentParts.map((p) =>
           p.method === "pix" && s.pixDiscountPercent > 0
             ? Math.round(p.amountCents * (1 - s.pixDiscountPercent / 100))
             : p.amountCents,
         );
         total = charged.reduce((a, b) => a + b, 0);
-        discount += baseTotal - total;
+        discount += prePixTotal - total;
         const results: PaymentResult[] = [];
         for (let i = 0; i < args.paymentParts.length; i++) {
           const part = args.paymentParts[i];
@@ -1598,21 +1707,25 @@ export const Actions = {
         paymentMethodStored = "dividido";
       } else {
         // ---- Single payment (previous behavior) ----
+        // Desconto Pix só sobre o produto principal: o order bump é
+        // valor fechado e entra integral no total.
         total = baseTotal;
         if (args.paymentMethod === "pix" && s.pixDiscountPercent > 0) {
           total = Math.round(total * (1 - s.pixDiscountPercent / 100));
         }
+        total += orderBumpCents;
         const payment = await createPayment(sPay, args.paymentMethod, code, total, buyer);
         paymentStatus = payment.status;
         paymentInfo = payment.info;
         paymentMethodStored = args.paymentMethod;
       }
 
-      // Financial snapshot of this sale: fee (Admin-configured %), the
-      // affiliate's gain and the owner's profit. Without an affiliate,
-      // the fee is still recorded and the rest is the owner's.
+      // Financial snapshot of this sale: fee (Admin-configured %) and
+      // affiliate commission are computed on the MAIN product's charged
+      // total only — the order bump goes 100% to the owner.
+      const mainChargedTotal = Math.max(0, total - orderBumpCents);
       let affiliateGainCents = 0;
-      let feeCents = Math.round((total * s.feePercent) / 100);
+      let feeCents = Math.round((mainChargedTotal * s.feePercent) / 100);
       let ownerProfitCents = total - feeCents;
       if (affiliateUsed) {
         const perUnit = affiliateEconomics({
@@ -1623,7 +1736,7 @@ export const Actions = {
         });
         const markupTotal = perUnit.markupCents * args.quantity;
         const commissionTotal = Math.round(
-          (total * affiliateCommissionPercent) / 100,
+          (mainChargedTotal * affiliateCommissionPercent) / 100,
         );
         affiliateGainCents = Math.max(
           0,
@@ -1658,6 +1771,8 @@ export const Actions = {
           quantity: args.quantity,
           unitPriceCents: unitPrice,
           subtotalCents: subtotal,
+          orderBumpCents,
+          orderBumpTitle,
           shippingCents: ship.priceCents,
           discountCents: discount,
           totalCents: total,
@@ -1763,10 +1878,21 @@ export const Actions = {
     handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
       const s = await loadSettings(ctx);
       assertAdmin(s, args.pin);
+      // Pixels: formato inválido não salva nada (o Admin também valida
+      // antes de enviar; aqui é a garantia do servidor).
+      const pixelError = validateAdPixels(args.settings.adPixels);
+      if (pixelError) throw new Error(pixelError);
+      // VFSHOP10 é o cupom da promoção e nunca some: se o Admin enviar
+      // a lista sem ele, ele volta com 10% no final da lista.
+      const coupons = [...args.settings.coupons];
+      if (!coupons.some((c) => c.code.trim().toUpperCase() === "VFSHOP10")) {
+        coupons.push({ code: "VFSHOP10", percent: 10 });
+      }
       const keepSecret = (incoming: string, current: string) =>
         incoming.trim() === "" ? current : incoming.trim();
       const next: StoreSettings = {
         ...args.settings,
+        coupons,
         adminPin: args.settings.newPin.trim()
           ? args.settings.newPin.trim()
           : s.adminPin,
@@ -3683,9 +3809,52 @@ export const Actions = {
       const rows = await db
         .select()
         .from(schema.catalogProducts)
-        .orderBy(desc(schema.catalogProducts.id))
+        .orderBy(schema.catalogProducts.sortOrder, desc(schema.catalogProducts.id))
         .limit(200);
       return { products: rows.map(toCatalog) };
+    },
+  }),
+
+  moveCatalogProduct: defineAction({
+    description:
+      "Moves one vitrine product up or down in the showcase order (Admin, PIN required). The order is saved in sortOrder and is respected by the vitrine page (#/vitrine) and by the Admin list. The main product (escova) is always first and is not moved.",
+    request: z.object({
+      pin: z.string().min(1).max(40),
+      id: z.number().int().positive(),
+      direction: z.enum(["up", "down"]),
+    }),
+    response: okResponse,
+    handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
+      const s = await loadSettings(ctx);
+      assertAdmin(s, args.pin);
+      const db = ctx.db<typeof schema>();
+      const rows = await db
+        .select()
+        .from(schema.catalogProducts)
+        .orderBy(schema.catalogProducts.sortOrder, desc(schema.catalogProducts.id));
+      const idx = rows.findIndex((r) => r.id === args.id);
+      if (idx < 0) throw new Error("Produto da vitrine não encontrado.");
+      const swapIdx = args.direction === "up" ? idx - 1 : idx + 1;
+      if (swapIdx < 0 || swapIdx >= rows.length) {
+        throw new Error("O produto já está no limite dessa direção.");
+      }
+      // Reordena a lista inteira com passos de 10: simples, sem empate.
+      const next = [...rows];
+      const item = next[idx];
+      const other = next[swapIdx];
+      if (!item || !other) throw new Error("Produto da vitrine não encontrado.");
+      next[idx] = other;
+      next[swapIdx] = item;
+      for (let i = 0; i < next.length; i++) {
+        const row = next[i];
+        if (!row) continue;
+        await db
+          .update(schema.catalogProducts)
+          .set({ sortOrder: (i + 1) * 10 })
+          .where(eq(schema.catalogProducts.id, row.id));
+      }
+      ctx.invalidateQueries();
+      return { ok: true as const };
     },
   }),
 

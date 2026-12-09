@@ -112,6 +112,9 @@ export const FIELDS = {
       "name": "affiliateCode",
       "maxLength": 40
     },
+    "orderBump": {
+      "name": "orderBump"
+    },
     "productSlug": {
       "name": "productSlug",
       "maxLength": 80
@@ -248,6 +251,44 @@ export const FIELDS = {
           "step": 1,
           "min": 0,
           "max": 90
+        }
+      },
+      "adPixels": {
+        "metaPixelId": {
+          "name": "metaPixelId",
+          "maxLength": 30
+        },
+        "googleAdsId": {
+          "name": "googleAdsId",
+          "maxLength": 30
+        },
+        "tiktokPixelId": {
+          "name": "tiktokPixelId",
+          "maxLength": 30
+        }
+      },
+      "orderBump": {
+        "enabled": {
+          "name": "enabled"
+        },
+        "title": {
+          "name": "title",
+          "maxLength": 120
+        },
+        "description": {
+          "name": "description",
+          "maxLength": 300
+        },
+        "priceCents": {
+          "name": "priceCents",
+          "type": "number",
+          "step": 1,
+          "min": 0,
+          "max": 100000000
+        },
+        "imageUrl": {
+          "name": "imageUrl",
+          "maxLength": 2000
         }
       },
       "shippingOptions": {
@@ -746,6 +787,24 @@ export const FIELDS = {
       "minLength": 1,
       "required": true,
       "maxLength": 40
+    }
+  },
+  "moveCatalogProduct": {
+    "pin": {
+      "name": "pin",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 40
+    },
+    "id": {
+      "name": "id",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "direction": {
+      "name": "direction"
     }
   },
   "updateCatalogProduct": {

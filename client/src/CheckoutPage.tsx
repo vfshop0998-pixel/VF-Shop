@@ -27,6 +27,7 @@ Footer,
 Logo,
 WhatsAppSupport,
 galleryOf,
+resolveMedia,
 tierPercentFor,
 useCountdown,
 type Settings,
@@ -156,6 +157,9 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
   const [couponInput, setCouponInput] = useState("");
   const [coupon, setCoupon] = useState<{ code: string; percent: number } | null>(null);
   const [couponMsg, setCouponMsg] = useState("");
+  // Order bump (Admin > Order bump): produto extra opcional, marcado
+  // por padrão quando está ligado no Admin; o cliente pode desmarcar.
+  const [bumpChecked, setBumpChecked] = useState(true);
   const [method, setMethod] = useState<Method>("pix");
   // Split payment: one order paid in two parts (two cards, Pix + card, …).
   const [split, setSplit] = useState(false);
@@ -187,7 +191,13 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
   const tierDiscount = Math.round((subtotal * tierPct) / 100);
   const discount = coupon ? Math.round(((subtotal - tierDiscount) * coupon.percent) / 100) : 0;
   const shipCents = ship?.priceCents ?? 0;
-  const totalBeforePix = subtotal - tierDiscount - discount + shipCents;
+  // Order bump: valor fechado, somado depois de quantidade/cupom/frete.
+  // Cupom e desconto por quantidade valem só para o produto principal.
+  const bump = settings.orderBump;
+  const bumpActive =
+    bump.enabled && bump.priceCents > 0 && bump.title.trim().length > 0;
+  const bumpCents = bumpActive && bumpChecked ? bump.priceCents : 0;
+  const totalBeforePix = subtotal - tierDiscount - discount + shipCents + bumpCents;
   const tiers = [...settings.quantityTiers].sort((a, b) => a.minQty - b.minQty);
   const activeTier = tiers.reduce(
     (acc, t) => (qty >= t.minQty && t.minQty >= acc.minQty ? t : acc),
@@ -195,10 +205,12 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
   );
   const total = useMemo(
     () =>
+      // Desconto Pix só sobre o produto principal; o order bump entra
+      // integral no total (mesma regra do servidor).
       effMethod === "pix" && settings.pixDiscountPercent > 0
-        ? Math.round(totalBeforePix * (1 - settings.pixDiscountPercent / 100))
+        ? Math.round((totalBeforePix - bumpCents) * (1 - settings.pixDiscountPercent / 100)) + bumpCents
         : totalBeforePix,
-    [effMethod, totalBeforePix, settings.pixDiscountPercent],
+    [effMethod, totalBeforePix, bumpCents, settings.pixDiscountPercent],
   );
   // Split payment math: the two parts are shares of totalBeforePix and must
   // add up to it exactly; the Pix discount applies only to Pix part(s).
@@ -251,6 +263,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
         quantity: qty,
         shippingId,
         couponCode: coupon?.code ?? "",
+        orderBump: bumpActive && bumpChecked,
         paymentMethod: effMethod,
         paymentParts: split
           ? [
@@ -494,11 +507,57 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
                 </p>
               )}
 
+              {/* Order bump: produto extra opcional, marcado por padrão */}
+              {bumpActive && (
+                <label
+                  className={`mt-4 flex cursor-pointer gap-3 rounded-xl border-2 p-3.5 ${
+                    bumpChecked ? "border-[var(--accent)] bg-[var(--accent)]/5" : "border-[var(--border)]"
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={bumpChecked}
+                    onChange={(e) => setBumpChecked(e.target.checked)}
+                    className="mt-0.5 h-5 w-5 shrink-0 accent-[#0b7ab8]"
+                    aria-label={tr("checkout.bumpAria", { title: bump.title })}
+                  />
+                  {bump.imageUrl.trim() ? (
+                    <img
+                      src={resolveMedia(bump.imageUrl.trim())}
+                      alt=""
+                      className="h-16 w-16 shrink-0 rounded-lg object-cover"
+                      loading="lazy"
+                    />
+                  ) : null}
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-extrabold leading-snug">
+                      {tr("checkout.bumpOffer")} {bump.title}
+                    </span>
+                    {bump.description.trim() ? (
+                      <span className="mt-0.5 block text-sm leading-snug text-[var(--dim)]">
+                        {bump.description}
+                      </span>
+                    ) : null}
+                    <span className="font-display mt-1 block font-black">
+                      + {money(bump.priceCents)}
+                    </span>
+                  </span>
+                </label>
+              )}
+
               <dl className="mt-4 space-y-1.5 text-sm">
                 <div className="flex justify-between">
                   <dt className="text-[var(--dim)]">{tr("checkout.subtotal")}</dt>
                   <dd className="font-semibold">{money(subtotal)}</dd>
                 </div>
+                {bumpCents > 0 && (
+                  <div className="flex justify-between">
+                    <dt className="text-[var(--dim)]">
+                      {tr("checkout.bumpLine", { title: bump.title })}
+                    </dt>
+                    <dd className="font-semibold">+ {money(bumpCents)}</dd>
+                  </div>
+                )}
                 {tierDiscount > 0 && (
                   <div className="flex justify-between text-emerald-600">
                     <dt>{tr("checkout.qtyDiscount", { qty, p: tierPct })}</dt>

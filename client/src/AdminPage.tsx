@@ -51,6 +51,7 @@ type OrderT,
 } from "./lib";
 import { OrderTimeline } from "./Tracking";
 import { useLocale } from "./i18n";
+import { validateAdPixels } from "./pixels";
 
 const FIELDS = actionFields<typeof Actions>();
 
@@ -544,6 +545,10 @@ function SettingsForm({ pin, initial }: { pin: string; initial: AdminSettings })
   );
   const [newPin, setNewPin] = useState("");
   const [msg, setMsg] = useState("");
+  // Validação ao vivo dos pixels: ID com formato errado não deixa salvar.
+  const pixelErrors = validateAdPixels(s.adPixels);
+  const pixelsValid =
+    !pixelErrors.metaPixelId && !pixelErrors.googleAdsId && !pixelErrors.tiktokPixelId;
   const set = <K extends keyof AdminSettings>(k: K, v: AdminSettings[K]) =>
     setS((prev) => ({ ...prev, [k]: v }));
 
@@ -820,14 +825,20 @@ function SettingsForm({ pin, initial }: { pin: string; initial: AdminSettings })
                 className={`${inputCls} max-w-[100px]`}
               />
               <span className="text-sm font-semibold">% OFF</span>
-              <button
-                type="button"
-                aria-label={`Excluir cupom ${c.code}`}
-                onClick={() => set("coupons", s.coupons.filter((_, j) => j !== i))}
-                className="flex h-10 w-10 items-center justify-center rounded-lg border border-red-200 text-red-600"
-              >
-                <Trash2 size={16} />
-              </button>
+              {c.code.trim().toUpperCase() === "VFSHOP10" ? (
+                <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700">
+                  {t("admin.couponProtected")}
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  aria-label={`Excluir cupom ${c.code}`}
+                  onClick={() => set("coupons", s.coupons.filter((_, j) => j !== i))}
+                  className="flex h-10 w-10 items-center justify-center rounded-lg border border-red-200 text-red-600"
+                >
+                  <Trash2 size={16} />
+                </button>
+              )}
             </div>
           ))}
           <button
@@ -837,6 +848,7 @@ function SettingsForm({ pin, initial }: { pin: string; initial: AdminSettings })
           >
             <Plus size={15} /> Novo cupom
           </button>
+          <p className="text-xs text-[var(--dim)]">{t("admin.couponNote")}</p>
 
           <p className={`${labelCls} pt-3`}>Opções de frete</p>
           {s.shippingOptions.map((o, i) => (
@@ -888,6 +900,71 @@ function SettingsForm({ pin, initial }: { pin: string; initial: AdminSettings })
           >
             <Plus size={15} /> Nova opção de frete
           </button>
+        </div>
+      </section>
+
+      <section className={sectionCls}>
+        <h2 className={h2Cls}>{t("admin.pixelsTitle")}</h2>
+        <p className="mt-1 text-sm text-[var(--dim)]">{t("admin.pixelsSub")}</p>
+        <div className="mt-4 space-y-4">
+          <div>
+            <label htmlFor="s-meta-pixel" className={labelCls}>{t("admin.pixelsMeta")}</label>
+            <input {...FIELDS.updateSettings.settings.adPixels.metaPixelId} id="s-meta-pixel" value={s.adPixels.metaPixelId} onChange={(e) => set("adPixels", { ...s.adPixels, metaPixelId: e.target.value.trim() })} placeholder="123456789012345" inputMode="numeric" className={inputCls} />
+            <p className="mt-1 text-xs text-[var(--dim)]">{t("admin.pixelsMetaHelp")}</p>
+            {pixelErrors.metaPixelId && (
+              <p role="alert" className="mt-1 text-xs font-semibold text-red-600">{pixelErrors.metaPixelId}</p>
+            )}
+          </div>
+          <div>
+            <label htmlFor="s-google-ads" className={labelCls}>{t("admin.pixelsGoogle")}</label>
+            <input {...FIELDS.updateSettings.settings.adPixels.googleAdsId} id="s-google-ads" value={s.adPixels.googleAdsId} onChange={(e) => set("adPixels", { ...s.adPixels, googleAdsId: e.target.value.trim() })} placeholder="AW-123456789" className={inputCls} />
+            <p className="mt-1 text-xs text-[var(--dim)]">{t("admin.pixelsGoogleHelp")}</p>
+            {pixelErrors.googleAdsId && (
+              <p role="alert" className="mt-1 text-xs font-semibold text-red-600">{pixelErrors.googleAdsId}</p>
+            )}
+          </div>
+          <div>
+            <label htmlFor="s-tiktok-pixel" className={labelCls}>{t("admin.pixelsTiktok")}</label>
+            <input {...FIELDS.updateSettings.settings.adPixels.tiktokPixelId} id="s-tiktok-pixel" value={s.adPixels.tiktokPixelId} onChange={(e) => set("adPixels", { ...s.adPixels, tiktokPixelId: e.target.value.trim() })} placeholder="C1234567890123456" className={inputCls} />
+            <p className="mt-1 text-xs text-[var(--dim)]">{t("admin.pixelsTiktokHelp")}</p>
+            {pixelErrors.tiktokPixelId && (
+              <p role="alert" className="mt-1 text-xs font-semibold text-red-600">{pixelErrors.tiktokPixelId}</p>
+            )}
+          </div>
+          <p className="text-xs text-[var(--dim)]">{t("admin.pixelsNote")}</p>
+        </div>
+      </section>
+
+      <section className={sectionCls}>
+        <h2 className={h2Cls}>{t("admin.bumpTitle")}</h2>
+        <p className="mt-1 text-sm text-[var(--dim)]">{t("admin.bumpSub")}</p>
+        <div className="mt-4 space-y-4">
+          <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm font-semibold">
+            <input type="checkbox" checked={s.orderBump.enabled} onChange={(e) => set("orderBump", { ...s.orderBump, enabled: e.target.checked })} className="h-5 w-5 accent-[#0b7ab8]" />
+            {t("admin.bumpEnabled")}
+          </label>
+          <div>
+            <label htmlFor="s-bump-title" className={labelCls}>{t("admin.bumpProductTitle")}</label>
+            <input {...FIELDS.updateSettings.settings.orderBump.title} id="s-bump-title" value={s.orderBump.title} onChange={(e) => set("orderBump", { ...s.orderBump, title: e.target.value })} placeholder="Ex.: Kit de panos de microfibra (3 un.)" className={inputCls} />
+          </div>
+          <div>
+            <label htmlFor="s-bump-desc" className={labelCls}>{t("admin.bumpDesc")}</label>
+            <textarea {...FIELDS.updateSettings.settings.orderBump.description} id="s-bump-desc" value={s.orderBump.description} onChange={(e) => set("orderBump", { ...s.orderBump, description: e.target.value })} placeholder="Ex.: Leve junto e deixe a limpeza ainda mais completa." rows={2} className={inputCls} />
+          </div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label htmlFor="s-bump-price" className={labelCls}>{t("admin.bumpPrice")}</label>
+              <input {...FIELDS.updateSettings.settings.orderBump.priceCents} id="s-bump-price" type="number" step="0.01" min="0" value={s.orderBump.priceCents / 100} onChange={(e) => set("orderBump", { ...s.orderBump, priceCents: Math.max(0, Math.round(Number(e.target.value) * 100)) || 0 })} className={inputCls} />
+            </div>
+            <div>
+              <label htmlFor="s-bump-img" className={labelCls}>{t("admin.bumpImage")}</label>
+              <input {...FIELDS.updateSettings.settings.orderBump.imageUrl} id="s-bump-img" value={s.orderBump.imageUrl} onChange={(e) => set("orderBump", { ...s.orderBump, imageUrl: e.target.value })} placeholder="https://…/imagem.jpg ou asset:hero" className={inputCls} />
+            </div>
+          </div>
+          {s.orderBump.imageUrl.trim() && (
+            <img src={resolveMedia(s.orderBump.imageUrl.trim())} alt={t("admin.bumpPreviewAlt")} className="h-24 w-24 rounded-xl border border-[var(--border)] object-cover" loading="lazy" />
+          )}
+          <p className="text-xs text-[var(--dim)]">{t("admin.bumpNote")}</p>
         </div>
       </section>
 
@@ -1076,12 +1153,17 @@ function SettingsForm({ pin, initial }: { pin: string; initial: AdminSettings })
       )}
       <button
         type="button"
-        disabled={save.isPending}
+        disabled={save.isPending || !pixelsValid}
         onClick={() => save.mutate()}
         className="font-display flex min-h-13 w-full items-center justify-center gap-2 rounded-full bg-[var(--accent)] py-3.5 text-lg font-black uppercase text-white disabled:opacity-60"
       >
         <Save size={20} /> {save.isPending ? "Salvando…" : "Salvar configurações"}
       </button>
+      {!pixelsValid && (
+        <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">
+          {t("admin.pixelsInvalidSave")}
+        </p>
+      )}
     </div>
   );
 }
@@ -1845,13 +1927,21 @@ function ImportsPanel({ pin }: { pin: string }) {
 
 type CatalogAdmin = ApiResponse<typeof api, "listCatalogAdmin">["products"][number];
 
-function CatalogRowEditor({ pin, product }: { pin: string; product: CatalogAdmin }) {
+function CatalogRowEditor({ pin, product, index, total }: { pin: string; product: CatalogAdmin; index: number; total: number }) {
   const queryClient = useQueryClient();
   const [title, setTitle] = useState(product.title);
   const [price, setPrice] = useState(String(product.priceCents / 100));
   const [compareAt, setCompareAt] = useState(String(product.compareAtCents / 100));
   const [active, setActive] = useState(product.active);
   const [msg, setMsg] = useState("");
+  const move = useMutation({
+    mutationFn: (direction: "up" | "down") =>
+      api.moveCatalogProduct({ pin, id: product.id, direction }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["admin-catalog"] });
+    },
+    onError: (e) => setMsg(e instanceof Error ? e.message : "Erro ao mudar a ordem."),
+  });
   const save = useMutation({
     mutationFn: () =>
       api.updateCatalogProduct({
@@ -1905,6 +1995,28 @@ function CatalogRowEditor({ pin, product }: { pin: string; product: CatalogAdmin
           <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} className="h-5 w-5 accent-[#0b7ab8]" />
           Ativo na vitrine
         </label>
+        <span className="flex items-center gap-1" role="group" aria-label="Ordem na vitrine">
+          <button
+            type="button"
+            disabled={index === 0 || move.isPending}
+            onClick={() => move.mutate("up")}
+            aria-label={`Subir ${product.title} na vitrine`}
+            title="Subir na vitrine"
+            className="flex h-11 w-11 items-center justify-center rounded-lg border-2 border-[var(--border)] text-[var(--dim)] disabled:opacity-40"
+          >
+            <ArrowUp size={18} />
+          </button>
+          <button
+            type="button"
+            disabled={index >= total - 1 || move.isPending}
+            onClick={() => move.mutate("down")}
+            aria-label={`Descer ${product.title} na vitrine`}
+            title="Descer na vitrine"
+            className="flex h-11 w-11 items-center justify-center rounded-lg border-2 border-[var(--border)] text-[var(--dim)] disabled:opacity-40"
+          >
+            <ArrowDown size={18} />
+          </button>
+        </span>
         <button
           type="button"
           disabled={!title.trim() || save.isPending}
@@ -1935,6 +2047,7 @@ function CatalogRowEditor({ pin, product }: { pin: string; product: CatalogAdmin
 }
 
 function CatalogPanel({ pin }: { pin: string }) {
+  const { t } = useLocale();
   const list = useQuery({
     queryKey: ["admin-catalog", pin],
     queryFn: () => api.listCatalogAdmin({ pin }),
@@ -1952,6 +2065,9 @@ function CatalogPanel({ pin }: { pin: string }) {
         afiliado — a página pública de vendas não tem nenhuma entrada para
         ela.
       </p>
+      <p className="mt-1 text-sm text-[var(--dim)]">
+        {t("admin.catalogOrderNote")}
+      </p>
       {list.isPending && <p className="py-4 text-[var(--dim)]">Carregando a vitrine…</p>}
       {list.isError && (
         <p role="alert" className="mt-3 rounded-xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">
@@ -1965,8 +2081,8 @@ function CatalogPanel({ pin }: { pin: string }) {
         </p>
       )}
       <div className="mt-4 space-y-3">
-        {list.data?.products.map((p) => (
-          <CatalogRowEditor key={p.id} pin={pin} product={p} />
+        {list.data?.products.map((p, i) => (
+          <CatalogRowEditor key={p.id} pin={pin} product={p} index={i} total={list.data?.products.length ?? 0} />
         ))}
       </div>
     </section>

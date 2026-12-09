@@ -10,6 +10,7 @@ import { AffiliateSignupPage } from "./AffiliateSignupPage";
 import { VitrinePage } from "./VitrinePage";
 import { ProductPage } from "./ProductPage";
 import { LocaleProvider } from "./i18n";
+import { trackPageView, type AdPixels } from "./pixels";
 
 /**
  * Affiliate attribution: a sales link looks like `#/?ref=CODE`. When a
@@ -55,6 +56,18 @@ export function App() {
     queryFn: () => api.getStore({}),
   });
   const rate = store.data?.settings.usdRate ?? 5;
+  // Pixels de anúncio (Admin > Anúncios / Pixels): PageView a cada
+  // mudança de página, só quando há ID configurado; sem ID, nada é
+  // carregado (ver client/src/pixels.ts).
+  const pixels: AdPixels = store.data?.settings.adPixels ?? {
+    metaPixelId: "",
+    googleAdsId: "",
+    tiktokPixelId: "",
+  };
+  useEffect(() => {
+    if (store.data) trackPageView(pixels);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [route, store.data?.settings.adPixels?.metaPixelId, store.data?.settings.adPixels?.googleAdsId, store.data?.settings.adPixels?.tiktokPixelId]);
 
   let content: ReactNode;
   if (route.startsWith("#/admin")) {

@@ -53,6 +53,8 @@ CREATE TABLE IF NOT EXISTS orders (
   quantity integer NOT NULL,
   unit_price_cents integer NOT NULL,
   subtotal_cents integer NOT NULL,
+  order_bump_cents integer NOT NULL DEFAULT 0,
+  order_bump_title text NOT NULL DEFAULT '',
   shipping_cents integer NOT NULL,
   discount_cents integer NOT NULL DEFAULT 0,
   total_cents integer NOT NULL,
@@ -67,6 +69,9 @@ CREATE TABLE IF NOT EXISTS orders (
   stage_timestamps text NOT NULL DEFAULT '{}',
   created_at timestamptz NOT NULL DEFAULT now()
 );
+-- Order bump do checkout (valor + título do produto extra).
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS order_bump_cents integer NOT NULL DEFAULT 0;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS order_bump_title text NOT NULL DEFAULT '';
 
 CREATE TABLE IF NOT EXISTS affiliates (
   id serial PRIMARY KEY,
@@ -118,9 +123,13 @@ CREATE TABLE IF NOT EXISTS catalog_products (
   rating text NOT NULL DEFAULT '',
   reviews_count integer NOT NULL DEFAULT 0,
   active integer NOT NULL DEFAULT 1,
+  sort_order integer NOT NULL DEFAULT 0,
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE UNIQUE INDEX IF NOT EXISTS catalog_products_slug_unique ON catalog_products (slug);
+-- Ordem da vitrine (Admin: subir/descer). Todos 0 = ordem antiga
+-- (mais novos primeiro, pelo id); subir/descer reescreve os valores.
+ALTER TABLE catalog_products ADD COLUMN IF NOT EXISTS sort_order integer NOT NULL DEFAULT 0;
 
 CREATE TABLE IF NOT EXISTS affiliate_products (
   id serial PRIMARY KEY,

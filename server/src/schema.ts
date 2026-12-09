@@ -96,6 +96,10 @@ export const catalogProducts = pgTable("catalog_products", {
   rating: text("rating").notNull().default(""),
   reviewsCount: integer("reviews_count").notNull().default(0),
   active: integer("active").notNull().default(1),
+  // Ordem de exibição na vitrine, controlada no Admin (botões subir/
+  // descer). Menor aparece primeiro; empate desempata pelo id mais
+  // recente, que era a ordem antiga (mais novos primeiro).
+  sortOrder: integer("sort_order").notNull().default(0),
   createdAt: timestamp("created_at", { mode: "date", withTimezone: true })
     .notNull()
     .defaultNow(),
@@ -146,6 +150,10 @@ export const orders = pgTable("orders", {
   quantity: integer("quantity").notNull(),
   unitPriceCents: integer("unit_price_cents").notNull(),
   subtotalCents: integer("subtotal_cents").notNull(),
+  // Order bump (produto extra do checkout): valor somado ao total e
+  // título exibido no resumo/pedido. 0 / "" = sem order bump.
+  orderBumpCents: integer("order_bump_cents").notNull().default(0),
+  orderBumpTitle: text("order_bump_title").notNull().default(""),
   shippingCents: integer("shipping_cents").notNull(),
   discountCents: integer("discount_cents").notNull().default(0),
   totalCents: integer("total_cents").notNull(),
