@@ -150,18 +150,31 @@ desconto progressivo por quantidade, pagamento dividido, Mercado Pago
   dono ligar de novo quando quiser, sem mexer em código. O banner de
   cookies continua igual, e os leads já cadastrados não são apagados
   (a tabela `coupon_leads` não é tocada).
-- **Entrega estimada automática na página de vendas**: logo abaixo do
-  preço, a loja mostra "Entrega para Petrolina (PE) — de 5 a 8 dias
-  úteis" (ou Rio de Janeiro, Juazeiro (BA), conforme a cidade
-  detectada). A detecção tenta a geolocalização do navegador (pede
-  permissão quando for o caso) com geocodificação reversa no
+- **Bloco de benefícios de entrega na página de vendas** (no modelo
+  do print enviado pelo dono): logo abaixo do preço, um cartão com
+  "Frete Grátis para Petrolina (PE) e Região" (ou Rio de Janeiro,
+  Juazeiro (BA), conforme a cidade detectada) e "Prazo de entrega de
+  3 a 8 dias úteis (Podendo haver variações)", mais "Devolução grátis.
+  Até 7 dias a partir do recebimento", "Compra Garantida. Saia
+  satisfeito ou devolvemos o dinheiro" e "Mais vendido entre os
+  produtos da coleção." A detecção tenta a geolocalização do navegador
+  (pede permissão quando for o caso) com geocodificação reversa no
   Nominatim, depois a localização por IP (ipapi.co, só vale se for no
-  Brasil); se nada for confiável, mostra "Entrega para todo o Brasil
-  — de 5 a 8 dias úteis". O prazo vem do frete padrão configurado no
-  Admin (campo `eta`, padrão "5 a 8 dias úteis"). O resultado fica
-  guardado na sessão para não pedir de novo a cada página. Textos em
-  PT-BR, EN-US e ES-US (664 chaves em cada idioma, paridade
+  Brasil); se nada for confiável, mostra "Frete Grátis para todo o
+  Brasil e Região". O prazo vem do frete padrão configurado no Admin
+  (campo `eta`, padrão "3 a 8 dias úteis"); o valor antigo "5 a 8 dias
+  úteis" salvo no banco é migrado para "3 a 8" no `loadSettings`, e
+  qualquer outro prazo configurado no Admin é respeitado. O resultado
+  fica guardado na sessão para não pedir de novo a cada página.
+  Textos em PT-BR, EN-US e ES-US (674 chaves em cada idioma, paridade
   conferida).
+- **Ícones de formas de pagamento**: no rodapé e na seção "Parcele
+  suas compras nas melhores bandeiras", exatamente as 10 bandeiras do
+  print do dono, nesta ordem — boleto, American Express, Visa, Diners
+  Club, Mastercard, Discover, Aura, Elo, Hipercard e Pix. A ordem é
+  definida uma única vez em `PAYMENT_BRAND_ORDER` (`client/src/lib.tsx`)
+  e vale para os dois lugares. No mercado internacional, as formas só
+  do Brasil não aparecem e entra o PayPal no lugar.
 
 - **Uploads do Admin são efêmeros no Render gratuito**: as imagens
   subidas pelo Admin ficam em `data/blobs/` no disco do serviço, que

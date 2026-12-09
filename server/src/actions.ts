@@ -246,7 +246,7 @@ const DEFAULT_SETTINGS: StoreSettings = {
     { minQty: 3, percent: 20 },
   ],
   shippingOptions: [
-    { id: "padrao", name: "Entrega Padrão", priceCents: 0, eta: "5 a 8 dias úteis" },
+    { id: "padrao", name: "Entrega Padrão", priceCents: 0, eta: "3 a 8 dias úteis" },
     { id: "expressa", name: "Entrega Expressa", priceCents: 1990, eta: "2 a 3 dias úteis" },
   ],
   intlShippingCents: 4990,
@@ -319,6 +319,15 @@ async function loadSettings(ctx: Ctx): Promise<StoreSettings> {
     }
     if (typeof merged.feePercent !== "number" || merged.feePercent < 0) {
       merged.feePercent = DEFAULT_SETTINGS.feePercent;
+    }
+    // Migração do prazo padrão antigo: o frete padrão era "5 a 8 dias
+    // úteis"; o dono pediu 3 a 8. Quem já tinha o valor antigo salvo
+    // (o padrão semeado antes) passa a ver 3 a 8; qualquer outro prazo
+    // configurado no Admin continua como está.
+    for (const opt of merged.shippingOptions ?? []) {
+      if (opt.id === "padrao" && opt.eta === "5 a 8 dias úteis") {
+        opt.eta = "3 a 8 dias úteis";
+      }
     }
     return merged;
   } catch {

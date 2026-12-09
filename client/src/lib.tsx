@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ShieldCheck, Lock, BadgeCheck, Star, ChevronLeft, Truck, X } from "lucide-react";
+import { ShieldCheck, Lock, BadgeCheck, Star, ChevronLeft, Truck, X, RotateCcw, Award } from "lucide-react";
 import { useLocale } from "./i18n";
 import { api, type ApiResponse } from "./api";
 import logoImg from "./assets/logo.jpg";
@@ -365,114 +365,299 @@ function Badge({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /**
- * Selos das formas de pagamento no rodapé. No mercado internacional
- * (EN/ES), as formas só do Brasil — Elo, Hipercard, Aura, Pix e boleto
- * — não aparecem; entra o PayPal no lugar. Cartões internacionais
- * (Visa, Mastercard, Amex, Diners, Discover) valem nos dois mercados.
+ * Selos das formas de pagamento no rodapé e na seção "Parcele suas
+ * compras nas melhores bandeiras".
+ *
+ * A ordem é exatamente a do print enviado pelo dono — boleto, American
+ * Express, Visa, Diners Club, Mastercard, Discover, Aura, Elo,
+ * Hipercard e Pix — e é definida uma única vez aqui, valendo para os
+ * dois lugares. Não acrescente outras bandeiras nem troque a ordem.
+ * No mercado internacional (EN/ES), as formas só do Brasil — boleto,
+ * Aura, Elo, Hipercard e Pix — não aparecem; entra o PayPal no lugar.
+ * Cartões internacionais (Visa, Mastercard, Amex, Diners, Discover)
+ * valem nos dois mercados.
  */
-export function PaymentBadges() {
-  const { isIntl } = useLocale();
-  const t = "text-[10px] font-extrabold italic tracking-tight";
+type PaymentBrandId =
+  | "boleto"
+  | "amex"
+  | "visa"
+  | "diners"
+  | "mastercard"
+  | "discover"
+  | "aura"
+  | "elo"
+  | "hipercard"
+  | "pix"
+  | "paypal";
+
+const PAYMENT_BRAND_ORDER: PaymentBrandId[] = [
+  "boleto",
+  "amex",
+  "visa",
+  "diners",
+  "mastercard",
+  "discover",
+  "aura",
+  "elo",
+  "hipercard",
+  "pix",
+];
+
+const BR_ONLY_BRANDS: ReadonlySet<PaymentBrandId> = new Set([
+  "boleto",
+  "aura",
+  "elo",
+  "hipercard",
+  "pix",
+]);
+
+const PAYMENT_BRAND_LABELS: Record<PaymentBrandId, string> = {
+  boleto: "Boleto Bancário",
+  amex: "American Express",
+  visa: "Visa",
+  diners: "Diners Club",
+  mastercard: "Mastercard",
+  discover: "Discover",
+  aura: "Aura",
+  elo: "Elo",
+  hipercard: "Hipercard",
+  pix: "Pix",
+  paypal: "PayPal",
+};
+
+function visiblePaymentBrands(isIntl: boolean): PaymentBrandId[] {
+  const list = PAYMENT_BRAND_ORDER.filter(
+    (b) => !isIntl || !BR_ONLY_BRANDS.has(b),
+  );
+  return isIntl ? [...list, "paypal"] : list;
+}
+
+function BarcodeMark({ className }: { className: string }) {
   return (
-    <div className="flex flex-col items-center gap-2">
-      <div className="flex flex-wrap items-center justify-center gap-2">
-        <Badge label="Visa">
-          <span className={`${t} text-[#1a1f71]`}>VISA</span>
-        </Badge>
-        <Badge label="Mastercard">
-          <svg viewBox="0 0 36 22" className="h-5 w-8" aria-hidden="true">
-            <circle cx="13" cy="11" r="8" fill="#eb001b" />
-            <circle cx="23" cy="11" r="8" fill="#f79e1b" fillOpacity="0.85" />
-          </svg>
-        </Badge>
-        <Badge label="American Express">
-          <span className="flex h-5 w-10 items-center justify-center rounded-sm bg-[#2e77bc] text-[8px] font-extrabold tracking-wide text-white">
-            AMEX
+    <svg viewBox="0 0 30 16" className={className} aria-hidden="true">
+      <rect x="1" y="1" width="3" height="14" fill="#333" />
+      <rect x="6" y="1" width="2" height="14" fill="#333" />
+      <rect x="10" y="1" width="4" height="14" fill="#333" />
+      <rect x="16" y="1" width="2" height="14" fill="#333" />
+      <rect x="20" y="1" width="3" height="14" fill="#333" />
+      <rect x="25" y="1" width="2" height="14" fill="#333" />
+    </svg>
+  );
+}
+
+function MastercardMark({ className }: { className: string }) {
+  return (
+    <svg viewBox="0 0 36 22" className={className} aria-hidden="true">
+      <circle cx="13" cy="11" r="8" fill="#eb001b" />
+      <circle cx="23" cy="11" r="8" fill="#f79e1b" fillOpacity="0.85" />
+    </svg>
+  );
+}
+
+function DinersMark({ className }: { className: string }) {
+  return (
+    <svg viewBox="0 0 36 22" className={className} aria-hidden="true">
+      <circle cx="18" cy="11" r="9" fill="#0079be" />
+      <path d="M18 2 a9 9 0 0 1 0 18 z" fill="#ffffff" />
+    </svg>
+  );
+}
+
+function PixMark({ className }: { className: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
+      <path
+        fill="#32bcad"
+        d="M12 2.7 21.3 12 12 21.3 2.7 12zm0 3.1L6.1 12l5.9 6.2 5.9-6.2z"
+        opacity="0.95"
+      />
+    </svg>
+  );
+}
+
+/** Selo da Aura: retângulo amarelo, faixa vermelha no topo, sol e "Aura" em azul. */
+function AuraMark({ className }: { className: string }) {
+  return (
+    <svg viewBox="0 0 40 22" className={className} aria-hidden="true">
+      <rect width="40" height="22" rx="2" fill="#ffde00" />
+      <rect width="40" height="7" fill="#e42313" />
+      <circle cx="20" cy="7" r="4" fill="#ffde00" />
+      <text
+        x="20"
+        y="18.5"
+        textAnchor="middle"
+        fontSize="8.5"
+        fontStyle="italic"
+        fontWeight="bold"
+        fill="#00427a"
+      >
+        Aura
+      </text>
+    </svg>
+  );
+}
+
+/** Logo da bandeira dentro do selo branco do rodapé. */
+function FooterBrandMark({ id }: { id: PaymentBrandId }) {
+  const t = "text-[10px] font-extrabold italic tracking-tight";
+  switch (id) {
+    case "boleto":
+      return (
+        <span className="flex items-center gap-1" aria-hidden="true">
+          <BarcodeMark className="h-4 w-7" />
+          <span className="text-[7px] font-bold uppercase leading-none text-gray-700">
+            Boleto
           </span>
-        </Badge>
-        {!isIntl && (
-          <Badge label="Elo">
-            <span className={`${t} text-[#00a4a6]`}>
-              elo<span className="text-[#fdb913]">.</span>
-            </span>
-          </Badge>
-        )}
-        {!isIntl && (
-          <Badge label="Hipercard">
-            <span className="text-[8px] font-extrabold uppercase leading-none text-[#b3132b]">
-              Hiper
-              <br />
-              card
-            </span>
-          </Badge>
-        )}
-        <Badge label="Diners Club">
-          <svg viewBox="0 0 36 22" className="h-5 w-8" aria-hidden="true">
-            <circle cx="18" cy="11" r="9" fill="#0079be" />
-            <path d="M18 2 a9 9 0 0 1 0 18 z" fill="#ffffff" />
-          </svg>
-        </Badge>
-        <Badge label="Discover">
-          <span className="text-[8px] font-extrabold uppercase tracking-tight text-[#f48120]">
+        </span>
+      );
+    case "amex":
+      return (
+        <span className="flex h-5 w-10 items-center justify-center rounded-sm bg-[#2e77bc] text-[8px] font-extrabold tracking-wide text-white">
+          AMEX
+        </span>
+      );
+    case "visa":
+      return <span className={`${t} text-[#1a1f71]`}>VISA</span>;
+    case "diners":
+      return <DinersMark className="h-5 w-8" />;
+    case "mastercard":
+      return <MastercardMark className="h-5 w-8" />;
+    case "discover":
+      return (
+        <span className="flex flex-col items-center leading-none">
+          <span className="text-[8px] font-extrabold uppercase tracking-tight text-[#222]">
             DISCOVER
           </span>
+          <span className="mt-[2px] h-[3px] w-9 rounded-full bg-[#f48120]" />
+        </span>
+      );
+    case "aura":
+      return <AuraMark className="h-5 w-9" />;
+    case "elo":
+      return (
+        <span className={`${t} text-[#0a5c36]`}>
+          elo<span className="text-[#fdb913]">.</span>
+        </span>
+      );
+    case "hipercard":
+      return (
+        <span className="flex h-5 w-10 items-center justify-center rounded-sm bg-[#f36f21] text-[9px] font-black italic text-white">
+          Hiper
+        </span>
+      );
+    case "pix":
+      return (
+        <span className="flex items-center gap-1">
+          <PixMark className="h-4 w-4" />
+          <span className="text-[10px] font-bold text-[#32bcad]">pix</span>
+        </span>
+      );
+    case "paypal":
+      return (
+        <span className="flex h-5 w-12 items-center justify-center rounded-sm bg-[#003087] text-[9px] font-black italic tracking-tight text-white">
+          PayPal
+        </span>
+      );
+  }
+}
+
+export function PaymentBadges() {
+  const { isIntl } = useLocale();
+  return (
+    <div className="flex flex-wrap items-center justify-center gap-2">
+      {visiblePaymentBrands(isIntl).map((id) => (
+        <Badge key={id} label={PAYMENT_BRAND_LABELS[id]}>
+          <FooterBrandMark id={id} />
         </Badge>
-      </div>
-      <div className="flex flex-wrap items-center justify-center gap-2">
-        {!isIntl && (
-          <Badge label="Aura">
-            <span className={`${t} lowercase text-[#ed1c24]`}>aura</span>
-          </Badge>
-        )}
-        {isIntl ? (
-          <Badge label="PayPal">
-            <span className="flex h-5 w-12 items-center justify-center rounded-sm bg-[#003087] text-[9px] font-black italic tracking-tight text-white">
-              PayPal
-            </span>
-          </Badge>
-        ) : (
-          <>
-            <Badge label="Pix">
-              <span className="flex items-center gap-1">
-                <svg viewBox="0 0 24 24" className="h-4 w-4" aria-hidden="true">
-                  <path
-                    fill="#32bcad"
-                    d="M12 2.7 21.3 12 12 21.3 2.7 12zm0 3.1L6.1 12l5.9 6.2 5.9-6.2z"
-                    opacity="0.9"
-                  />
-                </svg>
-                <span className="text-[10px] font-bold text-[#32bcad]">pix</span>
-              </span>
-            </Badge>
-            <Badge label="Boleto Bancário">
-              <span className="flex items-center gap-1" aria-hidden="true">
-                <svg viewBox="0 0 30 16" className="h-4 w-7">
-                  <rect x="1" y="1" width="3" height="14" fill="#333" />
-                  <rect x="6" y="1" width="2" height="14" fill="#333" />
-                  <rect x="10" y="1" width="4" height="14" fill="#333" />
-                  <rect x="16" y="1" width="2" height="14" fill="#333" />
-                  <rect x="20" y="1" width="3" height="14" fill="#333" />
-                  <rect x="25" y="1" width="2" height="14" fill="#333" />
-                </svg>
-                <span className="text-[7px] font-bold uppercase leading-none text-gray-700">
-                  Boleto
-                </span>
-              </span>
-            </Badge>
-          </>
-        )}
-      </div>
+      ))}
     </div>
   );
+}
+
+/** Fundo do chip de cada bandeira na seção "Parcele suas compras". */
+const INSTALLMENT_CHIP_BG: Record<PaymentBrandId, string> = {
+  boleto: "bg-white",
+  amex: "bg-[#2e77bc]",
+  visa: "bg-[#1a1f71]",
+  diners: "bg-white",
+  mastercard: "bg-[#25272b]",
+  discover: "bg-white",
+  aura: "bg-[#ffde00]",
+  elo: "bg-black",
+  hipercard: "bg-[#f36f21]",
+  pix: "bg-white",
+  paypal: "bg-[#003087]",
+};
+
+/** Logo da bandeira dentro do chip colorido da seção "Parcele suas compras". */
+function InstallmentBrandMark({ id }: { id: PaymentBrandId }) {
+  switch (id) {
+    case "boleto":
+      return <BarcodeMark className="h-6 w-11" />;
+    case "amex":
+      return (
+        <span className="px-1 text-center text-[8px] font-extrabold leading-tight tracking-wide text-white">
+          AMERICAN EXPRESS
+        </span>
+      );
+    case "visa":
+      return (
+        <span className="font-display text-[15px] font-black italic tracking-tight text-white">
+          VISA
+        </span>
+      );
+    case "diners":
+      return <DinersMark className="h-6 w-10" />;
+    case "mastercard":
+      return <MastercardMark className="h-6 w-10" />;
+    case "discover":
+      return (
+        <span className="flex flex-col items-center leading-none">
+          <span className="text-[10px] font-extrabold uppercase tracking-tight text-[#222]">
+            DISCOVER
+          </span>
+          <span className="mt-[2px] h-[3px] w-10 rounded-full bg-[#f48120]" />
+        </span>
+      );
+    case "aura":
+      return <AuraMark className="h-6 w-11" />;
+    case "elo":
+      return (
+        <span className="font-display text-[15px] font-black lowercase italic tracking-tight text-white">
+          <span className="text-[#00a4a6]">e</span>lo
+          <span className="text-[#fdb913]">.</span>
+        </span>
+      );
+    case "hipercard":
+      return (
+        <span className="font-display text-[15px] font-black italic tracking-tight text-white">
+          Hiper
+        </span>
+      );
+    case "pix":
+      return (
+        <span className="flex items-center gap-1.5">
+          <PixMark className="h-5 w-5" />
+          <span className="font-display text-lg font-bold lowercase text-[#32bcad]">
+            pix
+          </span>
+        </span>
+      );
+    case "paypal":
+      return (
+        <span className="font-display text-lg font-black italic tracking-tight text-white">
+          PayPal
+        </span>
+      );
+  }
 }
 
 /**
  * Seção "Parcele suas compras nas melhores bandeiras" — mesmo design da
  * loja de referência: cartão cinza claro, ícone de cartão em círculo
- * branco, título com a segunda linha em verde e as bandeiras American
- * Express, boleto, Mastercard, Visa e Elo em uma linha, com o Pix
- * centralizado na linha de baixo. No mercado internacional (EN/ES),
- * boleto, Elo e Pix não existem: saem o boleto, o Elo e o Pix e entra o
+ * branco, título com a segunda linha em verde e as 10 bandeiras, na
+ * ordem do print do dono. No mercado internacional (EN/ES), boleto, Elo
+ * e Pix não existem: saem boleto, Aura, Elo, Hipercard e Pix e entra o
  * PayPal, e o título vira "Pague com PayPal ou cartão".
  */
 export function InstallmentBrands() {
@@ -497,58 +682,21 @@ export function InstallmentBrands() {
         </p>
       </div>
       <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
-        <span role="img" aria-label="American Express" title="American Express" className={`${chip} bg-[#2e77bc] px-1 text-center text-[8px] font-extrabold leading-tight tracking-wide text-white`}>
-          AMERICAN EXPRESS
-        </span>
-        {!isIntl && (
-          <span role="img" aria-label="Boleto bancário" title="Boleto bancário" className={`${chip} bg-white`}>
-            <svg viewBox="0 0 44 20" className="h-6 w-11" aria-hidden="true">
-              <rect x="2" y="2" width="3" height="16" fill="#222" />
-              <rect x="7" y="2" width="1.6" height="16" fill="#222" />
-              <rect x="10.5" y="2" width="3.4" height="16" fill="#222" />
-              <rect x="16" y="2" width="1.6" height="16" fill="#222" />
-              <rect x="19.5" y="2" width="2.6" height="16" fill="#222" />
-              <rect x="24" y="2" width="1.6" height="16" fill="#222" />
-              <rect x="27.5" y="2" width="3.4" height="16" fill="#222" />
-              <rect x="33" y="2" width="1.6" height="16" fill="#222" />
-              <rect x="36.5" y="2" width="2.6" height="16" fill="#222" />
-              <rect x="0" y="9" width="44" height="2" fill="#7c3aed" opacity="0.85" />
-            </svg>
+        {visiblePaymentBrands(isIntl).map((id) => (
+          <span
+            key={id}
+            role="img"
+            aria-label={PAYMENT_BRAND_LABELS[id]}
+            title={PAYMENT_BRAND_LABELS[id]}
+            className={`${chip} ${INSTALLMENT_CHIP_BG[id]}`}
+          >
+            <InstallmentBrandMark id={id} />
           </span>
-        )}
-        <span role="img" aria-label="Mastercard" title="Mastercard" className={`${chip} bg-[#25272b]`}>
-          <svg viewBox="0 0 36 22" className="h-6 w-10" aria-hidden="true">
-            <circle cx="13" cy="11" r="8" fill="#eb001b" />
-            <circle cx="23" cy="11" r="8" fill="#f79e1b" fillOpacity="0.9" />
-          </svg>
-        </span>
-        <span role="img" aria-label="Visa" title="Visa" className={`${chip} bg-[#1a1f71] font-display text-[15px] font-black italic tracking-tight text-white`}>
-          VISA
-        </span>
-        {!isIntl && (
-          <span role="img" aria-label="Elo" title="Elo" className={`${chip} bg-black font-display text-[15px] font-black lowercase italic tracking-tight text-white`}>
-            <span className="text-[#00a4a6]">e</span>lo<span className="text-[#fdb913]">.</span>
-          </span>
-        )}
-      </div>
-      <div className="mt-2.5 flex justify-center">
-        {isIntl ? (
-          <span role="img" aria-label="PayPal" title="PayPal" className="flex h-11 w-[92px] items-center justify-center rounded-lg bg-[#003087] shadow-sm ring-1 ring-black/5">
-            <span className="font-display text-lg font-black italic tracking-tight text-white">PayPal</span>
-          </span>
-        ) : (
-          <span role="img" aria-label="Pix" title="Pix" className="flex h-11 w-[92px] items-center justify-center gap-1.5 rounded-lg bg-white shadow-sm ring-1 ring-[#32bcad]/50">
-            <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden="true">
-              <path fill="#32bcad" d="M12 2.7 21.3 12 12 21.3 2.7 12zm0 3.1L6.1 12l5.9 6.2 5.9-6.2z" opacity="0.95" />
-            </svg>
-            <span className="font-display text-lg font-bold lowercase text-[#32bcad]">pix</span>
-          </span>
-        )}
+        ))}
       </div>
     </section>
   );
 }
-
 /**
  * Selos de confiança do rodapé, no mesmo estilo da referência: Norton
  * Secured, Reclame Aqui e Google Site Seguro — brancos sobre o azul da
@@ -681,20 +829,28 @@ export function WhatsAppSupport({ lifted = false }: { lifted?: boolean }) {
 }
 
 // ---------------------------------------------------------------------------
-// Entrega estimada automática na página de vendas.
+// Bloco de benefícios de entrega na página de vendas, no modelo do
+// print enviado pelo dono (frete grátis circulado em vermelho).
 //
-// Mostra, logo abaixo do preço, "Entrega para <Cidade> (UF) — de 5 a 8
-// dias úteis", identificando de onde o visitante está falando. A detecção
-// tenta, nesta ordem, sem travar a página:
+// Mostra, logo abaixo do preço:
+//   1. "Frete Grátis para <Cidade> (UF) e Região" + "Prazo de entrega
+//      de 3 a 8 dias úteis (Podendo haver variações)" — prazo de
+//      ENTREGA, não de envio. A cidade é a detectada automaticamente
+//      (geolocalização do navegador, depois IP, depois texto genérico
+//      "para todo o Brasil"); nunca inventa cidade.
+//   2. "Devolução grátis. Até 7 dias a partir do recebimento"
+//   3. "Compra Garantida. Saia satisfeito ou devolvemos o dinheiro"
+//   4. "Mais vendido entre os produtos da coleção."
+// A detecção tenta, nesta ordem, sem travar a página:
 //   1. Geolocalização do navegador (pede permissão quando for o caso) +
 //      geocodificação reversa no Nominatim (OpenStreetMap, sem chave);
 //   2. Localização por IP (ipapi.co, sem chave) — só vale se for no Brasil;
-//   3. Se nada for confiável, texto genérico "Entrega para todo o Brasil".
+//   3. Se nada for confiável, texto genérico "Frete Grátis para todo o
+//      Brasil e Região".
 // O resultado fica guardado na sessão (sessionStorage `vf-delivery-city`)
 // para não pedir de novo a cada troca de página. O prazo vem do frete
-// padrão configurado no Admin (campo `eta`, ex. "5 a 8 dias úteis");
-// sem números no prazo, usa 5 a 8 dias úteis. Nunca inventa cidade:
-// sem detecção confiável, cai para o texto genérico.
+// padrão configurado no Admin (campo `eta`, ex. "3 a 8 dias úteis");
+// sem números no prazo, usa 3 a 8 dias úteis.
 // ---------------------------------------------------------------------------
 
 const DELIVERY_CITY_KEY = "vf-delivery-city";
@@ -707,7 +863,7 @@ export function parseDeliveryEta(eta: string): [number, number] {
   if (range) return [Number(range[1]), Number(range[2])];
   const single = eta.match(/(\d+)/);
   if (single) return [Number(single[1]), Number(single[1])];
-  return [5, 8];
+  return [3, 8];
 }
 
 function cleanCityName(v: unknown): string {
@@ -793,7 +949,7 @@ export function DeliveryEstimate({ settings }: { settings: Settings }) {
   const [loc, setLoc] = useState<DeliveryLocation | null>(null);
   const [done, setDone] = useState(false);
 
-  // Prazo do frete padrão configurado no Admin (campo `eta`); padrão 5 a 8.
+  // Prazo do frete padrão configurado no Admin (campo `eta`); padrão 3 a 8.
   const standard =
     settings.shippingOptions.find((o) => o.id === "padrao") ??
     settings.shippingOptions[0];
@@ -832,23 +988,60 @@ export function DeliveryEstimate({ settings }: { settings: Settings }) {
     };
   }, []);
 
-  const text = !done
+  // Título do frete: cidade detectada, ou genérico enquanto detecta
+  // ou quando não dá para detectar com confiança.
+  const freeTitle = isIntl
+    ? t("store.deliveryFreeIntl")
+    : !done || !loc
+      ? t("store.deliveryFreeAll")
+      : t("store.deliveryFreeTo", {
+          city: loc.uf ? `${loc.city} (${loc.uf})` : loc.city,
+        });
+  const etaLine = !done
     ? t("store.deliveryDetecting")
-    : isIntl
-      ? t("store.deliveryIntl", { min: minDays, max: maxDays })
-      : loc
-        ? t("store.deliveryTo", {
-            city: loc.uf ? `${loc.city} (${loc.uf})` : loc.city,
-            min: minDays,
-            max: maxDays,
-          })
-        : t("store.deliveryAll", { min: minDays, max: maxDays });
+    : t("store.deliveryEta", { min: minDays, max: maxDays });
 
   return (
-    <p className="mt-3 flex items-center gap-2 text-sm">
-      <Truck size={17} className="shrink-0 text-[var(--accent)]" />
-      <span aria-live="polite">{text}</span>
-    </p>
+    <div className="mt-3 rounded-2xl bg-[#f4f6f7] p-4 text-left">
+      <div className="flex items-start gap-3">
+        <Truck size={22} className="mt-0.5 shrink-0 text-[#1d9e57]" />
+        <div className="min-w-0">
+          <p className="font-display text-[15px] font-extrabold leading-snug text-[#1d9e57]">
+            {freeTitle}
+          </p>
+          <p className="mt-0.5 text-sm leading-snug text-gray-500" aria-live="polite">
+            {etaLine}
+          </p>
+        </div>
+      </div>
+      <div className="mt-3 flex items-start gap-3">
+        <RotateCcw size={22} className="mt-0.5 shrink-0 text-[#1d9e57]" />
+        <p className="text-sm leading-snug">
+          <span className="font-bold text-[#1d9e57]">
+            {t("store.deliveryReturnTitle")}
+          </span>{" "}
+          <span className="text-gray-500">{t("store.deliveryReturnText")}</span>
+        </p>
+      </div>
+      <div className="mt-3 flex items-start gap-3">
+        <ShieldCheck size={22} className="mt-0.5 shrink-0 text-[#2563eb]" />
+        <p className="text-sm leading-snug">
+          <span className="font-bold text-[#2563eb]">
+            {t("store.deliveryGuaranteeTitle")}
+          </span>{" "}
+          <span className="text-gray-500">{t("store.deliveryGuaranteeText")}</span>
+        </p>
+      </div>
+      <div className="mt-3 flex items-start gap-3">
+        <Award size={22} className="mt-0.5 shrink-0 text-[#2563eb]" />
+        <p className="text-sm leading-snug">
+          <span className="font-bold text-[#2563eb]">
+            {t("store.deliveryBestTitle")}
+          </span>{" "}
+          <span className="text-gray-500">{t("store.deliveryBestText")}</span>
+        </p>
+      </div>
+    </div>
   );
 }
 
@@ -901,3 +1094,4 @@ export function Footer({ settings }: { settings?: Settings } = {}) {
     </footer>
   );
 }
+
