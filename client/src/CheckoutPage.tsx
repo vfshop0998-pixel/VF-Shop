@@ -196,6 +196,10 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
   const availableMethods: Method[] = isIntl
     ? ["paypal", "cartao"]
     : ["pix", "cartao", "boleto"];
+  // Split payment: boleto is NOT allowed — only Pix and credit card
+  // (Pix + card, Pix + Pix, or card + card). Single payment still
+  // offers boleto; the split parts never do.
+  const splitMethods: Method[] = isIntl ? availableMethods : ["pix", "cartao"];
   // International shipping is a single option, priced in the Admin
   // (Mercado Internacional) and charged in USD via PayPal.
   const shippingOptions = isIntl
@@ -212,12 +216,12 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
   const effMethod: Method = availableMethods.includes(method)
     ? method
     : (availableMethods[0] ?? "cartao");
-  const effPart1Method: Method = availableMethods.includes(part1Method)
+  const effPart1Method: Method = splitMethods.includes(part1Method)
     ? part1Method
-    : (availableMethods[0] ?? "cartao");
-  const effPart2Method: Method = availableMethods.includes(part2Method)
+    : (splitMethods[0] ?? "cartao");
+  const effPart2Method: Method = splitMethods.includes(part2Method)
     ? part2Method
-    : (availableMethods[1] ?? availableMethods[0] ?? "cartao");
+    : (splitMethods[1] ?? splitMethods[0] ?? "cartao");
 
   const ship = shippingOptions.find((o) => o.id === effShippingId) ?? shippingOptions[0];
   const subtotal = settings.priceCents * qty;
@@ -978,7 +982,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
                       {tr("checkout.partOf", { n: part.n })}
                     </p>
                     <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label={tr("checkout.partMethodAria", { n: part.n })}>
-                      {availableMethods.map((id) => {
+                      {splitMethods.map((id) => {
                         const label = {
                           pix: tr("checkout.methodPix"),
                           cartao: tr("checkout.methodCard"),

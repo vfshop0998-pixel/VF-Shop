@@ -141,6 +141,19 @@ desconto progressivo por quantidade, pagamento dividido, Mercado Pago
   ("Mostrar bolinha Stories de feedback na foto do produto"). O
   conteúdo dos depoimentos não mudou.
 
+## Boleto fora do pagamento dividido
+
+- **Pagamento dividido sem boleto**: na opção "Dividir em 2 formas"
+  do checkout, as duas partes só oferecem Pix e cartão de crédito
+  (Pix + cartão, Pix + Pix ou cartão + cartão). O boleto não aparece
+  como escolha em nenhuma das duas partes. O servidor também rejeita
+  um pedido dividido que inclua boleto, com a mensagem "O pagamento
+  dividido não aceita boleto — divida apenas entre Pix e cartão de
+  crédito.", mesmo que chegue por chamada direta à API.
+- **Pagamento único sem mudança**: Pix, boleto e cartão continuam
+  disponíveis quando o cliente paga de uma só vez — a remoção do
+  boleto é só no dividido.
+
 ## Popup de cupom desligado + entrega estimada automática
 
 - **Popup de cadastro com cupom desligado**: o card "Cadastre-se e

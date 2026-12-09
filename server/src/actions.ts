@@ -1874,6 +1874,15 @@ export const Actions = {
         // ---- Split payment in two parts (one single order) ----
         const [p1, p2] = args.paymentParts;
         if (!p1 || !p2) throw new Error("Pagamento dividido inválido.");
+        // Boleto não entra no pagamento dividido — só Pix e cartão de
+        // crédito (Pix + cartão, Pix + Pix ou cartão + cartão). O boleto
+        // continua valendo no pagamento único; aqui é rejeitado mesmo que
+        // chegue por uma chamada direta à API, sem passar pela tela.
+        if (p1.method === "boleto" || p2.method === "boleto") {
+          throw new Error(
+            "O pagamento dividido não aceita boleto — divida apenas entre Pix e cartão de crédito.",
+          );
+        }
         if (p1.amountCents + p2.amountCents !== prePixTotal) {
           throw new Error(
             "A soma das duas partes do pagamento precisa fechar exatamente o total do pedido.",
