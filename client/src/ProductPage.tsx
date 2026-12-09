@@ -15,7 +15,6 @@ import {
   Footer,
   Logo,
   WhatsAppSupport,
-  fmtBRL,
   resolveMedia,
   type Settings,
 } from "./lib";
@@ -39,6 +38,14 @@ const SUPPLIER_LABEL: Record<string, string> = {
  * tem entrada para a vitrine (a vitrine só abre pelos painéis do dono e
  * dos afiliados). Se o link tiver ?ref=CODIGO de um afiliado, valem o
  * preço, o título e a descrição que ESSE afiliado definiu no painel dele.
+ *
+ * Idioma da página: o produto importado guarda o idioma escolhido na
+ * importação (Admin > Importar). Quando ele é "en" ou "es", a página
+ * inteira — botões, checkout e preços em US$ — sai nesse idioma, e não
+ * em português. Produto só do Brasil sai em português e R$; produto
+ * internacional com idioma "auto" sai no idioma do visitante (e em
+ * inglês quando o visitante está em português). A escolha manual do
+ * visitante no rodapé continua valendo depois que a página carrega.
  */
 export function ProductPage({
   slug,
@@ -47,7 +54,7 @@ export function ProductPage({
   slug: string;
   settings: Settings;
 }) {
-  const { money } = useLocale();
+  const { t: tr, money, locale, setLocale, isIntl } = useLocale();
   const [photoIdx, setPhotoIdx] = useState(0);
   const [qty, setQty] = useState(1);
 
@@ -70,6 +77,24 @@ export function ProductPage({
     enabled: slug !== "escova",
   });
   const product = query.data?.product ?? null;
+
+  // A página segue o mercado e o idioma do produto (ver o comentário
+  // no topo): produto só do Brasil → português; internacional com
+  // idioma fixo → esse idioma; internacional "auto" com visitante em
+  // português → inglês. Produto "both" mantém o idioma do visitante.
+  useEffect(() => {
+    if (!product) return;
+    if (product.market === "br") {
+      if (locale !== "pt") setLocale("pt");
+    } else if (product.market === "intl") {
+      if (product.language === "en" || product.language === "es") {
+        if (locale !== product.language) setLocale(product.language);
+      } else if (locale === "pt") {
+        setLocale("en");
+      }
+    }
+  }, [product, locale, setLocale]);
+
   const photos = product?.photos ?? [];
   const discount =
     product && product.compareAtCents > product.priceCents
@@ -81,6 +106,12 @@ export function ProductPage({
           product.priceCents * (1 - settings.pixDiscountPercent / 100),
         )
       : (product?.priceCents ?? 0);
+  // Mercado desta página: produto "intl" é sempre internacional; produto
+  // "both" segue o mercado do visitante; produto "br" é sempre Brasil.
+  const intl =
+    product?.market === "intl" ||
+    (product?.market === "both" && isIntl) ||
+    false;
 
   const buyNow = () => {
     sessionStorage.setItem("vf-qty", String(qty));
@@ -93,13 +124,13 @@ export function ProductPage({
       <div className="sticky top-0 z-40 bg-[#0e1b2c] pt-safe text-white">
         <p className="flex items-center justify-center gap-2 px-3 py-2 text-center text-sm font-semibold">
           <Zap size={15} className="text-[var(--orange)]" />
-          Oferta da VF Shop — aproveite enquanto dura
+          {tr("product.offerBar")}
         </p>
       </div>
 
       <header className="border-b border-[var(--border)] bg-[var(--surface)]">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3">
-          <a href="#/" aria-label="VF Shop — página inicial" className="flex items-center">
+          <a href="#/" aria-label={tr("common.backToStoreAria")} className="flex items-center">
             <Logo height={46} />
           </a>
           <button
@@ -107,7 +138,7 @@ export function ProductPage({
             onClick={() => go("#/rastrear")}
             className="min-h-11 rounded-full px-3 text-sm font-semibold text-[var(--accent)]"
           >
-            Rastrear pedido
+            {tr("common.track")}
           </button>
         </div>
       </header>
@@ -115,23 +146,23 @@ export function ProductPage({
       <main className="mx-auto max-w-5xl">
         {query.isPending && (
           <p className="py-16 text-center text-[var(--dim)]">
-            Carregando o produto…
+            {tr("product.loading")}
           </p>
         )}
         {query.data && !product && (
           <div className="mx-auto max-w-md px-4 py-16 text-center">
             <p className="font-display text-lg font-extrabold">
-              Produto não encontrado
+              {tr("product.notFound")}
             </p>
             <p className="mt-1 text-sm text-[var(--dim)]">
-              Este produto não está mais disponível na loja.
+              {tr("product.notFoundText")}
             </p>
             <button
               type="button"
               onClick={() => go("#/")}
               className="font-display mt-4 min-h-11 rounded-full bg-[var(--accent)] px-6 font-bold text-white"
             >
-              Ir para a página da escova 9 em 1
+              {tr("product.goBrush")}
             </button>
           </div>
         )}
@@ -148,7 +179,7 @@ export function ProductPage({
                   />
                 ) : (
                   <div className="flex aspect-square w-full items-center justify-center bg-[var(--space-surface-alt)] text-[var(--dim)]">
-                    Foto do produto em breve
+                    {tr("product.photoSoon")}
                   </div>
                 )}
                 {discount > 0 && (
@@ -160,7 +191,7 @@ export function ProductPage({
                   <>
                     <button
                       type="button"
-                      aria-label="Foto anterior"
+                      aria-label={tr("product.prevPhoto")}
                       onClick={() =>
                         setPhotoIdx(
                           (photoIdx - 1 + photos.length) % photos.length,
@@ -172,7 +203,7 @@ export function ProductPage({
                     </button>
                     <button
                       type="button"
-                      aria-label="Próxima foto"
+                      aria-label={tr("product.nextPhoto")}
                       onClick={() => setPhotoIdx((photoIdx + 1) % photos.length)}
                       className="absolute right-2 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 shadow"
                     >
@@ -188,7 +219,7 @@ export function ProductPage({
                       key={i}
                       type="button"
                       onClick={() => setPhotoIdx(i)}
-                      aria-label={`Ver foto ${i + 1}`}
+                      aria-label={tr("product.seePhotoN", { n: i + 1 })}
                       aria-pressed={photoIdx === i}
                       className={`h-16 w-16 shrink-0 overflow-hidden rounded-lg border-2 ${photoIdx === i ? "border-[var(--accent)]" : "border-transparent opacity-70"}`}
                     >
@@ -221,18 +252,18 @@ export function ProductPage({
               {product.rating && (
                 <p className="mt-2 flex items-center gap-1.5 text-sm font-semibold text-[var(--dim)]">
                   <Star size={15} className="fill-amber-400 text-amber-400" />
-                  Nota {product.rating} no fornecedor
+                  {tr("product.ratingSupplier", { r: product.rating })}
                   {product.reviewsCount > 0
-                    ? ` · ${product.reviewsCount} avaliações de compradores`
+                    ? ` · ${tr("product.reviewsSupplier", { n: product.reviewsCount })}`
                     : ""}
                 </p>
               )}
               {product.affiliateCode && (
                 <p className="mt-2 flex items-center gap-1.5 rounded-xl bg-violet-50 px-3 py-2 text-sm font-semibold text-violet-700">
-                  <BadgeCheck size={16} /> Preço especial do parceiro{" "}
-                  {product.affiliateCode}
+                  <BadgeCheck size={16} />{" "}
+                  {tr("product.partnerPrice", { code: product.affiliateCode })}
                   {product.priceCents !== product.basePriceCents
-                    ? ` — preço da loja: ${fmtBRL(product.basePriceCents)}`
+                    ? ` — ${tr("product.storePrice", { v: money(product.basePriceCents) })}`
                     : ""}
                 </p>
               )}
@@ -246,28 +277,36 @@ export function ProductPage({
                 <p className="font-display text-4xl font-black">
                   {product.priceCents > 0
                     ? money(product.priceCents)
-                    : "Preço em definição"}
+                    : tr("product.pricePendingShort")}
                 </p>
-                {settings.pixDiscountPercent > 0 && (
+                {!intl && settings.pixDiscountPercent > 0 && (
                   <p className="mt-0.5 text-sm">
-                    ou <strong>{money(pixPrice)}</strong> no Pix{" "}
-                    <span className="font-semibold text-emerald-600">
-                      ({settings.pixDiscountPercent}% OFF)
-                    </span>
+                    {tr("product.pixLine", {
+                      v: money(pixPrice),
+                      p: settings.pixDiscountPercent,
+                    })}
                   </p>
                 )}
-                <p className="text-sm text-[var(--dim)]">
-                  ou em até 12x de {money(Math.round(product.priceCents / 12))}{" "}
-                  no cartão
-                </p>
+                {!intl && (
+                  <p className="text-sm text-[var(--dim)]">
+                    {tr("product.installments", {
+                      v: money(Math.round(product.priceCents / 12)),
+                    })}
+                  </p>
+                )}
+                {intl && (
+                  <p className="mt-0.5 text-sm text-[var(--dim)]">
+                    {tr("product.paypalNote")}
+                  </p>
+                )}
               </div>
 
               <div className="mt-4 flex items-center gap-3">
-                <span className="text-sm font-semibold">Quantidade</span>
+                <span className="text-sm font-semibold">{tr("store.quantity")}</span>
                 <div className="flex items-center rounded-full border border-[var(--border)]">
                   <button
                     type="button"
-                    aria-label="Diminuir quantidade"
+                    aria-label={tr("store.decreaseQty")}
                     onClick={() => setQty(Math.max(1, qty - 1))}
                     className="flex h-11 w-11 items-center justify-center text-lg font-bold"
                   >
@@ -278,7 +317,7 @@ export function ProductPage({
                   </span>
                   <button
                     type="button"
-                    aria-label="Aumentar quantidade"
+                    aria-label={tr("store.increaseQty")}
                     onClick={() => setQty(Math.min(20, qty + 1))}
                     className="flex h-11 w-11 items-center justify-center text-lg font-bold"
                   >
@@ -286,7 +325,7 @@ export function ProductPage({
                   </button>
                 </div>
                 <span className="text-sm font-semibold">
-                  Total: {money(product.priceCents * qty)}
+                  {tr("product.total", { v: money(product.priceCents * qty) })}
                 </span>
               </div>
 
@@ -297,39 +336,37 @@ export function ProductPage({
                     onClick={buyNow}
                     className="font-display mt-5 flex min-h-13 w-full items-center justify-center gap-2 rounded-full bg-[var(--orange)] py-3.5 text-lg font-black uppercase text-white"
                   >
-                    <Zap size={20} /> Comprar agora
+                    <Zap size={20} /> {tr("store.buyNow")}
                   </button>
                   <button
                     type="button"
                     onClick={buyNow}
                     className="font-display mt-2.5 flex min-h-12 w-full items-center justify-center gap-2 rounded-full border-2 border-[var(--accent)] font-extrabold text-[var(--accent)]"
                   >
-                    <ShoppingBag size={19} /> Adicionar à sacola e finalizar
+                    <ShoppingBag size={19} /> {tr("product.addBag")}
                   </button>
                 </>
               ) : (
                 <p className="mt-5 rounded-xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800">
-                  Este produto acabou de entrar na vitrine e o preço ainda
-                  será definido pela loja. Volte em instantes!
+                  {tr("product.pricePending")}
                 </p>
               )}
 
               <ul className="mt-5 space-y-2 text-sm">
                 <li className="flex items-center gap-2">
-                  <Truck size={17} className="text-[var(--accent)]" /> Frete
-                  calculado no checkout — Entrega Padrão grátis para todo o
-                  Brasil
+                  <Truck size={17} className="text-[var(--accent)]" />{" "}
+                  {intl ? tr("product.freeShipIntl") : tr("product.freeShipBR")}
                 </li>
                 <li className="flex items-center gap-2">
                   <ShieldCheck size={17} className="text-[var(--accent)]" />{" "}
-                  Compra protegida — devolução garantida em até 7 dias
+                  {tr("product.protected")}
                 </li>
               </ul>
 
               {product.description && (
                 <div className="mt-6 border-t border-[var(--border)] pt-4">
                   <h2 className="font-display text-lg font-extrabold">
-                    Descrição do produto
+                    {tr("store.description")}
                   </h2>
                   <p className="mt-2 whitespace-pre-wrap text-[15px] leading-relaxed">
                     {product.description}

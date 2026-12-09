@@ -25,8 +25,6 @@ export const FIELDS = {
     },
     "cpf": {
       "name": "cpf",
-      "minLength": 11,
-      "required": true,
       "maxLength": 18
     },
     "phone": {
@@ -37,9 +35,9 @@ export const FIELDS = {
     },
     "cep": {
       "name": "cep",
-      "minLength": 8,
+      "minLength": 2,
       "required": true,
-      "maxLength": 10
+      "maxLength": 20
     },
     "street": {
       "name": "street",
@@ -59,8 +57,6 @@ export const FIELDS = {
     },
     "neighborhood": {
       "name": "neighborhood",
-      "minLength": 2,
-      "required": true,
       "maxLength": 120
     },
     "city": {
@@ -71,9 +67,9 @@ export const FIELDS = {
     },
     "uf": {
       "name": "uf",
-      "minLength": 2,
+      "minLength": 1,
       "required": true,
-      "maxLength": 2
+      "maxLength": 60
     },
     "quantity": {
       "name": "quantity",
@@ -118,6 +114,9 @@ export const FIELDS = {
     "productSlug": {
       "name": "productSlug",
       "maxLength": 80
+    },
+    "market": {
+      "name": "market"
     }
   },
   "lookupOrder": {
@@ -314,6 +313,13 @@ export const FIELDS = {
           "minLength": 1,
           "maxLength": 80
         }
+      },
+      "intlShippingCents": {
+        "name": "intlShippingCents",
+        "type": "number",
+        "step": 1,
+        "min": 0,
+        "max": 100000000
       },
       "whatsapp": {
         "name": "whatsapp",
@@ -721,6 +727,12 @@ export const FIELDS = {
       "maxLength": 2000,
       "type": "url",
       "required": true
+    },
+    "market": {
+      "name": "market"
+    },
+    "language": {
+      "name": "language"
     }
   },
   "listImported": {
@@ -779,6 +791,9 @@ export const FIELDS = {
       "minLength": 1,
       "required": true,
       "maxLength": 40
+    },
+    "market": {
+      "name": "market"
     }
   },
   "listCatalogAdmin": {
@@ -845,6 +860,12 @@ export const FIELDS = {
     },
     "active": {
       "name": "active"
+    },
+    "market": {
+      "name": "market"
+    },
+    "language": {
+      "name": "language"
     }
   },
   "deleteCatalogProduct": {

@@ -135,6 +135,10 @@ const settingsSchema = z.object({
   adPixels: adPixelsSchema.default({ ...DEFAULT_AD_PIXELS }),
   orderBump: orderBumpSchema.default({ ...DEFAULT_ORDER_BUMP }),
   shippingOptions: z.array(shippingOption).min(1).max(10),
+  // Frete internacional (em centavos de real; exibido em US$ na loja
+  // internacional e cobrado via PayPal). Editável no Admin, na seção
+  // Mercado Internacional.
+  intlShippingCents: z.number().int().min(0).max(100000000).default(4990),
   whatsapp: z.string().max(30),
   locale: z.string().max(10),
   currency: z.string().max(5),
@@ -235,6 +239,7 @@ const DEFAULT_SETTINGS: StoreSettings = {
     { id: "padrao", name: "Entrega Padrão", priceCents: 0, eta: "5 a 8 dias úteis" },
     { id: "expressa", name: "Entrega Expressa", priceCents: 1990, eta: "2 a 3 dias úteis" },
   ],
+  intlShippingCents: 4990,
   whatsapp: "",
   locale: "pt-BR",
   currency: "BRL",
@@ -909,6 +914,9 @@ const importedShape = z.object({
   reviewsCount: z.number(),
   status: z.string(),
   note: z.string(),
+  // Mercado ("br" | "intl" | "both") e idioma da página ("auto" | "en" | "es").
+  market: z.string(),
+  language: z.string(),
   createdAt: z.string(),
 });
 
@@ -938,6 +946,8 @@ function toImported(row: ImportedRow): z.infer<typeof importedShape> {
     reviewsCount: row.reviewsCount,
     status: row.status,
     note: row.note,
+    market: row.market || "br",
+    language: row.language || "auto",
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -979,6 +989,9 @@ const catalogShape = z.object({
   reviewsCount: z.number(),
   active: z.boolean(),
   sortOrder: z.number(),
+  // Mercado ("br" | "intl" | "both") e idioma da página ("auto" | "en" | "es").
+  market: z.string(),
+  language: z.string(),
   createdAt: z.string(),
 });
 
@@ -1012,6 +1025,8 @@ function toCatalog(row: CatalogRow): z.infer<typeof catalogShape> {
     reviewsCount: row.reviewsCount,
     active: row.active === 1,
     sortOrder: row.sortOrder,
+    market: row.market || "br",
+    language: row.language || "auto",
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -1066,12 +1081,19 @@ type SellableProduct = {
   supplier: string;
   rating: string;
   reviewsCount: number;
+  /** Mercado do produto: "br" | "intl" | "both" (a escova é "both"). */
+  market: string;
+  /** Idioma da página de vendas: "auto" | "en" | "es". */
+  language: string;
 };
 
 async function listSellableProducts(
   ctx: Ctx,
   s: StoreSettings,
   onlyActive = true,
+  /** Quando dado ("br" | "intl"), devolve só os produtos desse mercado
+   * (mais os de "both", que vendem nos dois). Sem ele, devolve todos. */
+  market?: "br" | "intl",
 ): Promise<SellableProduct[]> {
   const db = ctx.db<typeof schema>();
   const rows = await db
@@ -1083,6 +1105,10 @@ async function listSellableProducts(
     .limit(200);
   const catalog: SellableProduct[] = rows
     .filter((r) => !onlyActive || r.active === 1)
+    .filter(
+      (r) =>
+        !market || (r.market || "br") === market || (r.market || "br") === "both",
+    )
     .map((r) => ({
       slug: r.slug,
       title: r.title,
@@ -1094,6 +1120,8 @@ async function listSellableProducts(
       supplier: r.supplier,
       rating: r.rating,
       reviewsCount: r.reviewsCount,
+      market: r.market || "br",
+      language: r.language || "auto",
     }));
   const main: SellableProduct = {
     slug: MAIN_PRODUCT_SLUG,
@@ -1106,6 +1134,9 @@ async function listSellableProducts(
     supplier: "",
     rating: "",
     reviewsCount: 0,
+    // A escova vende nos dois mercados, em qualquer idioma do visitante.
+    market: "both",
+    language: "auto",
   };
   return [main, ...catalog];
 }
@@ -1187,6 +1218,11 @@ async function publishImportedToCatalog(
     photos: JSON.stringify(cleanPhotos.slice(0, 12)),
     rating: p.rating,
     reviewsCount: p.reviewsCount,
+    // O mercado e o idioma escolhidos na importação viajam junto com o
+    // produto para a vitrine: é o que decide em qual vitrine ele aparece
+    // e em que idioma sai a página de vendas dele.
+    market: p.market || "br",
+    language: p.language || "auto",
     active: 1,
   };
   if (p.sourceUrl) {
@@ -1471,15 +1507,21 @@ export const Actions = {
     request: z.object({
       customerName: z.string().trim().min(3).max(120),
       email: z.string().trim().email().max(160),
-      cpf: z.string().trim().min(11).max(18),
+      // CPF/CEP/UF são validados no handler por mercado: no Brasil, CPF
+      // com 11 dígitos, CEP com 8 dígitos e UF com 2 letras; fora do
+      // Brasil não há CPF nem CEP ViaCEP — vale código postal livre e
+      // estado/região por extenso, e o CPF fica vazio.
+      cpf: z.string().trim().max(18).default(""),
       phone: z.string().trim().min(10).max(20),
-      cep: z.string().trim().min(8).max(10),
+      cep: z.string().trim().min(2).max(20),
       street: z.string().trim().min(2).max(200),
       number: z.string().trim().min(1).max(20),
       complement: z.string().max(120).default(""),
-      neighborhood: z.string().trim().min(2).max(120),
+      // Bairro é obrigatório no Brasil; fora do Brasil nem todo endereço
+      // tem bairro, então pode ficar vazio no checkout internacional.
+      neighborhood: z.string().trim().max(120).default(""),
       city: z.string().trim().min(2).max(120),
-      uf: z.string().trim().min(2).max(2),
+      uf: z.string().trim().min(1).max(60),
       quantity: z.number().int().min(1).max(20),
       shippingId: z.string().min(1).max(30),
       couponCode: z.string().max(30).default(""),
@@ -1508,11 +1550,58 @@ export const Actions = {
       // vitrine product, which has its OWN price/title/photos/checkout
       // and never touches the scrubber's page.
       productSlug: z.string().max(80).default(""),
+      // Mercado deste checkout: "br" (Brasil — Mercado Pago: Pix,
+      // boleto, cartão) ou "intl" (fora do Brasil — PayPal e cartão
+      // pelo PayPal, em US$). Não se misturam meios nem moedas.
+      market: z.enum(["br", "intl"]).default("br"),
     }),
     response: z.object({ order: orderShape }),
     async handler(ctx, args) {
       const s = await loadSettings(ctx);
-      const ship = s.shippingOptions.find((o) => o.id === args.shippingId);
+      const market = args.market;
+      const digitsOnly = (v: string) => v.replace(/\D/g, "");
+      // Documento e endereço valem por mercado: no Brasil, CPF (11
+      // dígitos), CEP (8 dígitos) e UF (2 letras); fora do Brasil não há
+      // CPF nem CEP ViaCEP — vale código postal livre e estado/região
+      // por extenso. Meios de pagamento também não se misturam: Pix e
+      // boleto só existem no Brasil; PayPal só existe fora do Brasil.
+      if (market === "br") {
+        if (digitsOnly(args.cpf).length !== 11) {
+          throw new Error("Informe um CPF válido com 11 dígitos.");
+        }
+        if (digitsOnly(args.cep).length !== 8) {
+          throw new Error("Informe um CEP válido com 8 dígitos.");
+        }
+        if (args.uf.trim().length !== 2) {
+          throw new Error("Informe a UF com 2 letras.");
+        }
+        const allMethods = [args.paymentMethod, ...args.paymentParts.map((p) => p.method)];
+        if (allMethods.includes("paypal")) {
+          throw new Error("PayPal só existe no checkout internacional.");
+        }
+      } else {
+        if (args.cep.trim().length < 2) {
+          throw new Error("Informe o código postal.");
+        }
+        if (args.uf.trim().length < 2) {
+          throw new Error("Informe o estado ou região.");
+        }
+        const allMethods = [args.paymentMethod, ...args.paymentParts.map((p) => p.method)];
+        if (allMethods.some((m) => m === "pix" || m === "boleto")) {
+          throw new Error("Pix e boleto só existem no checkout brasileiro.");
+        }
+      }
+      // Frete: no mercado internacional a opção é única — "internacional",
+      // com o valor configurado no Admin (Mercado Internacional).
+      const ship =
+        market === "intl" && args.shippingId === "internacional"
+          ? {
+              id: "internacional",
+              name: "Envio internacional",
+              priceCents: s.intlShippingCents,
+              eta: "5 a 15 dias úteis",
+            }
+          : s.shippingOptions.find((o) => o.id === args.shippingId);
       if (!ship) throw new Error("Opção de frete inválida.");
       const db = ctx.db<typeof schema>();
 
@@ -1542,6 +1631,9 @@ export const Actions = {
       // Resolve the product being bought — main product or vitrine slug.
       const wantedSlug = args.productSlug.trim();
       let productSlug = MAIN_PRODUCT_SLUG;
+      // Mercado do produto comprado: a escova é "both" (vende nos dois);
+      // produto de vitrine usa o mercado dele ("br" | "intl" | "both").
+      let productMarket = "both";
       let baseUnitPrice = s.priceCents;
       let unitPrice = s.priceCents;
       let productTitle = s.productTitle;
@@ -1572,9 +1664,12 @@ export const Actions = {
           supplier: prod.supplier,
           rating: prod.rating,
           reviewsCount: prod.reviewsCount,
+          market: prod.market || "br",
+          language: prod.language || "auto",
         };
         const applied = applyOverride(sellable, overrides.get(prod.slug));
         productSlug = prod.slug;
+        productMarket = prod.market || "br";
         baseUnitPrice = prod.priceCents;
         unitPrice = applied.salePriceCents;
         productTitle = applied.title;
@@ -1592,11 +1687,23 @@ export const Actions = {
             supplier: "",
             rating: "",
             reviewsCount: 0,
+            market: "both",
+            language: "auto",
           },
           overrides.get(MAIN_PRODUCT_SLUG),
         );
         unitPrice = applied.salePriceCents;
         productTitle = applied.title;
+      }
+      // O produto só vende no mercado dele: um produto só do Brasil não
+      // pode ser comprado no checkout internacional (e vice-versa).
+      // "both" vende nos dois — é o caso da escova.
+      if (productMarket !== "both" && productMarket !== market) {
+        throw new Error(
+          market === "intl"
+            ? "Este produto só vende no Brasil."
+            : "Este produto só vende fora do Brasil.",
+        );
       }
       // Payment descriptions carry the bought product's own title.
       const sPay: StoreSettings = { ...s, productTitle, priceCents: unitPrice };
@@ -1679,8 +1786,12 @@ export const Actions = {
           if (!part || amount === undefined) {
             throw new Error("Pagamento dividido inválido.");
           }
+          // Cartão internacional é cobrado pelo PayPal, não pelo
+          // Mercado Pago (que só existe no Brasil).
+          const payMethod =
+            market === "intl" && part.method === "cartao" ? "paypal" : part.method;
           results.push(
-            await createPayment(sPay, part.method, code, amount, buyer, `-parte${i + 1}`),
+            await createPayment(sPay, payMethod, code, amount, buyer, `-parte${i + 1}`),
           );
         }
         const parts = args.paymentParts.map((p, i) => {
@@ -1714,7 +1825,15 @@ export const Actions = {
           total = Math.round(total * (1 - s.pixDiscountPercent / 100));
         }
         total += orderBumpCents;
-        const payment = await createPayment(sPay, args.paymentMethod, code, total, buyer);
+        // Cartão internacional não passa pelo Mercado Pago: é cobrado na
+        // página segura do PayPal, em dólar (USD). O método guardado no
+        // pedido continua "cartao" — o `mode: "paypal"` dentro do
+        // paymentInfo é o que diz onde ele foi cobrado.
+        const payMethod =
+          market === "intl" && args.paymentMethod === "cartao"
+            ? "paypal"
+            : args.paymentMethod;
+        const payment = await createPayment(sPay, payMethod, code, total, buyer);
         paymentStatus = payment.status;
         paymentInfo = payment.info;
         paymentMethodStored = args.paymentMethod;
@@ -1760,7 +1879,9 @@ export const Actions = {
           complement: args.complement,
           neighborhood: args.neighborhood,
           city: args.city,
-          uf: args.uf.toUpperCase(),
+          // No Brasil a UF vai em maiúsculas (2 letras); fora do Brasil
+          // o estado/região vai por extenso, como o cliente digitou.
+          uf: market === "br" ? args.uf.toUpperCase() : args.uf,
           productTitle,
           productImage,
           productSlug,
@@ -3466,6 +3587,13 @@ export const Actions = {
     request: z.object({
       pin: z.string().min(1).max(40),
       url: z.string().trim().url().max(2000),
+      // Mercado onde o produto vai vender: "br" (Brasil, R$, Mercado
+      // Pago), "intl" (fora do Brasil, US$, PayPal) ou "both" (os dois).
+      // Idioma da página de vendas do produto: "auto" (idioma do
+      // visitante), "en" ou "es" — para a Vitrine Internacional, é o
+      // idioma em que a página sai traduzida.
+      market: z.enum(["br", "intl", "both"]).default("br"),
+      language: z.enum(["auto", "en", "es"]).default("auto"),
     }),
     response: z.object({ product: importedShape }),
     async handler(ctx, args) {
@@ -3536,6 +3664,8 @@ export const Actions = {
           reviewsCount: parsed.reviewsCount,
           status: "importado",
           note: noteParts.join(" · "),
+          market: args.market,
+          language: args.language,
         })
         .returning();
       const row = inserted[0];
@@ -3638,6 +3768,11 @@ export const Actions = {
           affiliateCode: z.string(),
           commissionPercent: z.number(),
           feePercent: z.number(),
+          // Mercado ("br" | "intl" | "both") e idioma da página
+          // ("auto" | "en" | "es") — a página de vendas usa o idioma
+          // fixo do produto quando ele não é "auto".
+          market: z.string(),
+          language: z.string(),
         })
         .nullable(),
     }),
@@ -3677,6 +3812,8 @@ export const Actions = {
         supplier: prod.supplier,
         rating: prod.rating,
         reviewsCount: prod.reviewsCount,
+        market: prod.market || "br",
+        language: prod.language || "auto",
       };
       const overrides = affiliateCode
         ? await loadAffiliateOverrides(ctx, affiliateCode)
@@ -3698,6 +3835,8 @@ export const Actions = {
           affiliateCode,
           commissionPercent,
           feePercent: s.feePercent,
+          market: prod.market || "br",
+          language: prod.language || "auto",
         },
       };
     },
@@ -3706,7 +3845,12 @@ export const Actions = {
   getVitrine: defineAction({
     description:
       "The complete store showcase (vitrine). Restricted: only the owner (Admin PIN) and active affiliates (their code) can open it. Returns every product individually — the main scrubber plus each vitrine product with its own page — with the affiliate's own prices applied when the access is an affiliate's.",
-    request: z.object({ accessCode: z.string().trim().min(1).max(40) }),
+    request: z.object({
+      accessCode: z.string().trim().min(1).max(40),
+      // Qual vitrine mostrar: "br" (Vitrine Brasil) ou "intl" (Vitrine
+      // Internacional). Produtos de mercado "both" aparecem nas duas.
+      market: z.enum(["br", "intl"]).default("br"),
+    }),
     response: z.object({
       authorized: z.boolean(),
       role: z.string(),
@@ -3723,6 +3867,8 @@ export const Actions = {
           compareAtCents: z.number(),
           rating: z.string(),
           reviewsCount: z.number(),
+          market: z.string(),
+          language: z.string(),
           economics: economicsShape.nullable(),
         }),
       ),
@@ -3760,7 +3906,7 @@ export const Actions = {
       const overrides = affiliateCode
         ? await loadAffiliateOverrides(ctx, affiliateCode)
         : new Map<string, AffiliateOverride>();
-      const sellable = await listSellableProducts(ctx, s);
+      const sellable = await listSellableProducts(ctx, s, true, args.market);
       const products = sellable.map((p) => {
         const applied = applyOverride(p, overrides.get(p.slug));
         const eco =
@@ -3782,6 +3928,8 @@ export const Actions = {
           compareAtCents: p.compareAtCents,
           rating: p.rating,
           reviewsCount: p.reviewsCount,
+          market: p.market,
+          language: p.language,
           economics: eco
             ? { commissionPercent, feePercent: s.feePercent, ...eco }
             : null,
@@ -3868,6 +4016,10 @@ export const Actions = {
       priceCents: z.number().int().min(0).max(100000000),
       compareAtCents: z.number().int().min(0).max(100000000),
       active: z.boolean(),
+      // Mercado e idioma da página, editáveis no Admin (Vitrine).
+      // Opcionais: quando o formulário não manda, o valor atual é mantido.
+      market: z.enum(["br", "intl", "both"]).optional(),
+      language: z.enum(["auto", "en", "es"]).optional(),
     }),
     response: okResponse,
     handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
@@ -3881,6 +4033,8 @@ export const Actions = {
           priceCents: args.priceCents,
           compareAtCents: args.compareAtCents,
           active: args.active ? 1 : 0,
+          ...(args.market !== undefined ? { market: args.market } : {}),
+          ...(args.language !== undefined ? { language: args.language } : {}),
         })
         .where(eq(schema.catalogProducts.id, args.id));
       ctx.invalidateQueries();

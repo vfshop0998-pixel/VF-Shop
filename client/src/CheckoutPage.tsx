@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
 BadgePercent,
@@ -95,7 +95,7 @@ function maskCEP(v: string): string {
 type Method = "cartao" | "pix" | "boleto" | "paypal";
 
 export function CheckoutPage({ settings: baseSettings }: { settings: Settings }) {
-  const { t: tr, money, isEN } = useLocale();
+  const { t: tr, money, isIntl, locale, setLocale } = useLocale();
   // Checkout de um produto da vitrine: quando a compra veio da página
   // individual de um produto (#/produto/<slug>), TODO o checkout é
   // daquele produto — título, foto e preço dele (com o preço do
@@ -120,6 +120,23 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
     enabled: productSlug.length > 0 && productSlug !== "escova",
   });
   const catalogProduct = catalogQuery.data?.product ?? null;
+  // O checkout segue o mercado e o idioma do produto comprado (mesma
+  // regra da página de vendas): produto só do Brasil → português e R$
+  // com Mercado Pago; internacional com idioma fixo → esse idioma e US$
+  // com PayPal; internacional "auto" com visitante em português →
+  // inglês. A escova ("both") mantém o mercado do visitante.
+  useEffect(() => {
+    if (!catalogProduct) return;
+    if (catalogProduct.market === "br") {
+      if (locale !== "pt") setLocale("pt");
+    } else if (catalogProduct.market === "intl") {
+      if (catalogProduct.language === "en" || catalogProduct.language === "es") {
+        if (locale !== catalogProduct.language) setLocale(catalogProduct.language);
+      } else if (locale === "pt") {
+        setLocale("en");
+      }
+    }
+  }, [catalogProduct, locale, setLocale]);
   const settings: Settings = catalogProduct
     ? {
         ...baseSettings,
@@ -167,12 +184,26 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
   const [part2Method, setPart2Method] = useState<Method>("cartao");
   const [part1Cents, setPart1Cents] = useState<number | null>(null);
   const [error, setError] = useState("");
-  // Payment methods follow the storefront language: Brazil (PT-BR/BRL)
-  // pays with Mercado Pago — Pix, credit card and boleto; the US
-  // storefront (EN-US/USD) pays with PayPal or credit card.
-  const availableMethods: Method[] = isEN
+  // Payment methods follow the MARKET, not the language: Brazil (PT-BR)
+  // pays with Mercado Pago — Pix, credit card and boleto; the
+  // international market (EN/ES, USD) pays with PayPal or credit card
+  // charged on PayPal's secure page. The two never mix.
+  const availableMethods: Method[] = isIntl
     ? ["paypal", "cartao"]
     : ["pix", "cartao", "boleto"];
+  // International shipping is a single option, priced in the Admin
+  // (Mercado Internacional) and charged in USD via PayPal.
+  const shippingOptions = isIntl
+    ? [
+        {
+          id: "internacional",
+          name: tr("checkout.intlShipping"),
+          priceCents: settings.intlShippingCents,
+          eta: tr("checkout.intlShippingEta"),
+        },
+      ]
+    : settings.shippingOptions;
+  const effShippingId = isIntl ? "internacional" : shippingId;
   const effMethod: Method = availableMethods.includes(method)
     ? method
     : (availableMethods[0] ?? "cartao");
@@ -183,7 +214,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
     ? part2Method
     : (availableMethods[1] ?? availableMethods[0] ?? "cartao");
 
-  const ship = settings.shippingOptions.find((o) => o.id === shippingId) ?? settings.shippingOptions[0];
+  const ship = shippingOptions.find((o) => o.id === effShippingId) ?? shippingOptions[0];
   const subtotal = settings.priceCents * qty;
   // Progressive quantity discount first; the coupon percent applies on the
   // already-discounted subtotal so both stack cleanly (server recomputes).
@@ -237,10 +268,10 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
     onSuccess: (r, code) => {
       if (r.valid) {
         setCoupon({ code: code.trim().toUpperCase(), percent: r.percent });
-        setCouponMsg(isEN ? tr("checkout.couponApplied", { p: r.percent }) : r.message);
+        setCouponMsg(isIntl ? tr("checkout.couponApplied", { p: r.percent }) : r.message);
       } else {
         setCoupon(null);
-        setCouponMsg(isEN ? tr("checkout.couponInvalid") : r.message);
+        setCouponMsg(isIntl ? tr("checkout.couponInvalid") : r.message);
       }
     },
     onError: () => setCouponMsg(tr("checkout.couponError")),
@@ -251,7 +282,8 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
       api.createOrder({
         customerName: name.trim(),
         email: email.trim(),
-        cpf,
+        // CPF só existe no Brasil; fora do Brasil fica vazio.
+        cpf: isIntl ? "" : cpf,
         phone,
         cep,
         street: street.trim(),
@@ -259,9 +291,9 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
         complement: complement.trim(),
         neighborhood: neighborhood.trim(),
         city: city.trim(),
-        uf: uf.trim().toUpperCase(),
+        uf: isIntl ? uf.trim() : uf.trim().toUpperCase(),
         quantity: qty,
-        shippingId,
+        shippingId: effShippingId,
         couponCode: coupon?.code ?? "",
         orderBump: bumpActive && bumpChecked,
         paymentMethod: effMethod,
@@ -279,6 +311,9 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
           }
         })(),
         productSlug: catalogProduct ? productSlug : "",
+        // Mercado deste checkout: "br" ou "intl" — decide meios de
+        // pagamento, moeda e validação no servidor.
+        market: isIntl ? "intl" : "br",
       }),
     onSuccess: (r) => {
       sessionStorage.removeItem("vf-qty");
@@ -319,20 +354,25 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
     }
   };
 
-  const phoneValid = isValidBRPhone(phone);
+  const phoneValid = isIntl
+    ? phone.replace(/\D/g, "").length >= 10
+    : isValidBRPhone(phone);
   const phoneError =
     phone.trim().length > 0 && !phoneValid ? tr("checkout.phoneError") : "";
+  // Step 1: no Brasil, CPF com 11 dígitos; fora do Brasil não há CPF.
   const step1Valid =
     name.trim().length >= 3 &&
     /.+@.+\..+/.test(email) &&
-    cpf.replace(/\D/g, "").length === 11 &&
+    (isIntl || cpf.replace(/\D/g, "").length === 11) &&
     phoneValid;
+  // Step 2: no Brasil, CEP com 8 dígitos e UF com 2 letras; fora do
+  // Brasil, código postal livre e estado/região por extenso.
   const step2Valid =
-    cep.replace(/\D/g, "").length === 8 &&
+    (isIntl ? cep.trim().length >= 2 : cep.replace(/\D/g, "").length === 8) &&
     street.trim().length >= 2 &&
     number.trim().length >= 1 &&
     city.trim().length >= 2 &&
-    uf.trim().length === 2;
+    (isIntl ? uf.trim().length >= 2 : uf.trim().length === 2);
 
   const steps = [tr("checkout.step1"), tr("checkout.step2"), tr("checkout.step3")];
 
@@ -647,13 +687,15 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
                 </p>
               </div>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div>
-                  <label htmlFor="f-cpf" className={labelCls}>{tr("checkout.cpf")}</label>
-                  <input {...FIELDS.createOrder.cpf} id="f-cpf" inputMode="numeric" value={cpf} onChange={(e) => setCpf(maskCPF(e.target.value))} placeholder={tr("checkout.cpfPh")} className={inputCls} />
-                </div>
+                {!isIntl && (
+                  <div>
+                    <label htmlFor="f-cpf" className={labelCls}>{tr("checkout.cpf")}</label>
+                    <input {...FIELDS.createOrder.cpf} id="f-cpf" inputMode="numeric" value={cpf} onChange={(e) => setCpf(maskCPF(e.target.value))} placeholder={tr("checkout.cpfPh")} className={inputCls} />
+                  </div>
+                )}
                 <div>
                   <label htmlFor="f-phone" className={labelCls}>{tr("checkout.phone")}</label>
-                  <input {...FIELDS.createOrder.phone} id="f-phone" inputMode="tel" value={phone} onChange={(e) => setPhone(maskPhone(e.target.value))} placeholder={tr("checkout.phonePh")} autoComplete="tel" aria-invalid={phoneError ? true : undefined} aria-describedby={phoneError ? "f-phone-error" : undefined} className={inputCls} />
+                  <input {...FIELDS.createOrder.phone} id="f-phone" inputMode="tel" value={phone} onChange={(e) => setPhone(isIntl ? e.target.value : maskPhone(e.target.value))} placeholder={isIntl ? tr("checkout.phonePhIntl") : tr("checkout.phonePh")} autoComplete="tel" aria-invalid={phoneError ? true : undefined} aria-describedby={phoneError ? "f-phone-error" : undefined} className={inputCls} />
                   {phoneError ? (
                     <p id="f-phone-error" role="alert" className="mt-1 text-xs font-semibold text-red-600">
                       {phoneError}
@@ -676,7 +718,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
             </button>
             {!step1Valid && (
               <p className="mt-2 text-center text-sm text-[var(--dim)]">
-                {tr("checkout.step1Hint")}
+                {isIntl ? tr("checkout.step1HintIntl") : tr("checkout.step1Hint")}
               </p>
             )}
           </section>
@@ -688,19 +730,19 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
             <h2 className="font-display text-lg font-extrabold">{tr("checkout.deliveryAddress")}</h2>
             <div className="mt-4 space-y-4">
               <div className="max-w-[220px]">
-                <label htmlFor="f-cep" className={labelCls}>{tr("checkout.cep")}</label>
+                <label htmlFor="f-cep" className={labelCls}>{isIntl ? tr("checkout.postalCode") : tr("checkout.cep")}</label>
                 <input {...FIELDS.createOrder.cep}
                   id="f-cep"
-                  inputMode="numeric"
+                  inputMode={isIntl ? "text" : "numeric"}
                   value={cep}
-                  onChange={(e) => setCep(maskCEP(e.target.value))}
-                  onBlur={(e) => void lookupCep(e.target.value)}
-                  placeholder={tr("checkout.cepPh")}
+                  onChange={(e) => setCep(isIntl ? e.target.value.slice(0, 20) : maskCEP(e.target.value))}
+                  onBlur={(e) => { if (!isIntl) void lookupCep(e.target.value); }}
+                  placeholder={isIntl ? tr("checkout.postalCodePh") : tr("checkout.cepPh")}
                   autoComplete="postal-code"
                   className={inputCls}
                 />
-                {cepLoading && <p className="mt-1 text-xs text-[var(--dim)]">{tr("checkout.cepLoading")}</p>}
-                {cepMsg && <p className="mt-1 text-xs font-medium text-[var(--accent)]">{cepMsg}</p>}
+                {!isIntl && cepLoading && <p className="mt-1 text-xs text-[var(--dim)]">{tr("checkout.cepLoading")}</p>}
+                {!isIntl && cepMsg && <p className="mt-1 text-xs font-medium text-[var(--accent)]">{cepMsg}</p>}
               </div>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-[1fr_110px]">
                 <div>
@@ -726,8 +768,8 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
                   <input {...FIELDS.createOrder.city} id="f-city" value={city} onChange={(e) => setCity(e.target.value)} autoComplete="address-level2" className={inputCls} />
                 </div>
                 <div>
-                  <label htmlFor="f-uf" className={labelCls}>{tr("checkout.uf")}</label>
-                  <input {...FIELDS.createOrder.uf} id="f-uf" value={uf} onChange={(e) => setUf(e.target.value.toUpperCase().slice(0, 2))} placeholder="SP" className={inputCls} />
+                  <label htmlFor="f-uf" className={labelCls}>{isIntl ? tr("checkout.stateRegion") : tr("checkout.uf")}</label>
+                  <input {...FIELDS.createOrder.uf} id="f-uf" value={uf} onChange={(e) => setUf(isIntl ? e.target.value.slice(0, 60) : e.target.value.toUpperCase().slice(0, 2))} placeholder={isIntl ? "California" : "SP"} className={inputCls} />
                 </div>
               </div>
             </div>
@@ -737,16 +779,16 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
                 <Truck size={18} className="text-[var(--accent)]" /> {tr("checkout.shippingOptions")}
               </legend>
               <div className="mt-3 space-y-2">
-                {settings.shippingOptions.map((o) => (
+                {shippingOptions.map((o) => (
                   <label
                     key={o.id}
-                    className={`flex cursor-pointer items-center gap-3 rounded-xl border-2 px-4 py-3 ${shippingId === o.id ? "border-[var(--accent)] bg-[var(--accent)]/5" : "border-[var(--border)]"}`}
+                    className={`flex cursor-pointer items-center gap-3 rounded-xl border-2 px-4 py-3 ${effShippingId === o.id ? "border-[var(--accent)] bg-[var(--accent)]/5" : "border-[var(--border)]"}`}
                   >
                     <input
                       type="radio"
                       name="shipping"
                       value={o.id}
-                      checked={shippingId === o.id}
+                      checked={effShippingId === o.id}
                       onChange={() => setShippingId(o.id)}
                       className="h-5 w-5 accent-[#0b7ab8]"
                     />
@@ -781,7 +823,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
             </div>
             {!step2Valid && (
               <p className="mt-2 text-center text-sm text-[var(--dim)]">
-                {tr("checkout.step2Hint")}
+                {isIntl ? tr("checkout.step2HintIntl") : tr("checkout.step2Hint")}
               </p>
             )}
           </section>
@@ -795,7 +837,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
             </h2>
             <p className="mt-1 flex items-center gap-1.5 text-sm text-[var(--dim)]">
               <ShieldCheck size={15} className="text-emerald-600" />
-              {tr("checkout.secureNote")} {tr("checkout.mpNote")}
+              {tr("checkout.secureNote")} {isIntl ? tr("checkout.intlNote") : tr("checkout.mpNote")}
               {!settings.mpConfigured && !settings.paypalConfigured && ` ${tr("checkout.demoNote")}`}
             </p>
             <div className="mt-4 space-y-2" role="radiogroup" aria-label={tr("checkout.methodsAria")}>
@@ -907,16 +949,16 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
                     <div className="mt-3 flex items-end gap-3">
                       <div className="flex-1">
                         <label htmlFor={`part-amount-${part.n}`} className={labelCls}>
-                          {isEN ? tr("checkout.partAmountUsd") : tr("checkout.partAmount")}
+                          {isIntl ? tr("checkout.partAmountUsd") : tr("checkout.partAmount")}
                         </label>
                         <input {...FIELDS.createOrder.paymentParts.amountCents}
                           id={`part-amount-${part.n}`}
                           type="number"
                           step="0.01"
-                          value={isEN ? part.cents / 100 / settings.usdRate : part.cents / 100}
+                          value={isIntl ? part.cents / 100 / settings.usdRate : part.cents / 100}
                           onChange={(e) => {
                             const typed = Number(e.target.value);
-                            const v = Math.round(typed * 100 * (isEN ? settings.usdRate : 1));
+                            const v = Math.round(typed * 100 * (isIntl ? settings.usdRate : 1));
                             part.onAmount(Number.isFinite(v) ? v : 0);
                           }}
                           className={inputCls}
@@ -947,7 +989,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
             {!split && (
             <div className="mt-4 rounded-xl bg-[var(--space-surface-alt)] p-4 text-sm leading-relaxed">
               {effMethod === "pix" && <p>{tr("checkout.guidePix")}</p>}
-              {effMethod === "cartao" && <p>{tr("checkout.guideCard")}</p>}
+              {effMethod === "cartao" && <p>{isIntl ? tr("checkout.guideCardIntl") : tr("checkout.guideCard")}</p>}
               {effMethod === "boleto" && <p>{tr("checkout.guideBoleto")}</p>}
               {effMethod === "paypal" && <p>{tr("checkout.guidePaypal")}</p>}
             </div>

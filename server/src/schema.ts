@@ -70,6 +70,12 @@ export const importedProducts = pgTable("imported_products", {
   reviewsCount: integer("reviews_count").notNull().default(0),
   status: text("status").notNull().default("importado"),
   note: text("note").notNull().default(""),
+  // Mercado onde o produto vende: "br" (Brasil, R$, Mercado Pago),
+  // "intl" (fora do Brasil, US$, PayPal) ou "both" (os dois mercados).
+  // Idioma da página de vendas do produto importado: "auto" (idioma do
+  // visitante), "en" ou "es". Definidos na importação (Admin > Importar).
+  market: text("market").notNull().default("br"),
+  language: text("language").notNull().default("auto"),
   createdAt: timestamp("created_at", { mode: "date", withTimezone: true })
     .notNull()
     .defaultNow(),
@@ -96,6 +102,12 @@ export const catalogProducts = pgTable("catalog_products", {
   rating: text("rating").notNull().default(""),
   reviewsCount: integer("reviews_count").notNull().default(0),
   active: integer("active").notNull().default(1),
+  // Mercado onde o produto vende: "br" (Brasil), "intl" (fora do Brasil)
+  // ou "both" (os dois). A escova (produto principal, nas settings) é
+  // sempre "both". Idioma da página de vendas: "auto" (idioma do
+  // visitante), "en" ou "es" — escolhido na importação.
+  market: text("market").notNull().default("br"),
+  language: text("language").notNull().default("auto"),
   // Ordem de exibição na vitrine, controlada no Admin (botões subir/
   // descer). Menor aparece primeiro; empate desempata pelo id mais
   // recente, que era a ordem antiga (mais novos primeiro).

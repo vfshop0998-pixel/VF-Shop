@@ -364,7 +364,14 @@ function Badge({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+/**
+ * Selos das formas de pagamento no rodapé. No mercado internacional
+ * (EN/ES), as formas só do Brasil — Elo, Hipercard, Aura, Pix e boleto
+ * — não aparecem; entra o PayPal no lugar. Cartões internacionais
+ * (Visa, Mastercard, Amex, Diners, Discover) valem nos dois mercados.
+ */
 export function PaymentBadges() {
+  const { isIntl } = useLocale();
   const t = "text-[10px] font-extrabold italic tracking-tight";
   return (
     <div className="flex flex-col items-center gap-2">
@@ -383,18 +390,22 @@ export function PaymentBadges() {
             AMEX
           </span>
         </Badge>
-        <Badge label="Elo">
-          <span className={`${t} text-[#00a4a6]`}>
-            elo<span className="text-[#fdb913]">.</span>
-          </span>
-        </Badge>
-        <Badge label="Hipercard">
-          <span className="text-[8px] font-extrabold uppercase leading-none text-[#b3132b]">
-            Hiper
-            <br />
-            card
-          </span>
-        </Badge>
+        {!isIntl && (
+          <Badge label="Elo">
+            <span className={`${t} text-[#00a4a6]`}>
+              elo<span className="text-[#fdb913]">.</span>
+            </span>
+          </Badge>
+        )}
+        {!isIntl && (
+          <Badge label="Hipercard">
+            <span className="text-[8px] font-extrabold uppercase leading-none text-[#b3132b]">
+              Hiper
+              <br />
+              card
+            </span>
+          </Badge>
+        )}
         <Badge label="Diners Club">
           <svg viewBox="0 0 36 22" className="h-5 w-8" aria-hidden="true">
             <circle cx="18" cy="11" r="9" fill="#0079be" />
@@ -408,36 +419,48 @@ export function PaymentBadges() {
         </Badge>
       </div>
       <div className="flex flex-wrap items-center justify-center gap-2">
-        <Badge label="Aura">
-          <span className={`${t} lowercase text-[#ed1c24]`}>aura</span>
-        </Badge>
-        <Badge label="Pix">
-          <span className="flex items-center gap-1">
-            <svg viewBox="0 0 24 24" className="h-4 w-4" aria-hidden="true">
-              <path
-                fill="#32bcad"
-                d="M12 2.7 21.3 12 12 21.3 2.7 12zm0 3.1L6.1 12l5.9 6.2 5.9-6.2z"
-                opacity="0.9"
-              />
-            </svg>
-            <span className="text-[10px] font-bold text-[#32bcad]">pix</span>
-          </span>
-        </Badge>
-        <Badge label="Boleto Bancário">
-          <span className="flex items-center gap-1" aria-hidden="true">
-            <svg viewBox="0 0 30 16" className="h-4 w-7">
-              <rect x="1" y="1" width="3" height="14" fill="#333" />
-              <rect x="6" y="1" width="2" height="14" fill="#333" />
-              <rect x="10" y="1" width="4" height="14" fill="#333" />
-              <rect x="16" y="1" width="2" height="14" fill="#333" />
-              <rect x="20" y="1" width="3" height="14" fill="#333" />
-              <rect x="25" y="1" width="2" height="14" fill="#333" />
-            </svg>
-            <span className="text-[7px] font-bold uppercase leading-none text-gray-700">
-              Boleto
+        {!isIntl && (
+          <Badge label="Aura">
+            <span className={`${t} lowercase text-[#ed1c24]`}>aura</span>
+          </Badge>
+        )}
+        {isIntl ? (
+          <Badge label="PayPal">
+            <span className="flex h-5 w-12 items-center justify-center rounded-sm bg-[#003087] text-[9px] font-black italic tracking-tight text-white">
+              PayPal
             </span>
-          </span>
-        </Badge>
+          </Badge>
+        ) : (
+          <>
+            <Badge label="Pix">
+              <span className="flex items-center gap-1">
+                <svg viewBox="0 0 24 24" className="h-4 w-4" aria-hidden="true">
+                  <path
+                    fill="#32bcad"
+                    d="M12 2.7 21.3 12 12 21.3 2.7 12zm0 3.1L6.1 12l5.9 6.2 5.9-6.2z"
+                    opacity="0.9"
+                  />
+                </svg>
+                <span className="text-[10px] font-bold text-[#32bcad]">pix</span>
+              </span>
+            </Badge>
+            <Badge label="Boleto Bancário">
+              <span className="flex items-center gap-1" aria-hidden="true">
+                <svg viewBox="0 0 30 16" className="h-4 w-7">
+                  <rect x="1" y="1" width="3" height="14" fill="#333" />
+                  <rect x="6" y="1" width="2" height="14" fill="#333" />
+                  <rect x="10" y="1" width="4" height="14" fill="#333" />
+                  <rect x="16" y="1" width="2" height="14" fill="#333" />
+                  <rect x="20" y="1" width="3" height="14" fill="#333" />
+                  <rect x="25" y="1" width="2" height="14" fill="#333" />
+                </svg>
+                <span className="text-[7px] font-bold uppercase leading-none text-gray-700">
+                  Boleto
+                </span>
+              </span>
+            </Badge>
+          </>
+        )}
       </div>
     </div>
   );
@@ -448,10 +471,12 @@ export function PaymentBadges() {
  * loja de referência: cartão cinza claro, ícone de cartão em círculo
  * branco, título com a segunda linha em verde e as bandeiras American
  * Express, boleto, Mastercard, Visa e Elo em uma linha, com o Pix
- * centralizado na linha de baixo.
+ * centralizado na linha de baixo. No mercado internacional (EN/ES),
+ * boleto, Elo e Pix não existem: saem o boleto, o Elo e o Pix e entra o
+ * PayPal, e o título vira "Pague com PayPal ou cartão".
  */
 export function InstallmentBrands() {
-  const { t } = useLocale();
+  const { t, isIntl } = useLocale();
   const chip =
     "flex h-11 w-[68px] shrink-0 items-center justify-center overflow-hidden rounded-lg shadow-sm ring-1 ring-black/5 sm:w-[76px]";
   return (
@@ -467,7 +492,7 @@ export function InstallmentBrands() {
           </svg>
         </span>
         <p className="text-left font-display text-[19px] font-bold leading-tight text-[#22282e]">
-          {t("store.payBrandsA")}
+          {isIntl ? t("store.payBrandsIntl") : t("store.payBrandsA")}
           <span className="block text-[#1d9e57]">{t("store.payBrandsB")}</span>
         </p>
       </div>
@@ -475,20 +500,22 @@ export function InstallmentBrands() {
         <span role="img" aria-label="American Express" title="American Express" className={`${chip} bg-[#2e77bc] px-1 text-center text-[8px] font-extrabold leading-tight tracking-wide text-white`}>
           AMERICAN EXPRESS
         </span>
-        <span role="img" aria-label="Boleto bancário" title="Boleto bancário" className={`${chip} bg-white`}>
-          <svg viewBox="0 0 44 20" className="h-6 w-11" aria-hidden="true">
-            <rect x="2" y="2" width="3" height="16" fill="#222" />
-            <rect x="7" y="2" width="1.6" height="16" fill="#222" />
-            <rect x="10.5" y="2" width="3.4" height="16" fill="#222" />
-            <rect x="16" y="2" width="1.6" height="16" fill="#222" />
-            <rect x="19.5" y="2" width="2.6" height="16" fill="#222" />
-            <rect x="24" y="2" width="1.6" height="16" fill="#222" />
-            <rect x="27.5" y="2" width="3.4" height="16" fill="#222" />
-            <rect x="33" y="2" width="1.6" height="16" fill="#222" />
-            <rect x="36.5" y="2" width="2.6" height="16" fill="#222" />
-            <rect x="0" y="9" width="44" height="2" fill="#7c3aed" opacity="0.85" />
-          </svg>
-        </span>
+        {!isIntl && (
+          <span role="img" aria-label="Boleto bancário" title="Boleto bancário" className={`${chip} bg-white`}>
+            <svg viewBox="0 0 44 20" className="h-6 w-11" aria-hidden="true">
+              <rect x="2" y="2" width="3" height="16" fill="#222" />
+              <rect x="7" y="2" width="1.6" height="16" fill="#222" />
+              <rect x="10.5" y="2" width="3.4" height="16" fill="#222" />
+              <rect x="16" y="2" width="1.6" height="16" fill="#222" />
+              <rect x="19.5" y="2" width="2.6" height="16" fill="#222" />
+              <rect x="24" y="2" width="1.6" height="16" fill="#222" />
+              <rect x="27.5" y="2" width="3.4" height="16" fill="#222" />
+              <rect x="33" y="2" width="1.6" height="16" fill="#222" />
+              <rect x="36.5" y="2" width="2.6" height="16" fill="#222" />
+              <rect x="0" y="9" width="44" height="2" fill="#7c3aed" opacity="0.85" />
+            </svg>
+          </span>
+        )}
         <span role="img" aria-label="Mastercard" title="Mastercard" className={`${chip} bg-[#25272b]`}>
           <svg viewBox="0 0 36 22" className="h-6 w-10" aria-hidden="true">
             <circle cx="13" cy="11" r="8" fill="#eb001b" />
@@ -498,17 +525,25 @@ export function InstallmentBrands() {
         <span role="img" aria-label="Visa" title="Visa" className={`${chip} bg-[#1a1f71] font-display text-[15px] font-black italic tracking-tight text-white`}>
           VISA
         </span>
-        <span role="img" aria-label="Elo" title="Elo" className={`${chip} bg-black font-display text-[15px] font-black lowercase italic tracking-tight text-white`}>
-          <span className="text-[#00a4a6]">e</span>lo<span className="text-[#fdb913]">.</span>
-        </span>
+        {!isIntl && (
+          <span role="img" aria-label="Elo" title="Elo" className={`${chip} bg-black font-display text-[15px] font-black lowercase italic tracking-tight text-white`}>
+            <span className="text-[#00a4a6]">e</span>lo<span className="text-[#fdb913]">.</span>
+          </span>
+        )}
       </div>
       <div className="mt-2.5 flex justify-center">
-        <span role="img" aria-label="Pix" title="Pix" className="flex h-11 w-[92px] items-center justify-center gap-1.5 rounded-lg bg-white shadow-sm ring-1 ring-[#32bcad]/50">
-          <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden="true">
-            <path fill="#32bcad" d="M12 2.7 21.3 12 12 21.3 2.7 12zm0 3.1L6.1 12l5.9 6.2 5.9-6.2z" opacity="0.95" />
-          </svg>
-          <span className="font-display text-lg font-bold lowercase text-[#32bcad]">pix</span>
-        </span>
+        {isIntl ? (
+          <span role="img" aria-label="PayPal" title="PayPal" className="flex h-11 w-[92px] items-center justify-center rounded-lg bg-[#003087] shadow-sm ring-1 ring-black/5">
+            <span className="font-display text-lg font-black italic tracking-tight text-white">PayPal</span>
+          </span>
+        ) : (
+          <span role="img" aria-label="Pix" title="Pix" className="flex h-11 w-[92px] items-center justify-center gap-1.5 rounded-lg bg-white shadow-sm ring-1 ring-[#32bcad]/50">
+            <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden="true">
+              <path fill="#32bcad" d="M12 2.7 21.3 12 12 21.3 2.7 12zm0 3.1L6.1 12l5.9 6.2 5.9-6.2z" opacity="0.95" />
+            </svg>
+            <span className="font-display text-lg font-bold lowercase text-[#32bcad]">pix</span>
+          </span>
+        )}
       </div>
     </section>
   );

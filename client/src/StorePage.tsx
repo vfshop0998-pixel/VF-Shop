@@ -849,7 +849,7 @@ function ReviewsSection({ reviews }: { reviews: Review[] }) {
 }
 
 export function StorePage({ settings, reviews }: { settings: Settings; reviews: Review[] }) {
-  const { t, money, locale } = useLocale();
+  const { t, money, locale, isIntl } = useLocale();
   const gallery = galleryOf(settings);
   // Inline carousel (owner's choice): the product video is the first media
   // and every gallery photo follows it, switchable through the thumbnail
@@ -1126,15 +1126,24 @@ export function StorePage({ settings, reviews }: { settings: Settings; reviews: 
               <p className="font-display text-4xl font-black text-[var(--text)]">
                 {money(settings.priceCents)}
               </p>
-              <p className="mt-0.5 text-sm">
-                {t("store.orPixA")} <strong>{money(pixPrice)}</strong> {t("store.orPixB")}
-                {settings.pixDiscountPercent > 0 && (
-                  <span className="font-semibold text-emerald-600"> ({settings.pixDiscountPercent}% OFF)</span>
-                )}
-              </p>
-              <p className="text-sm text-[var(--dim)]">
-                {t("store.installments", { v: money(Math.round(settings.priceCents / 12)) })}
-              </p>
+              {!isIntl && (
+                <p className="mt-0.5 text-sm">
+                  {t("store.orPixA")} <strong>{money(pixPrice)}</strong> {t("store.orPixB")}
+                  {settings.pixDiscountPercent > 0 && (
+                    <span className="font-semibold text-emerald-600"> ({settings.pixDiscountPercent}% OFF)</span>
+                  )}
+                </p>
+              )}
+              {!isIntl && (
+                <p className="text-sm text-[var(--dim)]">
+                  {t("store.installments", { v: money(Math.round(settings.priceCents / 12)) })}
+                </p>
+              )}
+              {isIntl && (
+                <p className="mt-0.5 text-sm text-[var(--dim)]">
+                  {t("product.paypalNote")}
+                </p>
+              )}
               {tierPct > 0 && (
                 <p className="mt-2 border-t border-[var(--border)] pt-2 text-sm">
                   {t("store.takingQty", { qty })}:{" "}
@@ -1367,7 +1376,9 @@ export function StorePage({ settings, reviews }: { settings: Settings; reviews: 
                 {money(qtyTotal)}
                 {qty > 1 && <span className="font-semibold text-[var(--dim)]">{t("store.bottomBarUnits", { qty })}</span>}
               </p>
-              <p className="truncate text-xs text-[var(--dim)]">{t("store.bottomBarPix", { v: money(pixTotal) })}</p>
+              {!isIntl && (
+                <p className="truncate text-xs text-[var(--dim)]">{t("store.bottomBarPix", { v: money(pixTotal) })}</p>
+              )}
             </div>
             <button
               type="button"
@@ -1453,10 +1464,12 @@ export function StorePage({ settings, reviews }: { settings: Settings; reviews: 
                   <span className="font-semibold">−{money(qtySavings)}</span>
                 </p>
               )}
-              <p className="flex items-center justify-between">
-                <span className="text-[var(--dim)]">{t("store.bottomBarPix", { v: money(pixTotal) })}</span>
-                <span className="font-semibold">{money(pixTotal)}</span>
-              </p>
+              {!isIntl && (
+                <p className="flex items-center justify-between">
+                  <span className="text-[var(--dim)]">{t("store.bottomBarPix", { v: money(pixTotal) })}</span>
+                  <span className="font-semibold">{money(pixTotal)}</span>
+                </p>
+              )}
               <p className="flex items-center justify-between border-t border-[var(--border)] pt-2 text-base">
                 <span className="font-bold">{t("checkout.total")}</span>
                 <span className="font-display font-black">{money(qtyTotal)}</span>

@@ -105,8 +105,14 @@ CREATE TABLE IF NOT EXISTS imported_products (
   reviews_count integer NOT NULL DEFAULT 0,
   status text NOT NULL DEFAULT 'importado',
   note text NOT NULL DEFAULT '',
+  market text NOT NULL DEFAULT 'br',
+  language text NOT NULL DEFAULT 'auto',
   created_at timestamptz NOT NULL DEFAULT now()
 );
+-- Mercado e idioma da página (Admin > Importar): bancos já criados antes
+-- desta versão ganham as colunas com o valor padrão (Brasil / automático).
+ALTER TABLE imported_products ADD COLUMN IF NOT EXISTS market text NOT NULL DEFAULT 'br';
+ALTER TABLE imported_products ADD COLUMN IF NOT EXISTS language text NOT NULL DEFAULT 'auto';
 
 CREATE TABLE IF NOT EXISTS catalog_products (
   id serial PRIMARY KEY,
@@ -123,6 +129,8 @@ CREATE TABLE IF NOT EXISTS catalog_products (
   rating text NOT NULL DEFAULT '',
   reviews_count integer NOT NULL DEFAULT 0,
   active integer NOT NULL DEFAULT 1,
+  market text NOT NULL DEFAULT 'br',
+  language text NOT NULL DEFAULT 'auto',
   sort_order integer NOT NULL DEFAULT 0,
   created_at timestamptz NOT NULL DEFAULT now()
 );
@@ -130,6 +138,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS catalog_products_slug_unique ON catalog_produc
 -- Ordem da vitrine (Admin: subir/descer). Todos 0 = ordem antiga
 -- (mais novos primeiro, pelo id); subir/descer reescreve os valores.
 ALTER TABLE catalog_products ADD COLUMN IF NOT EXISTS sort_order integer NOT NULL DEFAULT 0;
+-- Mercado e idioma da página (Admin > Importar / Vitrine).
+ALTER TABLE catalog_products ADD COLUMN IF NOT EXISTS market text NOT NULL DEFAULT 'br';
+ALTER TABLE catalog_products ADD COLUMN IF NOT EXISTS language text NOT NULL DEFAULT 'auto';
 
 CREATE TABLE IF NOT EXISTS affiliate_products (
   id serial PRIMARY KEY,

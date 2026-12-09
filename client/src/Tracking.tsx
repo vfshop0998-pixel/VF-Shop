@@ -140,6 +140,11 @@ type PaymentPartInfo = {
   copyPaste?: string;
   payUrl?: string;
   qrCodeBase64?: string;
+  // Gateway que gerou a cobrança da parte ("mercadopago" | "paypal" | "demo").
+  mode?: string;
+  // Método da cobrança da parte ("cartao" | "pix" | "boleto" | "paypal"):
+  // em modo demo o gateway está aqui ("paypal" = passou pelo PayPal).
+  method?: string;
 };
 type PaymentPart = {
   method?: string;
@@ -178,12 +183,20 @@ export function OrderCard({ order, settings }: { order: OrderT; settings: Settin
   let paymentCode = "";
   let paymentUrl = "";
   let paymentQr = "";
+  // Gateway que gerou a cobrança ("mercadopago" | "paypal" | "demo"):
+  // é ele que decide o texto do botão de pagar — um cartão cobrado pelo
+  // PayPal (checkout internacional) não pode dizer "Mercado Pago".
+  // Em modo demo o `mode` é "demo" e o gateway está no `method`
+  // ("paypal" quando a cobrança passou pelo PayPal).
+  let paymentMode = "";
+  let paymentInfoMethod = "";
   let splitParts: PaymentPart[] = [];
   try {
     const info = JSON.parse(order.paymentInfo) as {
       note?: string;
       copyPaste?: string;
       mode?: string;
+      method?: string;
       payUrl?: string;
       qrCodeBase64?: string;
       split?: boolean;
@@ -193,6 +206,8 @@ export function OrderCard({ order, settings }: { order: OrderT; settings: Settin
     paymentCode = info.copyPaste ?? "";
     paymentUrl = info.payUrl ?? "";
     paymentQr = info.qrCodeBase64 ?? "";
+    paymentMode = info.mode ?? "";
+    paymentInfoMethod = info.method ?? "";
     if (Array.isArray(info.parts)) splitParts = info.parts;
   } catch {
     paymentNote = "";
@@ -201,6 +216,10 @@ export function OrderCard({ order, settings }: { order: OrderT; settings: Settin
   const savedPct =
     order.subtotalCents > 0 ? Math.round((savedCents / order.subtotalCents) * 100) : 0;
   const methodLabel = orderMethodLabel(order.paymentMethod, t);
+  // A cobrança passou pelo PayPal quando o gateway é PayPal — no modo
+  // real (`mode: "paypal"`) ou no modo demo (`mode: "demo"` com
+  // `method: "paypal"`). Cartão por Pix/boleto nunca cai aqui.
+  const viaPaypal = paymentMode === "paypal" || paymentInfoMethod === "paypal";
   return (
     <div className="space-y-4">
       <section className="rounded-2xl bg-[var(--surface)] p-5 shadow-sm" aria-label={t("track.timelineAria")}>
@@ -259,13 +278,15 @@ export function OrderCard({ order, settings }: { order: OrderT; settings: Settin
                       rel="noreferrer"
                       className="font-display mt-3 flex min-h-12 items-center justify-center rounded-full bg-emerald-600 px-5 text-base font-black text-white"
                     >
-                      {part.method === "boleto"
-                        ? t("track.openBoletoPart", { n: i + 1 })
-                        : part.method === "cartao"
-                          ? t("track.payCardMpPart", { n: i + 1 })
-                          : part.method === "paypal"
-                            ? t("track.payPaypalPart", { n: i + 1 })
-                            : t("track.openChargePart", { n: i + 1 })}
+                      {pInfo.mode === "paypal" || pInfo.method === "paypal"
+                        ? t("track.payPaypalPart", { n: i + 1 })
+                        : part.method === "boleto"
+                          ? t("track.openBoletoPart", { n: i + 1 })
+                          : part.method === "cartao"
+                            ? t("track.payCardMpPart", { n: i + 1 })
+                            : part.method === "paypal"
+                              ? t("track.payPaypalPart", { n: i + 1 })
+                              : t("track.openChargePart", { n: i + 1 })}
                     </a>
                   )}
                 </div>
@@ -303,11 +324,13 @@ export function OrderCard({ order, settings }: { order: OrderT; settings: Settin
             >
               {order.paymentMethod === "boleto"
                 ? t("track.openBoleto")
-                : order.paymentMethod === "cartao"
-                  ? t("track.payCardMp")
-                  : order.paymentMethod === "paypal"
-                    ? t("track.payPaypal")
-                    : t("track.openCharge")}
+                : viaPaypal
+                  ? t("track.payPaypal")
+                  : order.paymentMethod === "cartao"
+                    ? t("track.payCardMp")
+                    : order.paymentMethod === "paypal"
+                      ? t("track.payPaypal")
+                      : t("track.openCharge")}
             </a>
           )}
         </section>
@@ -367,9 +390,15 @@ export function OrderCard({ order, settings }: { order: OrderT; settings: Settin
             {order.customerName}
             <br />
             {order.street}, {order.number}
-            {order.complement ? ` — ${order.complement}` : ""} · {order.neighborhood}
+            {order.complement ? ` — ${order.complement}` : ""}
+            {order.neighborhood ? ` · ${order.neighborhood}` : ""}
             <br />
-            {order.city}/{order.uf} · CEP {order.cep}
+            {order.city}
+            {order.uf ? `/${order.uf}` : ""} ·{" "}
+            {viaPaypal || order.shippingName === "Envio internacional"
+              ? t("checkout.postalCode")
+              : "CEP"}{" "}
+            {order.cep}
           </p>
         </div>
       </section>

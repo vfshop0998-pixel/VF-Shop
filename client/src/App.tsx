@@ -9,7 +9,7 @@ import { AffiliatePage } from "./AffiliatePage";
 import { AffiliateSignupPage } from "./AffiliateSignupPage";
 import { VitrinePage } from "./VitrinePage";
 import { ProductPage } from "./ProductPage";
-import { LocaleProvider } from "./i18n";
+import { LocaleProvider, translateAuto } from "./i18n";
 import { trackPageView, type AdPixels } from "./pixels";
 
 /**
@@ -82,7 +82,7 @@ export function App() {
     content = (
       <div className="flex min-h-screen items-center justify-center bg-[var(--bg)]">
         <p className="font-display animate-pulse text-lg font-extrabold text-[var(--accent)]">
-          Carregando a VF Shop…
+          {translateAuto("common.loadingStore")}
         </p>
       </div>
     );
@@ -90,14 +90,14 @@ export function App() {
     content = (
       <div className="flex min-h-screen items-center justify-center bg-[var(--bg)] px-4">
         <div className="text-center">
-          <p className="font-display text-lg font-extrabold">Não foi possível carregar a loja</p>
-          <p className="mt-1 text-sm text-[var(--dim)]">Verifique sua conexão e tente novamente.</p>
+          <p className="font-display text-lg font-extrabold">{translateAuto("common.loadError")}</p>
+          <p className="mt-1 text-sm text-[var(--dim)]">{translateAuto("common.loadErrorHint")}</p>
           <button
             type="button"
             onClick={() => void store.refetch()}
             className="font-display mt-4 min-h-11 rounded-full bg-[var(--accent)] px-6 font-bold text-white"
           >
-            Tentar novamente
+            {translateAuto("common.retry")}
           </button>
         </div>
       </div>

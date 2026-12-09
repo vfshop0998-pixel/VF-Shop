@@ -1105,6 +1105,17 @@ function SettingsForm({ pin, initial }: { pin: string; initial: AdminSettings })
       </section>
 
       <section className={sectionCls}>
+        <h2 className={h2Cls}>{t("admin.intlTitle")}</h2>
+        <p className="mt-1 text-sm text-[var(--dim)]">{t("admin.intlSub")}</p>
+        <div className="mt-4 space-y-4">
+          <div>
+            <label htmlFor="s-intlship" className={labelCls}>{t("admin.intlShipping")}</label>
+            <input {...FIELDS.updateSettings.settings.intlShippingCents} id="s-intlship" type="number" step="0.01" value={s.intlShippingCents / 100} onChange={(e) => set("intlShippingCents", Math.round(Number(e.target.value) * 100))} className={`${inputCls} max-w-[220px]`} />
+          </div>
+        </div>
+      </section>
+
+      <section className={sectionCls}>
         <h2 className={h2Cls}>{t("admin.mpTitle")}</h2>
         <div className="mt-4 space-y-4">
           <div>
@@ -1768,12 +1779,17 @@ function ImportsPanel({ pin }: { pin: string }) {
   const queryClient = useQueryClient();
   const [url, setUrl] = useState("");
   const [msg, setMsg] = useState("");
+  // Mercado e idioma da importação: decidem em qual vitrine o produto
+  // aparece e em que idioma sai a página de vendas dele.
+  const [impMarket, setImpMarket] = useState<"br" | "intl" | "both">("br");
+  const [impLanguage, setImpLanguage] = useState<"auto" | "en" | "es">("auto");
   const list = useQuery({
     queryKey: ["admin-imported", pin],
     queryFn: () => api.listImported({ pin }),
   });
   const imp = useMutation({
-    mutationFn: (u: string) => api.importProduct({ pin, url: u }),
+    mutationFn: (u: string) =>
+      api.importProduct({ pin, url: u, market: impMarket, language: impLanguage }),
     onSuccess: (r) => {
       setMsg(
         `Produto importado de ${r.product.supplier === "aliexpress" ? "AliExpress" : r.product.supplier === "cj" ? "CJ Dropshipping" : r.product.supplier === "dropi" ? "Dropi" : "link"}: “${r.product.title}”. ${r.product.note}`,
@@ -1839,6 +1855,35 @@ function ImportsPanel({ pin }: { pin: string }) {
             <Download size={18} /> {imp.isPending ? t("admin.impImporting") : t("admin.impImport")}
           </button>
         </div>
+        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            <label htmlFor="imp-market" className={labelCls}>{t("admin.impMarket")}</label>
+            <select
+              id="imp-market"
+              value={impMarket}
+              onChange={(e) => setImpMarket(e.target.value as "br" | "intl" | "both")}
+              className={inputCls}
+            >
+              <option value="br">{t("admin.impMarketBR")}</option>
+              <option value="intl">{t("admin.impMarketIntl")}</option>
+              <option value="both">{t("admin.impMarketBoth")}</option>
+            </select>
+          </div>
+          <div>
+            <label htmlFor="imp-lang" className={labelCls}>{t("admin.impLanguage")}</label>
+            <select
+              id="imp-lang"
+              value={impLanguage}
+              onChange={(e) => setImpLanguage(e.target.value as "auto" | "en" | "es")}
+              className={inputCls}
+            >
+              <option value="auto">{t("admin.impLanguageAuto")}</option>
+              <option value="en">{t("admin.impLanguageEN")}</option>
+              <option value="es">{t("admin.impLanguageES")}</option>
+            </select>
+            <p className="mt-1 text-xs text-[var(--dim)]">{t("admin.impLanguageNote")}</p>
+          </div>
+        </div>
         {msg && (
           <p className="mt-3 rounded-xl bg-[var(--space-surface-alt)] px-4 py-3 text-sm font-semibold">
             {msg}
@@ -1884,6 +1929,20 @@ function ImportsPanel({ pin }: { pin: string }) {
                     <span className={p.status === "publicado" ? "font-bold text-emerald-600" : ""}>
                       {p.status === "publicado" ? t("admin.impPublishedTag") : t("admin.impWaitingTag")}
                     </span>
+                    {" "}·{" "}
+                    <span className="font-semibold">
+                      {p.market === "intl"
+                        ? t("common.marketIntl")
+                        : p.market === "both"
+                          ? t("common.marketBoth")
+                          : t("common.marketBR")}
+                    </span>
+                    {" "}·{" "}
+                    {p.language === "en"
+                      ? "English"
+                      : p.language === "es"
+                        ? "Español"
+                        : t("admin.langAuto")}
                   </p>
                   {p.description && (
                     <p className="mt-1 line-clamp-2 text-sm text-[var(--dim)]">{p.description}</p>
@@ -1928,12 +1987,30 @@ function ImportsPanel({ pin }: { pin: string }) {
 type CatalogAdmin = ApiResponse<typeof api, "listCatalogAdmin">["products"][number];
 
 function CatalogRowEditor({ pin, product, index, total }: { pin: string; product: CatalogAdmin; index: number; total: number }) {
+  const { t } = useLocale();
   const queryClient = useQueryClient();
   const [title, setTitle] = useState(product.title);
   const [price, setPrice] = useState(String(product.priceCents / 100));
   const [compareAt, setCompareAt] = useState(String(product.compareAtCents / 100));
   const [active, setActive] = useState(product.active);
+  const [market, setMarket] = useState<"br" | "intl" | "both">(
+    product.market === "intl" || product.market === "both" ? product.market : "br",
+  );
+  const [language, setLanguage] = useState<"auto" | "en" | "es">(
+    product.language === "en" || product.language === "es" ? product.language : "auto",
+  );
   const [msg, setMsg] = useState("");
+  // O mesmo produto pode aparecer nas duas seções da vitrine (mercado
+  // "both"): quando a lista recarrega depois de um salvamento, o
+  // formulário acompanha os valores novos em vez de ficar com os antigos.
+  useEffect(() => {
+    setTitle(product.title);
+    setPrice(String(product.priceCents / 100));
+    setCompareAt(String(product.compareAtCents / 100));
+    setActive(product.active);
+    setMarket(product.market === "intl" || product.market === "both" ? product.market : "br");
+    setLanguage(product.language === "en" || product.language === "es" ? product.language : "auto");
+  }, [product]);
   const move = useMutation({
     mutationFn: (direction: "up" | "down") =>
       api.moveCatalogProduct({ pin, id: product.id, direction }),
@@ -1951,6 +2028,8 @@ function CatalogRowEditor({ pin, product, index, total }: { pin: string; product
         priceCents: Math.round(Number(price.replace(",", ".")) * 100) || 0,
         compareAtCents: Math.round(Number(compareAt.replace(",", ".")) * 100) || 0,
         active,
+        market,
+        language,
       }),
     onSuccess: () => {
       setMsg("Produto da vitrine atualizado.");
@@ -1990,6 +2069,32 @@ function CatalogRowEditor({ pin, product, index, total }: { pin: string; product
         <div>
           <label htmlFor={`cat-compare-${product.id}`} className={labelCls}>Preço “de” (R$)</label>
           <input id={`cat-compare-${product.id}`} value={compareAt} onChange={(e) => setCompareAt(e.target.value)} inputMode="decimal" className={`${inputCls} max-w-[130px]`} />
+        </div>
+        <div>
+          <label htmlFor={`cat-market-${product.id}`} className={labelCls}>{t("admin.marketLabel")}</label>
+          <select
+            id={`cat-market-${product.id}`}
+            value={market}
+            onChange={(e) => setMarket(e.target.value as "br" | "intl" | "both")}
+            className={`${inputCls} max-w-[210px]`}
+          >
+            <option value="br">{t("admin.impMarketBR")}</option>
+            <option value="intl">{t("admin.impMarketIntl")}</option>
+            <option value="both">{t("admin.impMarketBoth")}</option>
+          </select>
+        </div>
+        <div>
+          <label htmlFor={`cat-lang-${product.id}`} className={labelCls}>{t("admin.langLabel")}</label>
+          <select
+            id={`cat-lang-${product.id}`}
+            value={language}
+            onChange={(e) => setLanguage(e.target.value as "auto" | "en" | "es")}
+            className={`${inputCls} max-w-[190px]`}
+          >
+            <option value="auto">{t("admin.impLanguageAuto")}</option>
+            <option value="en">{t("admin.impLanguageEN")}</option>
+            <option value="es">{t("admin.impLanguageES")}</option>
+          </select>
         </div>
         <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm font-semibold">
           <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} className="h-5 w-5 accent-[#0b7ab8]" />
@@ -2080,11 +2185,44 @@ function CatalogPanel({ pin }: { pin: string }) {
           em “Publicar na vitrine”.
         </p>
       )}
-      <div className="mt-4 space-y-3">
-        {list.data?.products.map((p, i) => (
-          <CatalogRowEditor key={p.id} pin={pin} product={p} index={i} total={list.data?.products.length ?? 0} />
-        ))}
-      </div>
+      {list.data && list.data.products.length > 0 && (
+        <>
+          <h3 className="font-display mt-6 text-base font-extrabold">{t("admin.vitrineBRTitle")}</h3>
+          <p className="mt-1 text-sm text-[var(--dim)]">{t("admin.vitrineBRSub")}</p>
+          {(() => {
+            const br = list.data!.products.filter(
+              (p) => p.market === "br" || p.market === "both",
+            );
+            if (br.length === 0) {
+              return <p className="mt-2 text-sm text-[var(--dim)]">{t("vitrine.emptyBR")}</p>;
+            }
+            return (
+              <div className="mt-4 space-y-3">
+                {br.map((p, i) => (
+                  <CatalogRowEditor key={`br-${p.id}`} pin={pin} product={p} index={i} total={br.length} />
+                ))}
+              </div>
+            );
+          })()}
+          <h3 className="font-display mt-6 text-base font-extrabold">{t("admin.vitrineIntlTitle")}</h3>
+          <p className="mt-1 text-sm text-[var(--dim)]">{t("admin.vitrineIntlSub")}</p>
+          {(() => {
+            const intl = list.data!.products.filter(
+              (p) => p.market === "intl" || p.market === "both",
+            );
+            if (intl.length === 0) {
+              return <p className="mt-2 text-sm text-[var(--dim)]">{t("vitrine.emptyIntl")}</p>;
+            }
+            return (
+              <div className="mt-4 space-y-3">
+                {intl.map((p, i) => (
+                  <CatalogRowEditor key={`intl-${p.id}`} pin={pin} product={p} index={i} total={intl.length} />
+                ))}
+              </div>
+            );
+          })()}
+        </>
+      )}
     </section>
   );
 }
