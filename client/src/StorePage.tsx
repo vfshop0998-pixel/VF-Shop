@@ -232,13 +232,16 @@ function BeforeAfter({ settings }: { settings: Settings }) {
  */
 function StoryBubble({ reviews, settings }: { reviews: Review[]; settings: Settings }) {
   const { t } = useLocale();
-  const candidates = useMemo(
-    () =>
-      reviews
-        .filter((r) => photoList(r.photoUrl).length > 0 || reviewVideoOf(r.videoUrl) !== null)
-        .slice(0, 10),
-    [reviews],
-  );
+  // Candidatas: avaliações com foto/vídeo primeiro (a bolinha mostra a
+  // foto do cliente). Se nenhuma avaliação tiver mídia, usa as demais
+  // avaliações mesmo assim — a bolinha mostra a inicial do nome — para
+  // a bolinha nunca sumir da página só porque faltou mídia.
+  const candidates = useMemo(() => {
+    const withMedia = reviews.filter(
+      (r) => photoList(r.photoUrl).length > 0 || reviewVideoOf(r.videoUrl) !== null,
+    );
+    return (withMedia.length > 0 ? withMedia : reviews).slice(0, 10);
+  }, [reviews]);
   const [idx, setIdx] = useState(0);
   const [userClosed, setUserClosed] = useState(false);
   const [forceOpen, setForceOpen] = useState(false);
@@ -365,7 +368,9 @@ function StoryBubble({ reviews, settings }: { reviews: Review[]; settings: Setti
     return () => clearInterval(id);
   }, [userClosed, down, forceOpen, open, idx, candidates]);
 
-  if (!settings.showStoryBubble || !current) return null;
+  // A bolinha só some se o dono desligou no Admin (showStoryBubble
+  // false). Um valor ausente não esconde a bolinha.
+  if (settings.showStoryBubble === false || !current) return null;
 
   const thumbOf = (r: Review): string => {
     const photo = photoList(r.photoUrl)[0];

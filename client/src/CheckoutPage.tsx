@@ -150,6 +150,10 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
   const countdown = useCountdown(settings.countdownMinutes);
   const gallery = galleryOf(settings);
   const [step, setStep] = useState(1);
+  // Conferência antes de avançar: ao clicar em continuar, o cliente vê
+  // um resumo dos dados digitados e confirma que está tudo certo (ou
+  // volta para corrigir, sem perder nada digitado).
+  const [reviewFor, setReviewFor] = useState<1 | 2 | 3 | null>(null);
   const [summaryOpen, setSummaryOpen] = useState(true);
   const [qty, setQty] = useState(() =>
     Math.min(20, Math.max(1, Number(sessionStorage.getItem("vf-qty") ?? 1) || 1)),
@@ -389,6 +393,32 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
     (isIntl ? uf.trim().length >= 2 : uf.trim().length === 2);
 
   const steps = [tr("checkout.step1"), tr("checkout.step2"), tr("checkout.step3")];
+
+  // Rótulo da forma de pagamento escolhida, para a conferência.
+  const methodLabel = (m: Method) =>
+    tr(
+      {
+        pix: "checkout.methodPix",
+        cartao: "checkout.methodCard",
+        boleto: "checkout.methodBoleto",
+        paypal: "checkout.methodPaypal",
+      }[m],
+    );
+
+  // Confirmação da conferência: avança de etapa ou, na etapa 3, cria o
+  // pedido. Fechar a conferência sem confirmar não apaga nada.
+  const confirmReview = () => {
+    if (reviewFor === 1) {
+      setReviewFor(null);
+      setStep(2);
+    } else if (reviewFor === 2) {
+      setReviewFor(null);
+      setStep(3);
+    } else if (reviewFor === 3) {
+      setReviewFor(null);
+      createOrder.mutate();
+    }
+  };
 
   return (
     <div className="min-h-screen">
@@ -722,14 +752,23 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
                 </div>
               </div>
             </div>
-            <button
-              type="button"
-              disabled={!step1Valid}
-              onClick={() => setStep(2)}
-              className="font-display mt-6 flex min-h-13 w-full items-center justify-center rounded-full bg-[var(--orange)] py-3.5 text-lg font-black uppercase text-white disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              {tr("checkout.continueDelivery")}
-            </button>
+            <div className="mt-6 flex gap-2.5">
+              <button
+                type="button"
+                onClick={() => go("#/")}
+                className="font-display flex min-h-13 items-center justify-center rounded-full border-2 border-[var(--border)] px-5 py-3 font-extrabold"
+              >
+                {tr("common.backToStore")}
+              </button>
+              <button
+                type="button"
+                disabled={!step1Valid}
+                onClick={() => setReviewFor(1)}
+                className="font-display flex min-h-13 flex-1 items-center justify-center rounded-full bg-[var(--orange)] py-3.5 text-lg font-black uppercase text-white disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                {tr("checkout.continueDelivery")}
+              </button>
+            </div>
             {!step1Valid && (
               <p className="mt-2 text-center text-sm text-[var(--dim)]">
                 {isIntl ? tr("checkout.step1HintIntl") : tr("checkout.step1Hint")}
@@ -829,7 +868,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
               <button
                 type="button"
                 disabled={!step2Valid}
-                onClick={() => setStep(3)}
+                onClick={() => setReviewFor(2)}
                 className="font-display flex min-h-13 flex-1 items-center justify-center rounded-full bg-[var(--orange)] py-3.5 text-lg font-black uppercase text-white disabled:cursor-not-allowed disabled:opacity-40"
               >
                 {tr("checkout.continuePayment")}
@@ -1026,7 +1065,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
               <button
                 type="button"
                 disabled={createOrder.isPending || (split && !splitValid)}
-                onClick={() => createOrder.mutate()}
+                onClick={() => setReviewFor(3)}
                 className="font-display flex min-h-13 flex-1 items-center justify-center gap-2 rounded-full bg-emerald-600 py-3.5 text-lg font-black uppercase text-white disabled:opacity-60"
               >
                 <Banknote size={20} />
@@ -1067,6 +1106,148 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
         >
           <RotateCcw size={15} /> {tr("common.backToStore")}
         </button>
+
+        {/* Conferência dos dados antes de avançar / confirmar */}
+        {reviewFor !== null && (
+          <div
+            className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-4 sm:items-center"
+            role="dialog"
+            aria-modal="true"
+            aria-label={tr("checkout.reviewAria")}
+          >
+            <div className="max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-[var(--surface)] p-5 shadow-xl">
+              <h2 className="font-display text-lg font-extrabold">{tr("checkout.reviewTitle")}</h2>
+              <p className="mt-1 text-sm font-semibold text-[var(--dim)]">
+                {tr("checkout.reviewQuestion")}
+              </p>
+
+              {/* Identificação */}
+              <section className="mt-4">
+                <h3 className="font-display text-sm font-black uppercase tracking-wide text-[var(--accent)]">
+                  {tr("checkout.reviewIdentity")}
+                </h3>
+                <dl className="mt-2 space-y-1.5 text-sm">
+                  <div className="flex justify-between gap-4">
+                    <dt className="shrink-0 text-[var(--dim)]">{tr("checkout.fullName")}</dt>
+                    <dd className="text-right font-semibold">{name}</dd>
+                  </div>
+                  <div className="flex justify-between gap-4">
+                    <dt className="shrink-0 text-[var(--dim)]">{tr("checkout.email")}</dt>
+                    <dd className="min-w-0 break-all text-right font-semibold">{email}</dd>
+                  </div>
+                  {!isIntl && (
+                    <div className="flex justify-between gap-4">
+                      <dt className="shrink-0 text-[var(--dim)]">{tr("checkout.cpf")}</dt>
+                      <dd className="text-right font-semibold">{cpf}</dd>
+                    </div>
+                  )}
+                  <div className="flex justify-between gap-4">
+                    <dt className="shrink-0 text-[var(--dim)]">{tr("checkout.phone")}</dt>
+                    <dd className="text-right font-semibold">{phone}</dd>
+                  </div>
+                </dl>
+              </section>
+
+              {/* Entrega */}
+              {reviewFor >= 2 && (
+                <section className="mt-4 border-t border-[var(--border)] pt-4">
+                  <h3 className="font-display text-sm font-black uppercase tracking-wide text-[var(--accent)]">
+                    {tr("checkout.reviewDelivery")}
+                  </h3>
+                  <dl className="mt-2 space-y-1.5 text-sm">
+                    <div className="flex justify-between gap-4">
+                      <dt className="shrink-0 text-[var(--dim)]">{tr("checkout.deliveryAddress")}</dt>
+                      <dd className="text-right font-semibold">
+                        {street}, {number}
+                        {complement.trim() ? ` — ${complement.trim()}` : ""}
+                        <br />
+                        {neighborhood}
+                        {neighborhood ? " · " : ""}
+                        {city} - {uf}
+                      </dd>
+                    </div>
+                    <div className="flex justify-between gap-4">
+                      <dt className="shrink-0 text-[var(--dim)]">
+                        {isIntl ? tr("checkout.postalCode") : tr("checkout.cep")}
+                      </dt>
+                      <dd className="text-right font-semibold">{cep}</dd>
+                    </div>
+                    <div className="flex justify-between gap-4">
+                      <dt className="shrink-0 text-[var(--dim)]">{tr("checkout.shippingOptions")}</dt>
+                      <dd className="text-right font-semibold">
+                        {ship?.name} ·{" "}
+                        {shipCents === 0 ? tr("checkout.free") : money(shipCents)}
+                        {ship ? ` (${tr("checkout.arrivesIn", { eta: ship.eta })})` : ""}
+                      </dd>
+                    </div>
+                  </dl>
+                </section>
+              )}
+
+              {/* Pagamento + total */}
+              {reviewFor === 3 && (
+                <section className="mt-4 border-t border-[var(--border)] pt-4">
+                  <h3 className="font-display text-sm font-black uppercase tracking-wide text-[var(--accent)]">
+                    {tr("checkout.reviewPayment")}
+                  </h3>
+                  <dl className="mt-2 space-y-1.5 text-sm">
+                    {split ? (
+                      <>
+                        <div className="flex justify-between gap-4">
+                          <dt className="shrink-0 text-[var(--dim)]">
+                            {tr("checkout.partOf", { n: 1 })}
+                          </dt>
+                          <dd className="text-right font-semibold">
+                            {methodLabel(effPart1Method)} — {money(part1Charge)}
+                          </dd>
+                        </div>
+                        <div className="flex justify-between gap-4">
+                          <dt className="shrink-0 text-[var(--dim)]">
+                            {tr("checkout.partOf", { n: 2 })}
+                          </dt>
+                          <dd className="text-right font-semibold">
+                            {methodLabel(effPart2Method)} — {money(part2Charge)}
+                          </dd>
+                        </div>
+                      </>
+                    ) : (
+                      <div className="flex justify-between gap-4">
+                        <dt className="shrink-0 text-[var(--dim)]">{tr("checkout.methodsAria")}</dt>
+                        <dd className="text-right font-semibold">{methodLabel(effMethod)}</dd>
+                      </div>
+                    )}
+                    <div className="flex justify-between gap-4 border-t border-[var(--border)] pt-2 text-base">
+                      <dt className="font-display font-extrabold">{tr("checkout.reviewTotal")}</dt>
+                      <dd className="font-display font-black">{money(finalTotal)}</dd>
+                    </div>
+                  </dl>
+                </section>
+              )}
+
+              <div className="mt-6 flex flex-col gap-2.5">
+                <button
+                  type="button"
+                  onClick={confirmReview}
+                  disabled={reviewFor === 3 && createOrder.isPending}
+                  className="font-display flex min-h-13 items-center justify-center rounded-full bg-emerald-600 py-3.5 text-lg font-black uppercase text-white disabled:opacity-60"
+                >
+                  {reviewFor === 3
+                    ? createOrder.isPending
+                      ? tr("checkout.processing")
+                      : tr("checkout.reviewConfirmOrder")
+                    : tr("checkout.reviewConfirm")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setReviewFor(null)}
+                  className="font-display flex min-h-13 items-center justify-center rounded-full border-2 border-[var(--border)] px-5 py-3 font-extrabold"
+                >
+                  {tr("checkout.reviewFix")}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </main>
 
       <Footer settings={settings} />

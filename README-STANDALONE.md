@@ -105,6 +105,42 @@ desconto progressivo por quantidade, pagamento dividido, Mercado Pago
   `vf-cookie-consent`) e pode ser mudada no rodapé ("Preferências de
   cookies"), que reabre o banner.
 
+## Voltar e conferência no checkout
+
+- **Botão Voltar em todas as etapas**: na etapa 1, "Voltar à loja";
+  nas etapas 2 e 3, "Voltar" para a etapa anterior. O botão fica ao
+  lado do botão de continuar e nunca apaga os dados já digitados
+  (os campos vivem no estado do componente e só a etapa muda).
+- **Conferência antes de avançar**: ao clicar em continuar na etapa
+  1 ou 2, abre um resumo para conferir — nome, WhatsApp, e-mail e
+  CPF na etapa 1; endereço completo, CEP, cidade/UF e frete na etapa
+  2 — com a pergunta "Está tudo correto? Confira seus dados antes de
+  prosseguir." e os botões "Sim, está correto — continuar" (avança)
+  e "Voltar e corrigir" (fecha o resumo, dados intactos). Na etapa 3,
+  antes de confirmar o pedido, o mesmo resumo final traz as 3 etapas
+  (identificação, entrega e forma de pagamento, com as 2 partes se o
+  pagamento for dividido) e o total, com "Confirmar pedido" e
+  "Voltar e corrigir". Preços, cupom, frete e formas de pagamento não
+  mudaram. Textos em PT-BR, EN-US e ES-US (658 chaves em cada idioma,
+  paridade conferida).
+
+## Bolinha Stories de volta
+
+- A bolinha flutuante de Stories voltou a aparecer na página de
+  vendas: círculo com a foto do cliente, nome, estrelas e texto do
+  feedback, girando sozinha a cada 5 segundos, arrastável, abrindo em
+  tela cheia ao tocar. Ao rolar um pouco para baixo ela some e vira
+  só a setinha/aba lateral pequena; ao voltar ao topo reaparece
+  sozinha; o X também vira a gavetinha; puxar/tocar a gavetinha traz
+  a bolinha de volta.
+- **Por que ela tinha sumido**: a bolinha só usava avaliações com
+  foto ou vídeo — se nenhuma avaliação tivesse mídia, ela retornava
+  nulo e sumia da página. Agora, sem avaliação com mídia, ela usa as
+  demais avaliações (mostrando a inicial do nome, como já fazia
+  quando não há foto) e só some se o dono desligar no Admin
+  ("Mostrar bolinha Stories de feedback na foto do produto"). O
+  conteúdo dos depoimentos não mudou.
+
 - **Uploads do Admin são efêmeros no Render gratuito**: as imagens
   subidas pelo Admin ficam em `data/blobs/` no disco do serviço, que
   some a cada deploy/restart. As mídias da loja (produto,
