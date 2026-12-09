@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { api } from "./api";
 import {
+  DeliveryEstimate,
   Footer,
   Logo,
   WhatsAppSupport,
@@ -300,6 +301,10 @@ export function ProductPage({
                   </p>
                 )}
               </div>
+
+              {/* Entrega estimada automática: detecta a cidade do visitante
+                  e mostra o prazo do frete padrão do Admin. */}
+              <DeliveryEstimate settings={settings} />
 
               <div className="mt-4 flex items-center gap-3">
                 <span className="text-sm font-semibold">{tr("store.quantity")}</span>

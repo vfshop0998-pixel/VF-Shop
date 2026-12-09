@@ -130,15 +130,17 @@ export function App() {
   return (
     <LocaleProvider rate={rate} defaultLocale={defaultLocale}>
       {content}
-      {/* Popup de boas-vindas (só na loja: início e páginas de produto)
-          e banner de cookies (todas as páginas públicas, nunca no Admin).
-          Os pixels só carregam depois do aceite de cookies — a trava
-          está em pixels.ts (initAdPixels). */}
+      {/* Popup de boas-vindas (só na loja: início e páginas de produto,
+          e só quando o dono liga o interruptor no Admin — por padrão
+          desligado) e banner de cookies (todas as páginas públicas,
+          nunca no Admin). Os pixels só carregam depois do aceite de
+          cookies — a trava está em pixels.ts (initAdPixels). */}
       {!route.startsWith("#/admin") && store.data ? (
         <>
-          {(route === "#/" || route.startsWith("#/produto/")) && (
-            <WelcomePopup pixels={pixels} />
-          )}
+          {store.data.settings.showWelcomePopup &&
+            (route === "#/" || route.startsWith("#/produto/")) && (
+              <WelcomePopup pixels={pixels} />
+            )}
           <CookieBanner pixels={pixels} />
         </>
       ) : null}

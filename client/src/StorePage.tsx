@@ -22,6 +22,7 @@ X,
 Zap,
 } from "lucide-react";
 import {
+DeliveryEstimate,
 Footer,
 InstallmentBrands,
 Logo,
@@ -1247,6 +1248,10 @@ export function StorePage({ settings, reviews }: { settings: Settings; reviews: 
                 </p>
               )}
             </div>
+
+            {/* Entrega estimada automática: detecta a cidade do visitante
+                e mostra o prazo do frete padrão do Admin. */}
+            <DeliveryEstimate settings={settings} />
 
             {/* Progressive quantity tiers (1 / 2 / 3 units) */}
             <div className="mt-4" role="group" aria-label={t("store.qtyGroupAria")}>

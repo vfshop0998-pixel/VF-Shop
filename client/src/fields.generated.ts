@@ -364,6 +364,9 @@ export const FIELDS = {
       "showStoryBubble": {
         "name": "showStoryBubble"
       },
+      "showWelcomePopup": {
+        "name": "showWelcomePopup"
+      },
       "usdRate": {
         "name": "usdRate",
         "type": "number",

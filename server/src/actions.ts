@@ -154,6 +154,11 @@ const settingsSchema = z.object({
   footerShowGoogleSafe: z.boolean().default(true),
   footerShowNorton: z.boolean().default(true),
   showStoryBubble: z.boolean().default(true),
+  // Popup de boas-vindas com cupom (Admin > Configurações, seção Rodapé):
+  // desligado por padrão a pedido do dono — o card "Cadastre-se e ganhe
+  // um cupom de desconto" só aparece para o cliente quando ele liga o
+  // interruptor no Admin. Os leads já cadastrados não são apagados.
+  showWelcomePopup: z.boolean().default(false),
   // BRL per 1 USD, used to display prices in USD (EN-US storefront) and to
   // charge PayPal orders. Editable in Admin.
   usdRate: z.number().min(0.5).max(100),
@@ -255,6 +260,7 @@ const DEFAULT_SETTINGS: StoreSettings = {
   footerShowGoogleSafe: true,
   footerShowNorton: true,
   showStoryBubble: true,
+  showWelcomePopup: false,
   usdRate: 5.0,
   feePercent: 5,
   adminPin: "1234",

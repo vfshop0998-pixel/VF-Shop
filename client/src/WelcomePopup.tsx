@@ -18,7 +18,9 @@ import {
 //
 // - Popup: aparece na primeira visita à loja (só na página inicial e nas
 //   páginas de produto), com o card "Cadastre-se e ganhe um cupom de
-//   desconto". Ao enviar nome/e-mail (WhatsApp opcional), o lead é salvo
+//   desconto" — mas só quando o dono liga o interruptor "Mostrar popup
+//   de cadastro com cupom de desconto" no Admin (por padrão desligado;
+//   ver settings.showWelcomePopup, aplicado em App.tsx).
 //   no servidor (registerCouponLead) e o visitante ganha o cupom VFSHOP10
 //   — o mesmo cupom que já existe e é protegido, nenhum cupom novo é
 //   criado. O cadastro dispara Lead/CompleteRegistration nos pixels.

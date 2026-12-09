@@ -141,6 +141,28 @@ desconto progressivo por quantidade, pagamento dividido, Mercado Pago
   ("Mostrar bolinha Stories de feedback na foto do produto"). O
   conteúdo dos depoimentos não mudou.
 
+## Popup de cupom desligado + entrega estimada automática
+
+- **Popup de cadastro com cupom desligado**: o card "Cadastre-se e
+  ganhe um cupom de desconto" não aparece mais para o cliente. No
+  Admin, em Configurações (seção Rodapé), há o interruptor "Mostrar
+  popup de cadastro com cupom de desconto" (padrão desligado) para o
+  dono ligar de novo quando quiser, sem mexer em código. O banner de
+  cookies continua igual, e os leads já cadastrados não são apagados
+  (a tabela `coupon_leads` não é tocada).
+- **Entrega estimada automática na página de vendas**: logo abaixo do
+  preço, a loja mostra "Entrega para Petrolina (PE) — de 5 a 8 dias
+  úteis" (ou Rio de Janeiro, Juazeiro (BA), conforme a cidade
+  detectada). A detecção tenta a geolocalização do navegador (pede
+  permissão quando for o caso) com geocodificação reversa no
+  Nominatim, depois a localização por IP (ipapi.co, só vale se for no
+  Brasil); se nada for confiável, mostra "Entrega para todo o Brasil
+  — de 5 a 8 dias úteis". O prazo vem do frete padrão configurado no
+  Admin (campo `eta`, padrão "5 a 8 dias úteis"). O resultado fica
+  guardado na sessão para não pedir de novo a cada página. Textos em
+  PT-BR, EN-US e ES-US (664 chaves em cada idioma, paridade
+  conferida).
+
 - **Uploads do Admin são efêmeros no Render gratuito**: as imagens
   subidas pelo Admin ficam em `data/blobs/` no disco do serviço, que
   some a cada deploy/restart. As mídias da loja (produto,

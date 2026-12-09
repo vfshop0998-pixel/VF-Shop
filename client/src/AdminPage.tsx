@@ -1118,6 +1118,11 @@ function SettingsForm({ pin, initial }: { pin: string; initial: AdminSettings })
               <input type="checkbox" checked={s.showStoryBubble} onChange={(e) => set("showStoryBubble", e.target.checked)} className="h-5 w-5 accent-[#0b7ab8]" />
               {t("admin.storyToggle")}
             </label>
+            <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm font-semibold">
+              <input type="checkbox" checked={s.showWelcomePopup} onChange={(e) => set("showWelcomePopup", e.target.checked)} className="h-5 w-5 accent-[#0b7ab8]" />
+              {t("admin.welcomeToggle")}
+            </label>
+            <p className="text-xs text-[var(--dim)]">{t("admin.welcomeToggleNote")}</p>
           </div>
         </div>
       </section>

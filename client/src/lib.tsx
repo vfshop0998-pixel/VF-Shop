@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ShieldCheck, Lock, BadgeCheck, Star, ChevronLeft, X } from "lucide-react";
+import { ShieldCheck, Lock, BadgeCheck, Star, ChevronLeft, Truck, X } from "lucide-react";
 import { useLocale } from "./i18n";
 import { api, type ApiResponse } from "./api";
 import logoImg from "./assets/logo.jpg";
@@ -677,6 +677,178 @@ export function WhatsAppSupport({ lifted = false }: { lifted?: boolean }) {
         </button>
       </div>
     </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Entrega estimada automática na página de vendas.
+//
+// Mostra, logo abaixo do preço, "Entrega para <Cidade> (UF) — de 5 a 8
+// dias úteis", identificando de onde o visitante está falando. A detecção
+// tenta, nesta ordem, sem travar a página:
+//   1. Geolocalização do navegador (pede permissão quando for o caso) +
+//      geocodificação reversa no Nominatim (OpenStreetMap, sem chave);
+//   2. Localização por IP (ipapi.co, sem chave) — só vale se for no Brasil;
+//   3. Se nada for confiável, texto genérico "Entrega para todo o Brasil".
+// O resultado fica guardado na sessão (sessionStorage `vf-delivery-city`)
+// para não pedir de novo a cada troca de página. O prazo vem do frete
+// padrão configurado no Admin (campo `eta`, ex. "5 a 8 dias úteis");
+// sem números no prazo, usa 5 a 8 dias úteis. Nunca inventa cidade:
+// sem detecção confiável, cai para o texto genérico.
+// ---------------------------------------------------------------------------
+
+const DELIVERY_CITY_KEY = "vf-delivery-city";
+
+export type DeliveryLocation = { city: string; uf: string };
+
+/** Extrai o prazo (mín., máx.) em dias de um texto de frete do Admin. */
+export function parseDeliveryEta(eta: string): [number, number] {
+  const range = eta.match(/(\d+)\s*a\s*(\d+)/);
+  if (range) return [Number(range[1]), Number(range[2])];
+  const single = eta.match(/(\d+)/);
+  if (single) return [Number(single[1]), Number(single[1])];
+  return [5, 8];
+}
+
+function cleanCityName(v: unknown): string {
+  if (typeof v !== "string") return "";
+  const s = v.trim().replace(/\s+/g, " ");
+  // Só nomes plausíveis de cidade: letras (com acento), espaços e hífen.
+  if (s.length < 2 || s.length > 60) return "";
+  if (!/^[\p{L}\s.'-]+$/u.test(s)) return "";
+  return s;
+}
+
+function cleanUf(v: unknown): string {
+  if (typeof v !== "string") return "";
+  const s = v.trim().toUpperCase();
+  return /^[A-Z]{2}$/.test(s) ? s : "";
+}
+
+async function fetchJson(
+  url: string,
+  timeoutMs: number,
+): Promise<Record<string, unknown> | null> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      signal: ctrl.signal,
+      headers: { Accept: "application/json" },
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as Record<string, unknown>;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Detecta a cidade/UF do visitante no Brasil. Tenta a geolocalização do
+ * navegador (com geocodificação reversa) e depois a localização por IP.
+ * Devolve null quando não dá para detectar com confiança.
+ */
+export async function detectDeliveryLocation(): Promise<DeliveryLocation | null> {
+  // 1. Geolocalização do navegador (pede permissão quando for o caso).
+  if (typeof navigator !== "undefined" && navigator.geolocation) {
+    try {
+      const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
+        navigator.geolocation!.getCurrentPosition(resolve, reject, {
+          enableHighAccuracy: false,
+          timeout: 6000,
+          maximumAge: 3600000,
+        });
+      });
+      const data = await fetchJson(
+        `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${pos.coords.latitude}&lon=${pos.coords.longitude}&accept-language=pt-BR`,
+        6000,
+      );
+      const addr = (data?.address ?? {}) as Record<string, unknown>;
+      const country = String(addr.country_code ?? "").toLowerCase();
+      if (country === "br") {
+        const city = cleanCityName(
+          addr.city ?? addr.town ?? addr.village ?? addr.municipality,
+        );
+        const iso = String(addr["ISO3166-2-lvl4"] ?? "");
+        const uf = cleanUf(iso.includes("-") ? iso.split("-")[1] : "");
+        if (city) return { city, uf };
+      }
+    } catch {
+      /* sem permissão, sem sinal ou sem resposta — tenta por IP */
+    }
+  }
+  // 2. Localização por IP (só vale se for no Brasil).
+  const ip = await fetchJson("https://ipapi.co/json/", 6000);
+  if (ip && String(ip.country_code ?? "").toUpperCase() === "BR") {
+    const city = cleanCityName(ip.city);
+    if (city) return { city, uf: cleanUf(ip.region_code) };
+  }
+  return null;
+}
+
+export function DeliveryEstimate({ settings }: { settings: Settings }) {
+  const { t, isIntl } = useLocale();
+  const [loc, setLoc] = useState<DeliveryLocation | null>(null);
+  const [done, setDone] = useState(false);
+
+  // Prazo do frete padrão configurado no Admin (campo `eta`); padrão 5 a 8.
+  const standard =
+    settings.shippingOptions.find((o) => o.id === "padrao") ??
+    settings.shippingOptions[0];
+  const [minDays, maxDays] = parseDeliveryEta(standard?.eta ?? "");
+
+  useEffect(() => {
+    let cancelled = false;
+    // Cidade já detectada nesta sessão: não pede de novo.
+    try {
+      const cached = sessionStorage.getItem(DELIVERY_CITY_KEY);
+      if (cached) {
+        const parsed = JSON.parse(cached) as DeliveryLocation;
+        if (parsed?.city) {
+          setLoc(parsed);
+          setDone(true);
+          return;
+        }
+      }
+    } catch {
+      /* cache corrompido — detecta de novo */
+    }
+    void detectDeliveryLocation().then((found) => {
+      if (cancelled) return;
+      if (found) {
+        try {
+          sessionStorage.setItem(DELIVERY_CITY_KEY, JSON.stringify(found));
+        } catch {
+          /* sem storage — a detecção roda de novo na próxima página */
+        }
+        setLoc(found);
+      }
+      setDone(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const text = !done
+    ? t("store.deliveryDetecting")
+    : isIntl
+      ? t("store.deliveryIntl", { min: minDays, max: maxDays })
+      : loc
+        ? t("store.deliveryTo", {
+            city: loc.uf ? `${loc.city} (${loc.uf})` : loc.city,
+            min: minDays,
+            max: maxDays,
+          })
+        : t("store.deliveryAll", { min: minDays, max: maxDays });
+
+  return (
+    <p className="mt-3 flex items-center gap-2 text-sm">
+      <Truck size={17} className="shrink-0 text-[var(--accent)]" />
+      <span aria-live="polite">{text}</span>
+    </p>
   );
 }
 
