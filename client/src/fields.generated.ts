@@ -151,6 +151,14 @@ export const FIELDS = {
       "maxLength": 40
     }
   },
+  "testOrderEmail": {
+    "pin": {
+      "name": "pin",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 40
+    }
+  },
   "updateSettings": {
     "pin": {
       "name": "pin",
@@ -464,6 +472,33 @@ export const FIELDS = {
         "required": true,
         "min": 0,
         "max": 90
+      },
+      "emailEnabled": {
+        "name": "emailEnabled"
+      },
+      "emailFrom": {
+        "name": "emailFrom",
+        "maxLength": 160
+      },
+      "emailSmtpHost": {
+        "name": "emailSmtpHost",
+        "maxLength": 200
+      },
+      "emailSmtpPort": {
+        "name": "emailSmtpPort",
+        "type": "number",
+        "step": 1,
+        "required": true,
+        "min": 1,
+        "max": 65535
+      },
+      "emailSmtpUser": {
+        "name": "emailSmtpUser",
+        "maxLength": 200
+      },
+      "emailSmtpPass": {
+        "name": "emailSmtpPass",
+        "maxLength": 500
       },
       "newPin": {
         "name": "newPin",

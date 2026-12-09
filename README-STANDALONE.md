@@ -184,6 +184,33 @@ desconto progressivo por quantidade, pagamento dividido, Mercado Pago
   Token de produção do Mercado Pago e o Client ID/Secret de produção
   do PayPal no Admin.
 
+## Pedido pendente x pedido confirmado
+
+- **Nada de "Pedido confirmado!" antes do pagamento**: depois do
+  checkout, enquanto o pagamento não foi aprovado, a página mostra um
+  cartão amarelo **"Seu pedido está pendente"** com o texto "Finalize
+  seu pedido para realizar o pagamento." e a linha "Assim que o
+  pagamento for confirmado, seu pedido vai ser aprovado e vai entrar em
+  preparação para envio." — junto com o meio de pagamento para concluir
+  (QR Code/copia e cola do Pix, link do boleto ou botão de pagar com
+  cartão no Mercado Pago) e o código do pedido. A página verde
+  **"Pedido confirmado!"** com "Obrigado pela compra" só aparece
+  quando o pagamento estiver aprovado.
+- **Linha do tempo sem confirmação enquanto pendente**: com o pagamento
+  pendente, o primeiro passo aparece como "Pedido registrado —
+  aguardando pagamento" (em âmbar) e os demais (Em Preparação, Pedido
+  Enviado, Pedido Entregue) ficam cinzas, sem data. O evento Purchase
+  dos pixels também só dispara quando o pagamento foi aprovado.
+- **Como o pedido nasce**: no `createOrder`, o `status` é "pendente"
+  (com `stageTimestamps: {pendente}`) quando o `paymentStatus` não é
+  "aprovado"; só nasce "confirmado" quando o pagamento já foi aprovado
+  na criação. Pedidos antigos (status "confirmado" + pagamento
+  "aguardando") também são tratados como pendentes na página
+  (`isAwaitingPayment` em `Tracking.tsx`). O Admin continua podendo
+  mudar o status manualmente como antes — ao avançar para preparação,
+  envio ou entrega, a página passa a mostrar o acompanhamento normal —
+  e o `updateOrderStatus` aceita também "pendente".
+
 ## Popup de cupom desligado + entrega estimada automática
 
 - **Popup de cadastro com cupom desligado**: o card "Cadastre-se e

@@ -21,6 +21,13 @@ import { defineAction, z, type ActionsModule, type Ctx } from "./sdk";
 import { desc, eq } from "drizzle-orm";
 import * as schema from "./schema";
 import { REVIEWS_143, REVIEWS_143_SENTINEL } from "./reviews143";
+import {
+  buildOrderEmail,
+  sendMailSmtp,
+  sendOrderEmail,
+  type OrderEmailData,
+  type OrderEmailPart,
+} from "./email";
 
 // ---------------------------------------------------------------------------
 // Settings shape
@@ -181,6 +188,16 @@ type StoreSettings = z.infer<typeof settingsSchema> & {
   paypalEnv: "sandbox" | "live";
   suppliers: Suppliers;
   defaultCommissionPercent: number;
+  // E-mail automático de pedido/pagamento (Admin > Configurações,
+  // seção "E-mail de pedidos"): remetente e SMTP do e-mail de suporte.
+  // A senha fica aqui como os outros segredos (nunca vai para o
+  // cliente público — ver getStore) e nunca aparece em log.
+  emailEnabled: boolean;
+  emailFrom: string;
+  emailSmtpHost: string;
+  emailSmtpPort: number;
+  emailSmtpUser: string;
+  emailSmtpPass: string;
 };
 
 const DEFAULT_SETTINGS: StoreSettings = {
@@ -276,6 +293,15 @@ const DEFAULT_SETTINGS: StoreSettings = {
   // Produção por padrão: o seletor no Admin continua existindo, mas a
   // loja nasce em "live" — credenciais de sandbox não cobram de verdade.
   paypalEnv: "live",
+  // E-mail de pedidos desligado por padrão: sem SMTP configurado o
+  // pedido funciona normal e nenhum e-mail é tentado. O dono liga e
+  // preenche o SMTP no Admin (Configurações > E-mail de pedidos).
+  emailEnabled: false,
+  emailFrom: "vfshop0998@gmail.com",
+  emailSmtpHost: "",
+  emailSmtpPort: 587,
+  emailSmtpUser: "",
+  emailSmtpPass: "",
   suppliers: {
     aliexpress: { ...EMPTY_SUPPLIER },
     cj: { ...EMPTY_SUPPLIER },
@@ -338,6 +364,14 @@ async function loadSettings(ctx: Ctx): Promise<StoreSettings> {
     }
     if (typeof merged.usdRate !== "number" || merged.usdRate <= 0) {
       merged.usdRate = DEFAULT_SETTINGS.usdRate;
+    }
+    if (
+      typeof merged.emailSmtpPort !== "number" ||
+      !Number.isInteger(merged.emailSmtpPort) ||
+      merged.emailSmtpPort < 1 ||
+      merged.emailSmtpPort > 65535
+    ) {
+      merged.emailSmtpPort = DEFAULT_SETTINGS.emailSmtpPort;
     }
     if (typeof merged.feePercent !== "number" || merged.feePercent < 0) {
       merged.feePercent = DEFAULT_SETTINGS.feePercent;
@@ -1597,6 +1631,12 @@ export const Actions = {
         paypalEnv: _ppEnv,
         suppliers: _suppliers,
         defaultCommissionPercent: _commission,
+        emailEnabled: _emailEnabled,
+        emailFrom: _emailFrom,
+        emailSmtpHost: _emailHost,
+        emailSmtpPort: _emailPort,
+        emailSmtpUser: _emailUser,
+        emailSmtpPass: _emailPass,
         ...pub
       } = s;
       void _pin;
@@ -1606,6 +1646,12 @@ export const Actions = {
       void _ppEnv;
       void _suppliers;
       void _commission;
+      void _emailEnabled;
+      void _emailFrom;
+      void _emailHost;
+      void _emailPort;
+      void _emailUser;
+      void _emailPass;
       return {
         settings: {
           ...pub,
@@ -2063,15 +2109,89 @@ export const Actions = {
           paymentStatus,
           paymentInfo,
           affiliateCode: affiliateUsed,
-          status: "confirmado",
+          // O pedido só nasce "confirmado" quando o pagamento já foi
+          // aprovado na criação. Com o pagamento ainda pendente (Pix não
+          // pago, cartão/boleto aguardando), ele nasce "pendente": a
+          // página de confirmação mostra "Seu pedido está pendente" e a
+          // linha do tempo não marca "Pedido Confirmado" nem
+          // "Em Preparação". O Admin pode avançar o status manualmente,
+          // como antes — aí a página passa a mostrar o acompanhamento
+          // normal. Pedidos antigos (status "confirmado" + pagamento
+          // "aguardando") continuam sendo tratados como pendentes na
+          // página de confirmação (ver isAwaitingPayment em Tracking).
+          status: paymentStatus === "aprovado" ? "confirmado" : "pendente",
           trackingCode: "",
-          stageTimestamps: JSON.stringify({ confirmado: now.toISOString() }),
+          stageTimestamps: JSON.stringify(
+            paymentStatus === "aprovado"
+              ? { confirmado: now.toISOString() }
+              : { pendente: now.toISOString() },
+          ),
           createdAt: now,
         })
         .returning();
       const row = inserted[0];
       if (!row) throw new Error("Não foi possível criar o pedido.");
       ctx.invalidateQueries();
+      // E-mail automático do pedido (como Shopee/Mercado Livre): a loja
+      // manda do e-mail de suporte a cobrança gerada — Pix, boleto ou
+      // cartão — para o cliente finalizar o pagamento. É assíncrono e
+      // nunca trava nem quebra o pedido: sem configuração ou se o SMTP
+      // falhar, só fica no log do servidor (ver sendOrderEmail).
+      {
+        const order = toOrder(row);
+        let parts: OrderEmailPart[] | null = null;
+        let single = { copyPaste: "", payUrl: "", qrCodeBase64: "" };
+        try {
+          const parsed = JSON.parse(order.paymentInfo) as Record<string, unknown>;
+          if (parsed.split === true && Array.isArray(parsed.parts)) {
+            parts = (parsed.parts as Array<Record<string, unknown>>).map((p) => {
+              const info = (p.info ?? {}) as Record<string, unknown>;
+              return {
+                method: String(p.method ?? ""),
+                amountCents: Number(p.amountCents ?? 0),
+                status: String(p.status ?? ""),
+                copyPaste: typeof info.copyPaste === "string" ? info.copyPaste : "",
+                payUrl: typeof info.payUrl === "string" ? info.payUrl : "",
+                qrCodeBase64:
+                  typeof info.qrCodeBase64 === "string" ? info.qrCodeBase64 : "",
+              };
+            });
+          } else {
+            single = {
+              copyPaste: typeof parsed.copyPaste === "string" ? parsed.copyPaste : "",
+              payUrl: typeof parsed.payUrl === "string" ? parsed.payUrl : "",
+              qrCodeBase64:
+                typeof parsed.qrCodeBase64 === "string" ? parsed.qrCodeBase64 : "",
+            };
+          }
+        } catch {
+          parts = null;
+          single = { copyPaste: "", payUrl: "", qrCodeBase64: "" };
+        }
+        const emailData: OrderEmailData = {
+          code: order.code,
+          customerName: order.customerName,
+          email: order.email,
+          productTitle: order.productTitle,
+          quantity: order.quantity,
+          subtotalCents: order.subtotalCents,
+          discountCents: order.discountCents,
+          shippingCents: order.shippingCents,
+          shippingName: order.shippingName,
+          orderBumpCents: order.orderBumpCents,
+          orderBumpTitle: order.orderBumpTitle,
+          totalCents: order.totalCents,
+          couponCode: order.couponCode,
+          paymentMethod: order.paymentMethod,
+          paymentStatus: order.paymentStatus,
+          parts,
+          single,
+          market,
+          usdRate: s.usdRate,
+          locale: market === "intl" ? "en" : "pt",
+        };
+        void sendOrderEmail(s, emailData);
+      }
       return { order: toOrder(row) };
     },
   }),
@@ -2132,6 +2252,14 @@ export const Actions = {
         paypalEnv: z.enum(["sandbox", "live"]),
         suppliers: suppliersSchema,
         defaultCommissionPercent: z.number(),
+        // E-mail de pedidos (a senha vai como as outras: o Admin mostra
+        // o campo como senha e "Deixe vazio para manter" ao salvar).
+        emailEnabled: z.boolean(),
+        emailFrom: z.string(),
+        emailSmtpHost: z.string(),
+        emailSmtpPort: z.number(),
+        emailSmtpUser: z.string(),
+        emailSmtpPass: z.string(),
       }),
     }),
     async handler(ctx, args) {
@@ -2266,6 +2394,90 @@ export const Actions = {
     },
   }),
 
+  testOrderEmail: defineAction({
+    description:
+      "Envia um e-mail de teste com os dados de um pedido de exemplo para o próprio remetente configurado (PIN required). Serve para o dono conferir se o SMTP do e-mail de suporte está certo antes de ligar o envio automático — sem criar pedido e sem mandar e-mail para nenhum cliente.",
+    request: z.object({ pin: z.string().min(1).max(40) }),
+    response: z.object({ ok: z.boolean(), message: z.string() }),
+    async handler(ctx, args) {
+      const s = await loadSettings(ctx);
+      assertAdmin(s, args.pin);
+      if (!s.emailEnabled) {
+        return {
+          ok: false as const,
+          message:
+            "O e-mail de pedidos está desligado. Ligue o interruptor em Configurações > E-mail de pedidos, salve e teste de novo.",
+        };
+      }
+      if (
+        !s.emailFrom.trim() ||
+        !s.emailSmtpHost.trim() ||
+        !s.emailSmtpUser.trim() ||
+        !s.emailSmtpPass.trim()
+      ) {
+        return {
+          ok: false as const,
+          message:
+            "Falta configurar o e-mail: preencha remetente, servidor SMTP, usuário e senha, salve e teste de novo.",
+        };
+      }
+      const sample: OrderEmailData = {
+        code: "VFSHOP-TESTE",
+        customerName: "Cliente Teste",
+        email: s.emailFrom.trim(),
+        productTitle: s.productTitle,
+        quantity: 1,
+        subtotalCents: s.priceCents,
+        discountCents: 0,
+        shippingCents: 0,
+        shippingName: "Entrega Padrão",
+        orderBumpCents: 0,
+        orderBumpTitle: "",
+        totalCents: s.priceCents,
+        couponCode: "",
+        paymentMethod: "pix",
+        paymentStatus: "aguardando",
+        parts: null,
+        single: {
+          copyPaste: "00020126exemplo-de-codigo-pix-copia-e-cola-para-teste",
+          payUrl: "",
+          qrCodeBase64: "",
+        },
+        market: "br",
+        usdRate: s.usdRate,
+        locale: "pt",
+      };
+      const mail = buildOrderEmail(sample);
+      try {
+        await sendMailSmtp(
+          {
+            host: s.emailSmtpHost.trim(),
+            port: s.emailSmtpPort,
+            user: s.emailSmtpUser.trim(),
+            pass: s.emailSmtpPass,
+            from: s.emailFrom.trim(),
+          },
+          {
+            from: s.emailFrom.trim(),
+            to: s.emailFrom.trim(),
+            subject: `[Teste] ${mail.subject}`,
+            text: mail.text,
+            html: mail.html,
+          },
+        );
+        return {
+          ok: true as const,
+          message: `E-mail de teste enviado para ${s.emailFrom.trim()}. Confira a caixa de entrada (e o spam) do e-mail de suporte.`,
+        };
+      } catch (e) {
+        return {
+          ok: false as const,
+          message: `Não foi possível enviar o e-mail de teste: ${e instanceof Error ? e.message : "erro desconhecido"} Confira o servidor SMTP, a porta, o usuário e a senha (no Gmail, use a senha de aplicativo, não a senha normal da conta).`,
+        };
+      }
+    },
+  }),
+
   updateSettings: defineAction({
     description: "Saves the full store settings from the Admin panel (PIN required).",
     request: z.object({
@@ -2278,6 +2490,12 @@ export const Actions = {
         paypalEnv: z.enum(["sandbox", "live"]),
         suppliers: suppliersSchema,
         defaultCommissionPercent: z.number().int().min(0).max(90),
+        emailEnabled: z.boolean(),
+        emailFrom: z.string().max(160),
+        emailSmtpHost: z.string().max(200),
+        emailSmtpPort: z.number().int().min(1).max(65535),
+        emailSmtpUser: z.string().max(200),
+        emailSmtpPass: z.string().max(500),
         newPin: z.string().max(40).default(""),
       }),
     }),
@@ -2310,6 +2528,12 @@ export const Actions = {
         paypalClientId: args.settings.paypalClientId.trim(),
         paypalSecret: keepSecret(args.settings.paypalSecret, s.paypalSecret),
         paypalEnv: args.settings.paypalEnv,
+        emailEnabled: args.settings.emailEnabled,
+        emailFrom: args.settings.emailFrom.trim(),
+        emailSmtpHost: args.settings.emailSmtpHost.trim(),
+        emailSmtpPort: args.settings.emailSmtpPort,
+        emailSmtpUser: args.settings.emailSmtpUser.trim(),
+        emailSmtpPass: keepSecret(args.settings.emailSmtpPass, s.emailSmtpPass),
         suppliers: {
           aliexpress: {
             ...args.settings.suppliers.aliexpress,
@@ -2462,7 +2686,7 @@ export const Actions = {
     request: z.object({
       pin: z.string().min(1).max(40),
       orderId: z.number().int().positive(),
-      status: z.enum(["confirmado", "preparacao", "enviado", "entregue"]),
+      status: z.enum(["pendente", "confirmado", "preparacao", "enviado", "entregue"]),
       trackingCode: z.string().max(80).default(""),
     }),
     response: z.object({ order: orderShape }),

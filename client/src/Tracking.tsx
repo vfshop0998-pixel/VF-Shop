@@ -47,6 +47,22 @@ export function stageIndex(status: string): number {
   return i < 0 ? 0 : i;
 }
 
+/**
+ * O pedido ainda aguarda pagamento: o pagamento não foi aprovado E o
+ * atendimento ainda não começou (o pedido está "pendente", ou é um pedido
+ * antigo nascido com "confirmado" antes desta regra). Enquanto assim, a
+ * página mostra "Seu pedido está pendente" e a linha do tempo não marca
+ * "Pedido Confirmado" nem "Em Preparação". Quando o Admin avança o
+ * status manualmente (preparação/envio/entrega), o pedido passa a mostrar
+ * o acompanhamento normal — a decisão do dono prevalece.
+ */
+export function isAwaitingPayment(order: OrderT): boolean {
+  return (
+    order.paymentStatus !== "aprovado" &&
+    (order.status === "pendente" || order.status === "confirmado")
+  );
+}
+
 export function CopyButton({ text, label }: { text: string; label: string }) {
   const { t } = useLocale();
   const [copied, setCopied] = useState(false);
@@ -70,8 +86,12 @@ export function CopyButton({ text, label }: { text: string; label: string }) {
 
 export function OrderTimeline({ order }: { order: OrderT }) {
   const { t, dateTime } = useLocale();
-  const idx = stageIndex(order.status);
-  const pct = (idx / (STAGES.length - 1)) * 100;
+  // Pagamento pendente: nada concluído — só o primeiro passo aparece,
+  // como "Pedido registrado — aguardando pagamento" (em âmbar, não
+  // verde), e os demais ficam cinzas, sem data ("—").
+  const pending = isAwaitingPayment(order);
+  const idx = pending ? -1 : stageIndex(order.status);
+  const pct = pending ? 0 : (idx / (STAGES.length - 1)) * 100;
   return (
     <div>
       {/* Progress line */}
@@ -84,28 +104,37 @@ export function OrderTimeline({ order }: { order: OrderT }) {
       </div>
       <ol className="relative -mt-[22px] grid grid-cols-4">
         {STAGES.map((s, i) => {
-          const done = i <= idx;
-          const ts = order.stageTimestamps[s.key];
+          const done = !pending && i <= idx;
+          const firstPending = pending && i === 0;
+          // No pedido pendente, o primeiro passo mostra a data de
+          // criação (quando o pedido foi registrado); os demais, "—".
+          const ts = pending
+            ? i === 0
+              ? order.createdAt
+              : undefined
+            : order.stageTimestamps[s.key];
           return (
             <li key={s.key} className="flex flex-col items-center px-0.5 text-center">
               <span
                 className={`z-10 flex h-10 w-10 items-center justify-center rounded-full border-2 ${
                   done
                     ? "border-emerald-500 bg-emerald-500 text-white"
-                    : "border-gray-300 bg-white text-gray-400"
+                    : firstPending
+                      ? "border-amber-400 bg-amber-400 text-white"
+                      : "border-gray-300 bg-white text-gray-400"
                 }`}
               >
                 <s.icon size={19} />
               </span>
               <span
                 className={`font-display mt-2 text-[12px] font-extrabold leading-tight sm:text-sm ${
-                  done ? "" : "text-[var(--dim)]"
+                  done || firstPending ? "" : "text-[var(--dim)]"
                 }`}
               >
-                {t(s.labelKey)}
+                {firstPending ? t("track.stage0") : t(s.labelKey)}
               </span>
               <span className="mt-0.5 hidden text-xs leading-tight text-[var(--dim)] sm:block">
-                {t(s.descKey)}
+                {firstPending ? t("track.stage0desc") : t(s.descKey)}
               </span>
               <span className="mt-0.5 text-[11px] font-medium text-[var(--dim)]">
                 {ts ? dateTime(ts) : "—"}
@@ -115,7 +144,7 @@ export function OrderTimeline({ order }: { order: OrderT }) {
         })}
       </ol>
       <p className="mt-3 text-center text-sm text-[var(--dim)] sm:hidden">
-        {STAGES[idx] ? t(STAGES[idx].descKey) : ""}
+        {pending ? t("track.stage0desc") : STAGES[idx] ? t(STAGES[idx].descKey) : ""}
       </p>
 
       {order.status === "enviado" || order.status === "entregue" ? (
@@ -503,13 +532,15 @@ export function OrderPage({ code, settings }: { code: string; settings: Settings
     refetchInterval: 30_000,
   });
   // Evento de compra dos pixels (Admin > Anúncios / Pixels): dispara
-  // UMA vez por pedido, quando a página de pedido confirmado carrega,
-  // com o valor total em R$ (o total é guardado em centavos de real).
-  // A trava em sessionStorage impede duplicar no refetch de 30s ou ao
-  // recarregar a página.
+  // UMA vez por pedido, e só quando o pagamento foi aprovado (ou o Admin
+  // avançou o atendimento manualmente) — um pedido ainda pendente não é
+  // uma compra, então não dispara Purchase nem mostra a página de
+  // "Pedido confirmado". A trava em sessionStorage impede duplicar no
+  // refetch de 30s ou ao recarregar a página.
   const order = q.data?.order ?? null;
+  const awaitingPayment = order ? isAwaitingPayment(order) : false;
   useEffect(() => {
-    if (!order) return;
+    if (!order || awaitingPayment) return;
     const key = `vf-purchase-${order.code}`;
     try {
       if (sessionStorage.getItem(key)) return;
@@ -522,7 +553,7 @@ export function OrderPage({ code, settings }: { code: string; settings: Settings
       currency: "BRL",
       transactionId: order.code,
     });
-  }, [order?.code]);
+  }, [order?.code, awaitingPayment]);
   return (
     <PageShell settings={settings}>
       {q.isPending && <p className="py-10 text-center text-[var(--dim)]">{t("track.loading")}</p>}
@@ -548,12 +579,24 @@ export function OrderPage({ code, settings }: { code: string; settings: Settings
       )}
       {q.data?.order && (
         <>
-          <div className="mb-5 rounded-2xl bg-emerald-600 px-5 py-4 text-center text-white">
-            <p className="font-display text-xl font-black">{t("track.confirmedTitle")}</p>
-            <p className="text-sm text-white/90">
-              {t("track.confirmedText", { name: q.data.order.customerName.split(" ")[0] ?? "", code: q.data.order.code })}
-            </p>
-          </div>
+          {awaitingPayment ? (
+            <div className="mb-5 rounded-2xl bg-amber-400 px-5 py-4 text-center text-amber-950">
+              <p className="font-display text-xl font-black">{t("track.pendingTitle")}</p>
+              <p className="text-sm text-amber-900/90">
+                {t("track.pendingText", { code: q.data.order.code })}
+              </p>
+              <p className="mt-2 text-sm font-semibold text-amber-900">
+                {t("track.pendingNext")}
+              </p>
+            </div>
+          ) : (
+            <div className="mb-5 rounded-2xl bg-emerald-600 px-5 py-4 text-center text-white">
+              <p className="font-display text-xl font-black">{t("track.confirmedTitle")}</p>
+              <p className="text-sm text-white/90">
+                {t("track.confirmedText", { name: q.data.order.customerName.split(" ")[0] ?? "", code: q.data.order.code })}
+              </p>
+            </div>
+          )}
           <OrderCard order={q.data.order} settings={settings} />
         </>
       )}

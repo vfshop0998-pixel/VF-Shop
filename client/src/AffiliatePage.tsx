@@ -240,6 +240,7 @@ function CopyField({ text, label }: { text: string; label: string }) {
 }
 
 const ORDER_STATUS_KEY: Record<string, string> = {
+  pendente: "track.stage0",
   confirmado: "track.stage1",
   preparacao: "track.stage2",
   enviado: "track.stage3",

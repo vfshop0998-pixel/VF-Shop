@@ -69,6 +69,7 @@ function go(hash: string) {
 }
 
 const STATUS_LABEL: Record<string, string> = {
+  pendente: "Pedido Registrado — Aguardando Pagamento",
   confirmado: "Pedido Confirmado",
   preparacao: "Em Preparação",
   enviado: "Pedido Enviado",
@@ -88,7 +89,7 @@ function OrderAdminCard({
   const [tracking, setTracking] = useState(order.trackingCode);
   const [msg, setMsg] = useState("");
   const update = useMutation({
-    mutationFn: (args: { status: "confirmado" | "preparacao" | "enviado" | "entregue"; trackingCode?: string }) =>
+    mutationFn: (args: { status: "pendente" | "confirmado" | "preparacao" | "enviado" | "entregue"; trackingCode?: string }) =>
       api.updateOrderStatus({
         pin,
         orderId: order.id,
@@ -561,6 +562,19 @@ function SettingsForm({ pin, initial }: { pin: string; initial: AdminSettings })
         mpUserId: null,
         nickname: "",
         message: e instanceof Error ? e.message : "Erro ao testar a conexão.",
+      }),
+  });
+  // Teste do e-mail de pedidos (Admin → Configurações → E-mail de
+  // pedidos): envia um e-mail de teste para o próprio remetente.
+  type EmailTest = ApiResponse<typeof api, "testOrderEmail">;
+  const [emailTest, setEmailTest] = useState<EmailTest | null>(null);
+  const emailTestMut = useMutation({
+    mutationFn: () => api.testOrderEmail({ pin }),
+    onSuccess: (r) => setEmailTest(r),
+    onError: (e) =>
+      setEmailTest({
+        ok: false,
+        message: e instanceof Error ? e.message : "Erro ao enviar o e-mail de teste.",
       }),
   });
   // Validação ao vivo dos pixels: ID com formato errado não deixa salvar.
@@ -1296,6 +1310,69 @@ function SettingsForm({ pin, initial }: { pin: string; initial: AdminSettings })
           <div>
             <label htmlFor="s-newpin" className={labelCls}>Novo PIN do Admin (opcional)</label>
             <input {...FIELDS.updateSettings.settings.newPin} id="s-newpin" type="password" value={newPin} onChange={(e) => setNewPin(e.target.value)} placeholder="Deixe vazio para manter o PIN atual" className={inputCls} />
+          </div>
+        </div>
+      </section>
+
+      {/* E-mail de pedidos: quando o cliente finaliza o pedido, a loja
+          manda um e-mail do suporte com a cobrança gerada (Pix, boleto
+          ou cartão) para ele finalizar o pagamento, como a Shopee e o
+          Mercado Livre. Desligado ou sem SMTP, o pedido funciona normal
+          e nenhum e-mail é enviado. */}
+      <section className={sectionCls}>
+        <h2 className={h2Cls}>{t("admin.emailTitle")}</h2>
+        <p className="mt-1 text-sm text-[var(--dim)]">{t("admin.emailSub")}</p>
+        <div className="mt-4 space-y-4">
+          <label className="flex items-center gap-3 text-sm font-semibold">
+            <input type="checkbox" checked={s.emailEnabled} onChange={(e) => set("emailEnabled", e.target.checked)} className="h-5 w-5 accent-[#0b7ab8]" />
+            {t("admin.emailEnabled")}
+          </label>
+          <div>
+            <label htmlFor="s-email-from" className={labelCls}>{t("admin.emailFrom")}</label>
+            <input {...FIELDS.updateSettings.settings.emailFrom} id="s-email-from" type="email" value={s.emailFrom} onChange={(e) => set("emailFrom", e.target.value)} placeholder="vfshop0998@gmail.com" className={inputCls} />
+          </div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div className="sm:col-span-2">
+              <label htmlFor="s-email-host" className={labelCls}>{t("admin.emailSmtpHost")}</label>
+              <input {...FIELDS.updateSettings.settings.emailSmtpHost} id="s-email-host" value={s.emailSmtpHost} onChange={(e) => set("emailSmtpHost", e.target.value)} placeholder="smtp.gmail.com" className={inputCls} />
+            </div>
+            <div>
+              <label htmlFor="s-email-port" className={labelCls}>{t("admin.emailSmtpPort")}</label>
+              <input {...FIELDS.updateSettings.settings.emailSmtpPort} id="s-email-port" type="number" value={s.emailSmtpPort} onChange={(e) => set("emailSmtpPort", Number(e.target.value))} className={inputCls} />
+            </div>
+          </div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label htmlFor="s-email-user" className={labelCls}>{t("admin.emailSmtpUser")}</label>
+              <input {...FIELDS.updateSettings.settings.emailSmtpUser} id="s-email-user" type="email" value={s.emailSmtpUser} onChange={(e) => set("emailSmtpUser", e.target.value)} placeholder="vfshop0998@gmail.com" className={inputCls} />
+            </div>
+            <div>
+              <label htmlFor="s-email-pass" className={labelCls}>{t("admin.emailSmtpPass")}</label>
+              <input {...FIELDS.updateSettings.settings.emailSmtpPass} id="s-email-pass" type="password" value={s.emailSmtpPass} onChange={(e) => set("emailSmtpPass", e.target.value)} placeholder={t("admin.emailSmtpPassKeep")} className={inputCls} />
+            </div>
+          </div>
+          <p className="text-xs text-[var(--dim)]">{t("admin.emailGmailNote")}</p>
+          <p className="text-xs text-[var(--dim)]">{t("admin.emailNote")}</p>
+          <div>
+            <button
+              type="button"
+              disabled={emailTestMut.isPending}
+              onClick={() => emailTestMut.mutate()}
+              className="flex min-h-11 items-center gap-2 rounded-full border border-[var(--accent)] px-5 text-sm font-bold text-[var(--accent)] disabled:opacity-60"
+            >
+              {emailTestMut.isPending ? t("admin.emailTestTesting") : t("admin.emailTestButton")}
+            </button>
+            <p className="mt-1 text-xs text-[var(--dim)]">{t("admin.emailTestNote")}</p>
+            {emailTest && (
+              <div
+                role="status"
+                className={`mt-3 rounded-xl px-4 py-3 text-sm font-semibold ${
+                  emailTest.ok ? "bg-emerald-50 text-emerald-800" : "bg-red-50 text-red-800"
+                }`}
+              >
+                <p className="font-normal leading-relaxed">{emailTest.message}</p>
+              </div>
+            )}
           </div>
         </div>
       </section>
