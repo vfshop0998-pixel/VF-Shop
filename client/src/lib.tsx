@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ShieldCheck, Lock, BadgeCheck, Star, ChevronLeft, X } from "lucide-react";
-import { FooterLocaleSwitch, useLocale } from "./i18n";
+import { useLocale } from "./i18n";
 import { api, type ApiResponse } from "./api";
 import logoImg from "./assets/logo.jpg";
 import heroImg from "./assets/product-hero.jpg";
@@ -552,10 +552,14 @@ export function InstallmentBrands() {
 /**
  * Selos de confiança do rodapé, no mesmo estilo da referência: Norton
  * Secured, Reclame Aqui e Google Site Seguro — brancos sobre o azul da
- * marca. Cada selo pode ser ligado/desligado no Admin.
+ * marca. Cada selo pode ser ligado/desligado no Admin. São selos
+ * brasileiros: só aparecem no mercado Brasil (português/R$). No mercado
+ * internacional (inglês/espanhol/US$) não aparecem, mesmo ligados no
+ * Admin — lá eles não fazem sentido.
  */
 export function TrustSeals({ settings }: { settings?: Settings }) {
-  const { t } = useLocale();
+  const { t, isIntl } = useLocale();
+  if (isIntl) return null;
   const showReclame = settings?.footerShowReclameAqui ?? true;
   const showGoogle = settings?.footerShowGoogleSafe ?? true;
   const showNorton = settings?.footerShowNorton ?? true;
@@ -713,9 +717,6 @@ export function Footer({ settings }: { settings?: Settings } = {}) {
           <Lock size={18} className="text-white/80" /> {t("footer.ssl")}
         </span>
       </div>
-      {/* Discreet manual language/currency switch — the automatic detection
-          handles everyone else; this is only for a manual override. */}
-      <FooterLocaleSwitch />
     </footer>
   );
 }

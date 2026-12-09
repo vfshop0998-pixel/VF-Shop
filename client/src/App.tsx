@@ -56,6 +56,10 @@ export function App() {
     queryFn: () => api.getStore({}),
   });
   const rate = store.data?.settings.usdRate ?? 5;
+  // Idioma padrão da loja (Admin > Configurações): só vale quando a
+  // detecção automática não consegue decidir; não há botão de troca
+  // de idioma para o cliente em nenhuma página pública.
+  const defaultLocale = store.data?.settings.defaultLocale ?? "pt";
   // Pixels de anúncio (Admin > Anúncios / Pixels): PageView a cada
   // mudança de página, só quando há ID configurado; sem ID, nada é
   // carregado (ver client/src/pixels.ts).
@@ -122,5 +126,5 @@ export function App() {
       content = <StorePage settings={settings} reviews={reviews} />;
     }
   }
-  return <LocaleProvider rate={rate}>{content}</LocaleProvider>;
+  return <LocaleProvider rate={rate} defaultLocale={defaultLocale}>{content}</LocaleProvider>;
 }

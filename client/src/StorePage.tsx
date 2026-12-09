@@ -154,33 +154,35 @@ function BeforeAfter({ settings }: { settings: Settings }) {
           ))}
         </div>
       ) : null}
+      {/* Quadradinho menor e centralizado (máx. 540 px, 1:1): o antes e o
+          depois dividem a mesma caixa quadrada e o mesmo enquadramento
+          com object-contain, então o objeto aparece inteiro dos dois
+          lados, sem corte — o reveal por clip-path continua alinhado
+          porque as duas imagens têm exatamente o mesmo layout. */}
       <div
         ref={ref}
-        className={`relative w-full touch-none select-none overflow-hidden rounded-2xl bg-[var(--space-surface-alt)] shadow-sm ${
-          pair?.id === "custom" ? "aspect-[4/3]" : "mx-auto aspect-[3/4] max-w-[520px]"
-        }`}
+        className="relative mx-auto aspect-square w-full max-w-[540px] touch-none select-none overflow-hidden rounded-2xl bg-[var(--space-surface-alt)] shadow-sm"
         onPointerDown={(e) => {
           dragging.current = true;
           setFromClientX(e.clientX);
         }}
       >
         {/* Before and after share the exact same box (absolute inset-0,
-            h-full w-full) and the same object-cover framing, so both sides
-            render at identical size, proportion and crop. The before image
-            is revealed with clip-path instead of a shrinking wrapper —
-            a wrapper changed the before image's own box (and the old
-            landscape 3/2 frame cropped the portrait 960×1280 halves),
-            which is why the after side looked zoomed-in and cut off. */}
+            h-full w-full) and the same object-contain framing, so both sides
+            render at identical size, proportion and crop — nothing is cut
+            off. The before image is revealed with clip-path instead of a
+            shrinking wrapper, which would change the before image's own
+            box and misalign the two sides. */}
         <img
           src={pair?.after}
           alt={t("store.afterAlt")}
-          className="absolute inset-0 h-full w-full object-cover"
+          className="absolute inset-0 h-full w-full object-contain"
           draggable={false}
         />
         <img
           src={pair?.before}
           alt={t("store.beforeAlt")}
-          className="absolute inset-0 h-full w-full object-cover"
+          className="absolute inset-0 h-full w-full object-contain"
           style={{ clipPath: `inset(0 ${100 - pos}% 0 0)` }}
           draggable={false}
         />
@@ -1015,7 +1017,10 @@ export function StorePage({ settings, reviews }: { settings: Settings; reviews: 
         {/* Gallery + buy box */}
         <div className="grid min-w-0 gap-0 md:grid-cols-2 md:gap-6 md:px-4 md:pt-5">
           <div className="min-w-0 bg-[var(--surface)] md:rounded-2xl md:shadow-sm">
-            <div className="relative">
+            {/* Galeria num quadradinho menor e centralizado (máx. 540 px,
+                1:1): vídeo primeiro e miniaturas abaixo, trocando a mídia
+                no local, como antes — só o tamanho mudou. */}
+            <div className="relative mx-auto w-full max-w-[540px]">
               {photoIdx === 0 ? (
                 <video
                   src={PRODUCT_VIDEO}

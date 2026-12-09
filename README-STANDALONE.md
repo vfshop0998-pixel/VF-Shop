@@ -51,7 +51,25 @@ desconto progressivo por quantidade, pagamento dividido, Mercado Pago
 - O Flavio aprova no Admin (**Admin > Afiliados**, tag "Pendente" + botão **Aprovar**, ou Editar e marcar "ativo"): o afiliado passa a `approved = 1` e recebe o código e o link `#/?ref=CÓDIGO`; o painel `#/afiliado` passa a funcionar. Afiliado aprovado e depois pausado continua aprovado (mostra "pausado", não "pendente").
 - Afiliados criados direto pelo Flavio no Admin já nascem aprovados. A coluna `approved` foi adicionada às tabelas `affiliates` (o SQL de boot faz `ADD COLUMN IF NOT EXISTS` + backfill `approved = 1` para os ativos que já existiam).
 
-## Limitações conhecidas
+## Idioma/moeda, slides menores e selos internacionais
+
+- **Nenhum botão de troca de idioma/moeda para o cliente**: o seletor
+  do rodapé foi removido de todas as páginas públicas (vendas,
+  checkout, vitrine, rastreio, afiliado). O idioma continua automático
+  (navegador/fuso) e uma escolha manual salva antes continua valendo.
+- **Idioma padrão da loja (Admin > Configurações > Mercado
+  Internacional)**: `defaultLocale` (Português / English / Español),
+  usado só quando a detecção automática não consegue decidir. Sem
+  migração: `loadSettings` completa o padrão `"pt"` em linhas antigas.
+- **Slides menores**: o slider Antes e Depois e a galeria do produto
+  ficam num quadrado de no máximo 540 px, centralizado (1:1). O
+  Antes/Depois usa `object-contain` para o objeto aparecer inteiro
+  dos dois lados, sem corte; divisor arrastável e botões das 8
+  comparações mantidos; vídeo primeiro e miniaturas abaixo mantidos.
+- **Selos brasileiros só no Brasil**: Reclame Aqui, Norton Secured e
+  Google Site Seguro só aparecem no mercado Brasil (português/R$). No
+  mercado internacional (inglês/espanhol/US$) não aparecem, mesmo
+  ligados no Admin — os controles de ligar/desligar continuam lá.
 
 - **Uploads do Admin são efêmeros no Render gratuito**: as imagens
   subidas pelo Admin ficam em `data/blobs/` no disco do serviço, que

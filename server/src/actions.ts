@@ -142,6 +142,11 @@ const settingsSchema = z.object({
   whatsapp: z.string().max(30),
   locale: z.string().max(10),
   currency: z.string().max(5),
+  // Idioma padrão da loja (Admin > Configurações, seção Mercado
+  // Internacional): usado quando a detecção automática não consegue
+  // decidir o idioma do visitante (sem idioma de navegador nem fuso).
+  // O cliente não vê nenhum botão de troca de idioma/moeda.
+  defaultLocale: z.enum(["pt", "en", "es"]).default("pt"),
   // Rodapé azul + selos de confiança (editáveis no Admin) e bolinha Stories.
   footerCnpj: z.string().max(30).default(""),
   footerAddress: z.string().max(160).default(""),
@@ -243,6 +248,7 @@ const DEFAULT_SETTINGS: StoreSettings = {
   whatsapp: "",
   locale: "pt-BR",
   currency: "BRL",
+  defaultLocale: "pt",
   footerCnpj: "",
   footerAddress: "",
   footerShowReclameAqui: true,

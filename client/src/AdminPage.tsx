@@ -1112,6 +1112,15 @@ function SettingsForm({ pin, initial }: { pin: string; initial: AdminSettings })
             <label htmlFor="s-intlship" className={labelCls}>{t("admin.intlShipping")}</label>
             <input {...FIELDS.updateSettings.settings.intlShippingCents} id="s-intlship" type="number" step="0.01" value={s.intlShippingCents / 100} onChange={(e) => set("intlShippingCents", Math.round(Number(e.target.value) * 100))} className={`${inputCls} max-w-[220px]`} />
           </div>
+          <div>
+            <label htmlFor="s-defaultlocale" className={labelCls}>{t("admin.defaultLocale")}</label>
+            <select id="s-defaultlocale" value={s.defaultLocale} onChange={(e) => set("defaultLocale", e.target.value as "pt" | "en" | "es")} className={`${inputCls} max-w-[260px]`}>
+              <option value="pt">Português · R$</option>
+              <option value="en">English · $</option>
+              <option value="es">Español · $</option>
+            </select>
+            <p className="mt-1 text-xs text-[var(--dim)]">{t("admin.defaultLocaleNote")}</p>
+          </div>
         </div>
       </section>
 

@@ -333,6 +333,9 @@ export const FIELDS = {
         "name": "currency",
         "maxLength": 5
       },
+      "defaultLocale": {
+        "name": "defaultLocale"
+      },
       "footerCnpj": {
         "name": "footerCnpj",
         "maxLength": 30

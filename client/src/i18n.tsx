@@ -1,6 +1,8 @@
 import {
   createContext,
   useContext,
+  useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -11,10 +13,11 @@ import {
 // The switch is automatic: on first visit the locale is detected from the
 // visitor's browser language and device timezone (a location hint) —
 // Brazil sees PT-BR/R$, Spanish-speaking countries see ES/USD, the US and
-// Europe see EN-US/USD. The visitor can override it with the VISIBLE
-// language switch in the footer (Português / English / Español); a manual
-// choice is persisted in localStorage and wins over auto-detection
-// afterwards. The locale applies to the whole platform: product page,
+// Europe see EN-US/USD. There is NO visible language/currency switch for
+// the customer anywhere on the public pages (owner's decision): a manual
+// choice saved earlier in localStorage is still respected, and the Admin
+// sets a default locale (Admin > Configurações) used only when detection
+// cannot decide. The locale applies to the whole platform: product page,
 // gallery, 3-step checkout, tracking, reviews, affiliate panel, Admin
 // chrome and footer. Prices are stored in BRL cents; USD display converts
 // with the Admin-configured rate (usdRate = BRL per US$ 1). Product
@@ -633,6 +636,8 @@ const PT: Dict = {
   "admin.intlTitle": "Mercado Internacional",
   "admin.intlSub": "Configurações só para vendas fora do Brasil: o frete internacional é cobrado em dólar (US$) no checkout internacional, e o pagamento é PayPal ou cartão pelo PayPal.",
   "admin.intlShipping": "Frete internacional (R$ — exibido em US$ na loja)",
+  "admin.defaultLocale": "Idioma padrão da loja",
+  "admin.defaultLocaleNote": "Usado só quando a detecção automática não consegue decidir o idioma do visitante. O cliente não vê nenhum botão de troca de idioma.",
   "admin.vitrineBRTitle": "Vitrine Brasil",
   "admin.vitrineIntlTitle": "Vitrine Internacional",
   "admin.vitrineBRSub": "Produtos para vender no Brasil, em português e R$, com Mercado Pago.",
@@ -1245,6 +1250,8 @@ const EN: Dict = {
   "admin.intlTitle": "International market",
   "admin.intlSub": "Settings only for sales outside Brazil: international shipping is charged in USD at the international checkout, and payment is PayPal or card via PayPal.",
   "admin.intlShipping": "International shipping (BRL — shown in USD in the store)",
+  "admin.defaultLocale": "Default store language",
+  "admin.defaultLocaleNote": "Used only when automatic detection cannot decide the visitor's language. Customers see no language switch.",
   "admin.vitrineBRTitle": "Brazil Showcase",
   "admin.vitrineIntlTitle": "International Showcase",
   "admin.vitrineBRSub": "Products to sell in Brazil, in Portuguese and BRL, with Mercado Pago.",
@@ -1850,6 +1857,8 @@ const ES: Dict = {
   "admin.intlTitle": "Mercado internacional",
   "admin.intlSub": "Ajustes solo para ventas fuera de Brasil: el envío internacional se cobra en dólares (US$) en el checkout internacional, y el pago es PayPal o tarjeta por PayPal.",
   "admin.intlShipping": "Envío internacional (R$ — se muestra en US$ en la tienda)",
+  "admin.defaultLocale": "Idioma predeterminado de la tienda",
+  "admin.defaultLocaleNote": "Se usa solo cuando la detección automática no puede decidir el idioma del visitante. El cliente no ve ningún botón para cambiar de idioma.",
   "admin.vitrineBRTitle": "Vitrina Brasil",
   "admin.vitrineIntlTitle": "Vitrina Internacional",
   "admin.vitrineBRSub": "Productos para vender en Brasil, en portugués y R$, con Mercado Pago.",
@@ -1986,15 +1995,17 @@ const SPANISH_TIMEZONES = new Set([
 ]);
 
 /**
- * Automatic locale detection. A manual choice saved from the footer
- * switch always wins. Otherwise: a Spanish browser language or a
- * Spanish-speaking device timezone means ES/USD; a Portuguese browser
- * language or a Brazilian device timezone means PT-BR/R$; anything else
- * (US and Europe) means EN-US/USD. The detected value is NOT persisted —
- * only an explicit manual switch is — so detection re-runs for visitors
- * who never touched the footer switch.
+ * Automatic locale detection. A manual choice saved earlier always
+ * wins. Otherwise: a Spanish browser language or a Spanish-speaking
+ * device timezone means ES/USD; a Portuguese browser language or a
+ * Brazilian device timezone means PT-BR/R$; anything else (US and
+ * Europe) means EN-US/USD. When detection cannot decide at all (no
+ * browser language and no usable timezone), the store's default locale
+ * from the Admin (Admin > Configurações > Idioma padrão da loja) is
+ * used. The detected value is NOT persisted — only an explicit manual
+ * choice is — so detection re-runs for visitors who never chose.
  */
-function detectLocale(): Locale {
+function detectLocale(fallback: Locale = "pt"): Locale {
   try {
     const saved = localStorage.getItem("vf-locale");
     if (saved === "en" || saved === "pt" || saved === "es") return saved;
@@ -2012,20 +2023,38 @@ function detectLocale(): Locale {
     if (primary.startsWith("pt")) return "pt";
     if (BRAZIL_TIMEZONES.has(tz)) return "pt";
     if (primary) return "en";
-    return "pt";
+    return fallback;
   } catch {
-    return "pt";
+    return fallback;
   }
 }
 
 export function LocaleProvider({
   rate,
+  defaultLocale = "pt",
   children,
 }: {
   rate: number;
+  /** Admin-configured fallback, used only when detection cannot decide. */
+  defaultLocale?: Locale;
   children: ReactNode;
 }) {
-  const [locale, setLocaleState] = useState<Locale>(() => detectLocale());
+  const [locale, setLocaleState] = useState<Locale>(() => detectLocale(defaultLocale));
+  // The settings (and therefore the Admin default locale) arrive after
+  // the first render; if the visitor never chose manually, re-detect
+  // with the real default once it arrives.
+  const defaultLocaleRef = useRef(defaultLocale);
+  useEffect(() => {
+    if (defaultLocaleRef.current === defaultLocale) return;
+    defaultLocaleRef.current = defaultLocale;
+    try {
+      const saved = localStorage.getItem("vf-locale");
+      if (saved === "pt" || saved === "en" || saved === "es") return;
+    } catch {
+      /* storage unavailable — re-detect anyway */
+    }
+    setLocaleState(detectLocale(defaultLocale));
+  }, [defaultLocale]);
   const setLocale = (l: Locale) => {
     setLocaleState(l);
     try {
@@ -2070,47 +2099,8 @@ export function LocaleProvider({
   return <LocaleContext.Provider value={value}>{children}</LocaleContext.Provider>;
 }
 
-/**
- * VISIBLE manual language/currency switch in the footer — the visitor's
- * way to choose Português / English / Español. Big, easy to find, with a
- * globe icon and a label in the current language; the active locale is a
- * filled pill. Styled for the dark footer background (#2B2D30).
- */
-export function FooterLocaleSwitch() {
-  const { locale, setLocale, t } = useLocale();
-  const item = (l: Locale, label: string, aria: string) => (
-    <button
-      key={l}
-      type="button"
-      onClick={() => setLocale(l)}
-      aria-pressed={locale === l}
-      aria-label={aria}
-      className={`min-h-10 rounded-full px-3.5 py-1.5 text-sm font-bold ${
-        locale === l
-          ? "bg-white text-[#2B2D30] shadow-sm"
-          : "border border-white/35 text-white/85 hover:border-white/60 hover:text-white"
-      }`}
-    >
-      {label}
-    </button>
-  );
-  return (
-    <div className="mt-8 flex flex-col items-center gap-2">
-      <span className="flex items-center gap-1.5 text-sm font-semibold text-white/90">
-        <span aria-hidden="true" className="text-base leading-none">
-          🌐
-        </span>
-        {t("common.languageLabel")}
-      </span>
-      <div
-        className="flex flex-wrap items-center justify-center gap-2"
-        role="group"
-        aria-label="Idioma e moeda / Language and currency / Idioma y moneda"
-      >
-        {item("pt", "Português · R$", "Português (Brasil) — Real (R$)")}
-        {item("en", "English · $", "English (US) — Dollar ($)")}
-        {item("es", "Español · $", "Español — Dólar ($)")}
-      </div>
-    </div>
-  );
-}
+/* The public pages show NO language/currency switch (owner's decision):
+   the locale is detected automatically, an earlier saved manual choice
+   is still respected, and the Admin sets the default locale used when
+   detection cannot decide. The FooterLocaleSwitch component was removed
+   with the footer switch. */
