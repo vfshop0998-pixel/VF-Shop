@@ -10,7 +10,7 @@ services:
     name: vf-shop
     env: node
     plan: free
-    buildCommand: npm install -g bun && bun install && bun run build
+    buildCommand: bun install && bun run build
     startCommand: node server/dist/server.js
     envVars:
       - key: NODE_ENV
