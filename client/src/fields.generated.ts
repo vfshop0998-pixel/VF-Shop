@@ -104,6 +104,32 @@ export const FIELDS = {
         "max": 100000000
       }
     },
+    "cardPayments": {
+      "partIndex": {
+        "name": "partIndex",
+        "type": "number",
+        "step": 1,
+        "min": 0,
+        "max": 1
+      },
+      "token": {
+        "name": "token",
+        "minLength": 10,
+        "maxLength": 120
+      },
+      "installments": {
+        "name": "installments",
+        "type": "number",
+        "step": 1,
+        "min": 1,
+        "max": 12
+      },
+      "paymentMethodId": {
+        "name": "paymentMethodId",
+        "minLength": 2,
+        "maxLength": 30
+      }
+    },
     "affiliateCode": {
       "name": "affiliateCode",
       "maxLength": 40

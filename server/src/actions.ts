@@ -12,8 +12,13 @@
 //
 // Payments go through the `createPayment` service below. When a Mercado
 // Pago Access Token is saved in Admin, it creates real charges through the
-// Mercado Pago API (Pix and boleto via POST /v1/payments; credit card via
-// a card-only Checkout Pro preference at POST /checkout/preferences).
+// Mercado Pago API (Pix and boleto via POST /v1/payments; credit card
+// charged INSIDE the store's own checkout via POST /v1/payments with the
+// card token the browser created with the Public Key — the customer picks
+// installments (1-12x) right in the store and never leaves for the
+// Mercado Pago page; raw card data never reaches this server. Without a
+// card token (old client, no Public Key saved) the card falls back to a
+// card-only Checkout Pro preference at POST /checkout/preferences).
 // Without a token it runs in a clearly-labeled demo mode so the whole
 // checkout/tracking flow works end to end.
 
@@ -418,14 +423,74 @@ function assertAdmin(s: StoreSettings, pin: string) {
 //   Code image (base64) and the copia-e-cola code.
 // - Boleto: POST /v1/payments with payment_method_id "bolbradesco" —
 //   returns the printable boleto URL (external_resource_url).
-// - Credit card: POST /checkout/preferences creating a card-only Checkout
-//   Pro preference; the buyer pays on Mercado Pago's secure page
-//   (init_point), so card data never touches this server.
+// - Credit card: charged INSIDE the store's own checkout — the browser
+//   tokenizes the card with the Public Key (MercadoPago.js) and sends
+//   only the token; the server creates the charge at POST /v1/payments
+//   with the token, the installments the customer chose (1-12x) and the
+//   card brand. Raw card data never touches this server. Without a card
+//   token it falls back to a card-only Checkout Pro preference at POST
+//   /checkout/preferences (old client / no Public Key saved).
 // The order code is the external_reference and the idempotency key, so a
 // retried submit never duplicates a charge. Without a token the service
 // runs in demo mode and says so clearly in the payment note.
 
 type PaymentResult = { status: string; info: string };
+
+/**
+ * Card charge data from the store's own card checkout: only the Mercado
+ * Pago card token (created in the browser with the Public Key), the
+ * installments the customer chose (1-12) and the card brand id. Raw card
+ * data NEVER reaches this server.
+ */
+type CardPaymentInput = {
+  token: string;
+  installments: number;
+  paymentMethodId: string;
+};
+
+/** Card brands accepted by Mercado Pago /v1/payments here. */
+const CARD_BRANDS = [
+  "visa",
+  "master",
+  "amex",
+  "elo",
+  "hipercard",
+  "diners",
+  "discover",
+  "jcb",
+] as const;
+
+const CARD_BRAND_LABELS: Record<string, string> = {
+  visa: "Visa",
+  master: "Mastercard",
+  amex: "American Express",
+  elo: "Elo",
+  hipercard: "Hipercard",
+  diners: "Diners Club",
+  discover: "Discover",
+  jcb: "JCB",
+};
+
+/** Friendly reason for a card declined by Mercado Pago (status_detail). */
+const CARD_REFUSAL_REASONS: Record<string, string> = {
+  cc_rejected_insufficient_amount: "saldo insuficiente no cartão",
+  cc_rejected_bad_filled_card_number: "número do cartão inválido",
+  cc_rejected_bad_filled_date: "data de validade inválida",
+  cc_rejected_bad_filled_security_code: "código de segurança (CVV) inválido",
+  cc_rejected_bad_filled_other: "dados do cartão inválidos",
+  cc_rejected_call_for_authorize:
+    "o banco emissor não autorizou — fale com o banco ou use outro cartão",
+  cc_rejected_card_disabled: "cartão desativado — use outro cartão",
+  cc_rejected_duplicate_payment: "pagamento duplicado",
+  cc_rejected_high_risk: "pagamento não autorizado por segurança",
+  cc_rejected_max_attempts: "muitas tentativas — aguarde e tente de novo",
+  cc_rejected_blacklist: "cartão não aceito",
+  cc_rejected_other_reason: "cartão recusado pelo Mercado Pago",
+};
+
+function formatBRL(amount: number): string {
+  return `R$ ${amount.toFixed(2).replace(".", ",")}`;
+}
 
 type BuyerInfo = {
   name: string;
@@ -729,6 +794,7 @@ async function createPayment(
   totalCents: number,
   buyer: BuyerInfo,
   keySuffix = "",
+  card?: CardPaymentInput,
 ): Promise<PaymentResult> {
   if (method === "paypal") {
     return createPayPalPayment(s, orderCode, totalCents, keySuffix);
@@ -780,8 +846,81 @@ async function createPayment(
 
   try {
     if (method === "cartao") {
-      // Checkout Pro preference restricted to cards: the buyer pays in
-      // Mercado Pago's secure environment and never types card data here.
+      // Checkout próprio de cartão dentro da loja: o cliente digitou os
+      // dados no checkout da VF Shop e o navegador tokenizou o cartão
+      // com a Public Key (MercadoPago.js) — aqui chega só o token, nunca
+      // os dados do cartão. A cobrança é criada direto em POST
+      // /v1/payments com as parcelas escolhidas, então o cliente divide
+      // o cartão sem sair da loja. Sem token (cliente antigo, sem Public
+      // Key salva), cai no fluxo anterior: preferência do Checkout Pro.
+      if (card?.token) {
+        const installments = Math.min(12, Math.max(1, Math.floor(card.installments || 1)));
+        const brand = card.paymentMethodId.toLowerCase();
+        if (!(CARD_BRANDS as readonly string[]).includes(brand)) {
+          return fail("bandeira do cartão não reconhecida");
+        }
+        const nameParts = buyer.name.trim().split(/\s+/).filter(Boolean);
+        const { ok, httpStatus, data } = await mpPost(
+          token,
+          "/v1/payments",
+          {
+            token: card.token,
+            transaction_amount: amount,
+            installments,
+            payment_method_id: brand,
+            description: `Pedido ${orderCode} — VF Shop`,
+            external_reference: orderCode,
+            payer: {
+              email: buyer.email,
+              first_name: nameParts[0] ?? "",
+              last_name: nameParts.slice(1).join(" "),
+              identification: { type: "CPF", number: buyer.cpf.replace(/\D/g, "") },
+            },
+          },
+          idemKey,
+        );
+        if (!ok) {
+          return fail(mpErrorDetail(data, httpStatus));
+        }
+        const mpStatus = asString(data.status);
+        const statusDetail = asString(data.status_detail);
+        const status =
+          mpStatus === "approved"
+            ? "aprovado"
+            : mpStatus === "rejected" || mpStatus === "cancelled"
+              ? "recusado"
+              : "aguardando";
+        const paymentId =
+          typeof data.id === "number" || typeof data.id === "string"
+            ? String(data.id)
+            : "";
+        const brandLabel = CARD_BRAND_LABELS[brand] ?? "Cartão";
+        const instLabel =
+          installments > 1
+            ? ` em ${installments}x de ${formatBRL(amount / installments)}`
+            : " à vista";
+        const note =
+          status === "aprovado"
+            ? `Pagamento aprovado no cartão ${brandLabel}${instLabel}.`
+            : status === "recusado"
+              ? `Cartão recusado pelo Mercado Pago (${CARD_REFUSAL_REASONS[statusDetail] ?? "cartão recusado pelo Mercado Pago"}). Verifique os dados do cartão ou use outro cartão ou outra forma de pagamento.`
+              : `Pagamento com cartão ${brandLabel}${instLabel} aguardando confirmação do Mercado Pago.`;
+        return {
+          status,
+          info: JSON.stringify({
+            mode: "mercadopago",
+            method,
+            copyPaste: "",
+            payUrl: "",
+            paymentId,
+            installments,
+            paymentMethodId: brand,
+            note,
+          }),
+        };
+      }
+      // Fallback sem token: preferência do Checkout Pro — o cliente
+      // paga na página segura do Mercado Pago (init_point).
       const { ok, httpStatus, data } = await mpPost(
         token,
         "/checkout/preferences",
@@ -905,6 +1044,10 @@ async function createPayment(
 const publicSettings = settingsSchema.extend({
   mpConfigured: z.boolean(),
   paypalConfigured: z.boolean(),
+  // Public Key do Mercado Pago: é a chave DO FRONTEND, feita para ficar
+  // pública — o navegador usa ela para tokenizar o cartão (MercadoPago.js)
+  // no checkout próprio da loja. O Access Token (secreto) nunca vem aqui.
+  mpPublicKey: z.string(),
 });
 
 const reviewShape = z.object({
@@ -1735,6 +1878,24 @@ export const Actions = {
         )
         .max(2)
         .default([]),
+      // Checkout próprio de cartão: para cada parte (ou o pagamento
+      // único) em cartão no Brasil, o token do cartão criado no
+      // navegador com a Public Key, as parcelas escolhidas (1-12) e a
+      // bandeira — `partIndex` é o índice da parte em paymentParts (0 no
+      // pagamento único). Só o token chega aqui: os dados do cartão
+      // nunca passam pelo servidor. Sem token, o cartão cai no fluxo
+      // antigo (Checkout Pro). Cartão internacional continua pelo PayPal.
+      cardPayments: z
+        .array(
+          z.object({
+            partIndex: z.number().int().min(0).max(1),
+            token: z.string().trim().min(10).max(120),
+            installments: z.number().int().min(1).max(12),
+            paymentMethodId: z.string().trim().min(2).max(30),
+          }),
+        )
+        .max(2)
+        .default([]),
       affiliateCode: z.string().max(40).default(""),
       // Order bump: o cliente marcou a caixinha do produto extra no
       // checkout. O servidor só aceita se o order bump estiver ligado
@@ -1985,8 +2146,20 @@ export const Actions = {
         );
         total = charged.reduce((a, b) => a + b, 0);
         discount += prePixTotal - total;
-        const results: PaymentResult[] = [];
-        for (let i = 0; i < args.paymentParts.length; i++) {
+        const results: PaymentResult[] = new Array(args.paymentParts.length);
+        // O cartão é cobrado PRIMEIRO: se ele for recusado, o pedido
+        // nem é criado e nenhuma cobrança de Pix chega a ser gerada —
+        // o cliente corrige os dados na hora, sem pedido duplicado e
+        // sem Pix órfão no Mercado Pago. Os resultados ficam no índice
+        // original de cada parte.
+        const chargeOrder = args.paymentParts
+          .map((_, i) => i)
+          .sort(
+            (a, b) =>
+              (args.paymentParts[a]?.method === "cartao" ? 0 : 1) -
+              (args.paymentParts[b]?.method === "cartao" ? 0 : 1),
+          );
+        for (const i of chargeOrder) {
           const part = args.paymentParts[i];
           const amount = charged[i];
           if (!part || amount === undefined) {
@@ -1996,8 +2169,20 @@ export const Actions = {
           // Mercado Pago (que só existe no Brasil).
           const payMethod =
             market === "intl" && part.method === "cartao" ? "paypal" : part.method;
-          results.push(
-            await createPayment(sPay, payMethod, code, amount, buyer, `-parte${i + 1}`),
+          // Checkout próprio de cartão (só no Brasil): o token da parte,
+          // buscado por partIndex em cardPayments.
+          const card =
+            market === "br" && part.method === "cartao"
+              ? args.cardPayments.find((c) => c.partIndex === i)
+              : undefined;
+          results[i] = await createPayment(
+            sPay,
+            payMethod,
+            code,
+            amount,
+            buyer,
+            `-parte${i + 1}`,
+            card,
           );
         }
         const parts = args.paymentParts.map((p, i) => {
@@ -2015,6 +2200,21 @@ export const Actions = {
             info,
           };
         });
+        // Cartão recusado: o pedido NÃO é criado — o erro volta para o
+        // checkout com o motivo, e o cliente corrige os dados do cartão
+        // ou troca a forma de pagamento, sem pedido duplicado. (Erro de
+        // configuração/API, status "erro", mantém o comportamento antigo:
+        // o pedido é registrado pendente para o dono acompanhar.)
+        const refusedPart = parts.find(
+          (p) => p.method === "cartao" && p.status === "recusado",
+        );
+        if (refusedPart) {
+          const note =
+            typeof (refusedPart.info as Record<string, unknown>).note === "string"
+              ? String((refusedPart.info as Record<string, unknown>).note)
+              : "";
+          throw new Error(note || "O pagamento com cartão foi recusado.");
+        }
         paymentStatus = parts.some((p) => p.status === "erro")
           ? "erro"
           : parts.every((p) => p.status === "aprovado")
@@ -2039,7 +2239,26 @@ export const Actions = {
           market === "intl" && args.paymentMethod === "cartao"
             ? "paypal"
             : args.paymentMethod;
-        const payment = await createPayment(sPay, payMethod, code, total, buyer);
+        // Checkout próprio de cartão (só no Brasil): o token criado no
+        // navegador, com as parcelas escolhidas (partIndex 0).
+        const card =
+          market === "br" && args.paymentMethod === "cartao"
+            ? args.cardPayments.find((c) => c.partIndex === 0)
+            : undefined;
+        const payment = await createPayment(sPay, payMethod, code, total, buyer, "", card);
+        // Cartão recusado: o pedido NÃO é criado — o erro volta para o
+        // checkout com o motivo, e o cliente corrige os dados do cartão
+        // ou troca a forma de pagamento, sem pedido duplicado.
+        if (args.paymentMethod === "cartao" && market === "br" && payment.status === "recusado") {
+          let note = "";
+          try {
+            const info = JSON.parse(payment.info) as Record<string, unknown>;
+            if (typeof info.note === "string") note = info.note;
+          } catch {
+            note = "";
+          }
+          throw new Error(note || "O pagamento com cartão foi recusado.");
+        }
         paymentStatus = payment.status;
         paymentInfo = payment.info;
         paymentMethodStored = args.paymentMethod;
@@ -2267,7 +2486,10 @@ export const Actions = {
       assertAdmin(s, args.pin);
       const { adminPin: _pin, ...rest } = s;
       void _pin;
-      return { settings: { ...rest, mpTokenKind: classifyMpToken(s.mpAccessToken).kind } };
+      // A senha do SMTP nunca é devolvida ao Admin depois de salva: o
+      // campo volta vazio e "Deixe vazio para manter a senha atual" —
+      // ao salvar vazio, o updateSettings mantém a senha antiga.
+      return { settings: { ...rest, emailSmtpPass: "", mpTokenKind: classifyMpToken(s.mpAccessToken).kind } };
     },
   }),
 

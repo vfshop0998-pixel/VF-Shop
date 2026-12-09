@@ -34,6 +34,16 @@ type Settings,
 } from "./lib";
 import { useLocale } from "./i18n";
 import { takeWelcomeCoupon } from "./WelcomePopup";
+import {
+  CARD_BRAND_LABELS,
+  detectCardBrand,
+  expiryValid,
+  installmentPerCents,
+  luhnValid,
+  maskCardExpiry,
+  maskCardNumber,
+  tokenizeCard,
+} from "./mercadopago";
 
 const FIELDS = actionFields<typeof Actions>();
 
@@ -91,6 +101,201 @@ function maskPhone(v: string): string {
 function maskCEP(v: string): string {
   const d = v.replace(/\D/g, "").slice(0, 8);
   return d.length > 5 ? `${d.slice(0, 5)}-${d.slice(5)}` : d;
+}
+
+// ---------------------------------------------------------------------------
+// Checkout próprio de cartão (dentro da loja)
+//
+// Os dados do cartão são digitados aqui e tokenizados no navegador com a
+// Public Key do Mercado Pago — para o servidor vai SÓ o token, as parcelas
+// e a bandeira. Os dados do cartão nunca passam pelo servidor da loja nem
+// são salvos em lugar nenhum.
+// ---------------------------------------------------------------------------
+type CardForm = {
+  number: string;
+  name: string;
+  expiry: string;
+  cvv: string;
+  installments: number;
+};
+const emptyCardForm = (): CardForm => ({
+  number: "",
+  name: "",
+  expiry: "",
+  cvv: "",
+  installments: 1,
+});
+
+function cardFormValid(f: CardForm): boolean {
+  return (
+    luhnValid(f.number) &&
+    f.name.trim().length >= 3 &&
+    expiryValid(f.expiry) &&
+    /^\d{3,4}$/.test(f.cvv.replace(/\D/g, "")) &&
+    f.installments >= 1 &&
+    f.installments <= 12
+  );
+}
+
+/** Rótulo das parcelas: "À vista" ou "12x de R$ 10,83". */
+function installmentLabel(
+  money: (cents: number) => string,
+  tr: (k: string, params?: Record<string, string | number>) => string,
+  chargeCents: number,
+  n: number,
+): string {
+  if (n <= 1) return tr("checkout.cardInstallmentCash", { v: money(chargeCents) });
+  return tr("checkout.cardInstallmentOption", {
+    n,
+    v: money(installmentPerCents(chargeCents, n)),
+  });
+}
+
+/**
+ * Formulário do cartão dentro da loja: número (com máscara e bandeira),
+ * nome impresso, validade, CVV e parcelas de 1x a 12x.
+ */
+function CardFormFields({
+  form,
+  onChange,
+  chargeCents,
+  idPrefix,
+}: {
+  form: CardForm;
+  onChange: (f: CardForm) => void;
+  chargeCents: number;
+  idPrefix: string;
+}) {
+  const { t: tr, money } = useLocale();
+  const digits = form.number.replace(/\D/g, "");
+  const brand = detectCardBrand(form.number);
+  const numberError = digits.length >= 13 && !luhnValid(form.number);
+  const expiryError = form.expiry.length === 5 && !expiryValid(form.expiry);
+  const cvvDigits = form.cvv.replace(/\D/g, "");
+  const cvvError = cvvDigits.length >= 3 && !/^\d{3,4}$/.test(cvvDigits);
+  const nameError = form.name.trim().length > 0 && form.name.trim().length < 3;
+  const errCls = "mt-1 text-xs font-semibold text-red-600";
+  return (
+    <div className="mt-3 rounded-xl border-2 border-[var(--border)] p-4">
+      <p className="font-display flex items-center gap-2 text-sm font-extrabold">
+        <CreditCard size={17} className="text-[var(--accent)]" />
+        {tr("checkout.cardTitle")}
+      </p>
+      <div className="mt-3 space-y-3">
+        <div>
+          <label htmlFor={`${idPrefix}-number`} className={labelCls}>
+            {tr("checkout.cardNumber")}
+          </label>
+          <div className="relative">
+            <input
+              id={`${idPrefix}-number`}
+              inputMode="numeric"
+              autoComplete="cc-number"
+              value={form.number}
+              onChange={(e) => onChange({ ...form, number: maskCardNumber(e.target.value) })}
+              placeholder="1234 5678 9012 3456"
+              maxLength={23}
+              className={inputCls}
+            />
+            {brand && (
+              <span className="absolute right-3 top-1/2 -translate-y-1/2 rounded-md bg-gray-100 px-2 py-0.5 text-xs font-black uppercase text-gray-700">
+                {CARD_BRAND_LABELS[brand] ?? brand}
+              </span>
+            )}
+          </div>
+          {numberError && (
+            <p role="alert" className={errCls}>
+              {tr("checkout.cardInvalidNumber")}
+            </p>
+          )}
+        </div>
+        <div>
+          <label htmlFor={`${idPrefix}-name`} className={labelCls}>
+            {tr("checkout.cardName")}
+          </label>
+          <input
+            id={`${idPrefix}-name`}
+            autoComplete="cc-name"
+            value={form.name}
+            onChange={(e) => onChange({ ...form, name: e.target.value.toUpperCase() })}
+            placeholder={tr("checkout.cardNamePh")}
+            maxLength={40}
+            className={inputCls}
+          />
+          {nameError && (
+            <p role="alert" className={errCls}>
+              {tr("checkout.cardInvalidName")}
+            </p>
+          )}
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label htmlFor={`${idPrefix}-expiry`} className={labelCls}>
+              {tr("checkout.cardExpiry")}
+            </label>
+            <input
+              id={`${idPrefix}-expiry`}
+              inputMode="numeric"
+              autoComplete="cc-exp"
+              value={form.expiry}
+              onChange={(e) => onChange({ ...form, expiry: maskCardExpiry(e.target.value) })}
+              placeholder="MM/AA"
+              maxLength={5}
+              className={inputCls}
+            />
+            {expiryError && (
+              <p role="alert" className={errCls}>
+                {tr("checkout.cardInvalidExpiry")}
+              </p>
+            )}
+          </div>
+          <div>
+            <label htmlFor={`${idPrefix}-cvv`} className={labelCls}>
+              {tr("checkout.cardCvv")}
+            </label>
+            <input
+              id={`${idPrefix}-cvv`}
+              inputMode="numeric"
+              autoComplete="cc-csc"
+              value={form.cvv}
+              onChange={(e) =>
+                onChange({ ...form, cvv: e.target.value.replace(/\D/g, "").slice(0, 4) })
+              }
+              placeholder="123"
+              maxLength={4}
+              className={inputCls}
+            />
+            {cvvError && (
+              <p role="alert" className={errCls}>
+                {tr("checkout.cardInvalidCvv")}
+              </p>
+            )}
+          </div>
+        </div>
+        <div>
+          <label htmlFor={`${idPrefix}-installments`} className={labelCls}>
+            {tr("checkout.cardInstallments")}
+          </label>
+          <select
+            id={`${idPrefix}-installments`}
+            value={form.installments}
+            onChange={(e) => onChange({ ...form, installments: Number(e.target.value) })}
+            className={inputCls}
+          >
+            {Array.from({ length: 12 }, (_, i) => i + 1).map((n) => (
+              <option key={n} value={n}>
+                {installmentLabel(money, tr, chargeCents, n)}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+      <p className="mt-3 flex items-start gap-1.5 text-xs leading-relaxed text-[var(--dim)]">
+        <Lock size={13} className="mt-0.5 shrink-0 text-emerald-600" />
+        {tr("checkout.cardSecureNote")}
+      </p>
+    </div>
+  );
 }
 
 type Method = "cartao" | "pix" | "boleto" | "paypal";
@@ -189,6 +394,20 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
   const [part2Method, setPart2Method] = useState<Method>("cartao");
   const [part1Cents, setPart1Cents] = useState<number | null>(null);
   const [error, setError] = useState("");
+  // Checkout próprio de cartão: os dados digitados ficam só aqui, no
+  // navegador — na hora de confirmar, eles viram um token do Mercado
+  // Pago (só o token vai para o servidor). Um formulário para o
+  // pagamento único e um para cada parte do dividido.
+  const [cardForm, setCardForm] = useState<CardForm>(emptyCardForm);
+  const [partCardForms, setPartCardForms] = useState<[CardForm, CardForm]>([
+    emptyCardForm(),
+    emptyCardForm(),
+  ]);
+  const [cardBusy, setCardBusy] = useState(false);
+  // Public Key do Mercado Pago (chave do frontend): sem ela, o cartão
+  // não pode ser tokenizado — o cliente vê um aviso, em vez do
+  // formulário, e o cartão fica indisponível até o dono salvar a chave.
+  const hasMpPublicKey = (settings.mpPublicKey ?? "").trim().length > 0;
   // Payment methods follow the MARKET, not the language: Brazil (PT-BR)
   // pays with Mercado Pago — Pix, credit card and boleto; the
   // international market (EN/ES, USD) pays with PayPal or credit card
@@ -222,6 +441,19 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
   const effPart2Method: Method = splitMethods.includes(part2Method)
     ? part2Method
     : (splitMethods[1] ?? splitMethods[0] ?? "cartao");
+  // Cartão dentro da loja só existe no Brasil (mercado br): fora do
+  // Brasil o cartão continua sendo cobrado na página do PayPal.
+  const cardSingleNeeded = !split && effMethod === "cartao" && !isIntl;
+  const cardPartNeeded: [boolean, boolean] = [
+    split && effPart1Method === "cartao" && !isIntl,
+    split && effPart2Method === "cartao" && !isIntl,
+  ];
+  const cardBlocked =
+    (cardSingleNeeded || cardPartNeeded[0] || cardPartNeeded[1]) && !hasMpPublicKey;
+  const cardInvalid =
+    (cardSingleNeeded && !cardFormValid(cardForm)) ||
+    (cardPartNeeded[0] && !cardFormValid(partCardForms[0])) ||
+    (cardPartNeeded[1] && !cardFormValid(partCardForms[1]));
 
   const ship = shippingOptions.find((o) => o.id === effShippingId) ?? shippingOptions[0];
   const subtotal = settings.priceCents * qty;
@@ -300,7 +532,14 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
   }, []);
 
   const createOrder = useMutation({
-    mutationFn: () =>
+    mutationFn: (
+      cardPayments: Array<{
+        partIndex: number;
+        token: string;
+        installments: number;
+        paymentMethodId: string;
+      }>,
+    ) =>
       api.createOrder({
         customerName: name.trim(),
         email: email.trim(),
@@ -336,6 +575,9 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
         // Mercado deste checkout: "br" ou "intl" — decide meios de
         // pagamento, moeda e validação no servidor.
         market: isIntl ? "intl" : "br",
+        // Checkout próprio de cartão: só os tokens (nunca os dados do
+        // cartão) — [] quando não há cartão no Brasil.
+        cardPayments,
       }),
     onSuccess: (r) => {
       sessionStorage.removeItem("vf-qty");
@@ -409,9 +651,68 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
       }[m],
     );
 
+  // Tokeniza os cartões do checkout próprio antes de criar o pedido:
+  // cada cartão em cartão no Brasil vira um token do Mercado Pago
+  // (partIndex = índice da parte; 0 no pagamento único). Sem cartão,
+  // devolve [] e o pedido segue normal (Pix, boleto ou PayPal).
+  const buildCardPayments = async (): Promise<
+    Array<{
+      partIndex: number;
+      token: string;
+      installments: number;
+      paymentMethodId: string;
+    }>
+  > => {
+    const jobs: Array<{ partIndex: number; form: CardForm; charge: number }> = [];
+    if (cardSingleNeeded) {
+      jobs.push({ partIndex: 0, form: cardForm, charge: total });
+    }
+    if (cardPartNeeded[0]) {
+      jobs.push({ partIndex: 0, form: partCardForms[0], charge: part1Charge });
+    }
+    if (cardPartNeeded[1]) {
+      jobs.push({ partIndex: 1, form: partCardForms[1], charge: part2Charge });
+    }
+    if (jobs.length === 0) return [];
+    const publicKey = (settings.mpPublicKey ?? "").trim();
+    if (!publicKey) throw new Error("no-public-key");
+    const out: Array<{
+      partIndex: number;
+      token: string;
+      installments: number;
+      paymentMethodId: string;
+    }> = [];
+    for (const job of jobs) {
+      const res = await tokenizeCard(publicKey, {
+        cardNumber: job.form.number,
+        cardholderName: job.form.name,
+        expiry: job.form.expiry,
+        securityCode: job.form.cvv,
+        cpf,
+      });
+      out.push({
+        partIndex: job.partIndex,
+        token: res.token,
+        installments: job.form.installments,
+        paymentMethodId: res.paymentMethodId,
+      });
+    }
+    return out;
+  };
+
+  const cardTokenErrorMessage = (e: unknown): string => {
+    const msg = e instanceof Error ? e.message : "";
+    if (msg === "brand") return tr("checkout.cardBrandError");
+    if (msg === "sdk") return tr("checkout.cardSdkError");
+    if (msg === "no-public-key") return tr("checkout.cardNoPublicKey");
+    return tr("checkout.cardTokenError");
+  };
+
   // Confirmação da conferência: avança de etapa ou, na etapa 3, cria o
-  // pedido. Fechar a conferência sem confirmar não apaga nada.
-  const confirmReview = () => {
+  // pedido. Fechar a conferência sem confirmar não apaga nada. Na etapa
+  // 3, o cartão é tokenizado ANTES de criar o pedido: se a tokenização
+  // falhar, o cliente corrige os dados na hora, sem criar pedido.
+  const confirmReview = async () => {
     if (reviewFor === 1) {
       setReviewFor(null);
       setStep(2);
@@ -419,8 +720,18 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
       setReviewFor(null);
       setStep(3);
     } else if (reviewFor === 3) {
-      setReviewFor(null);
-      createOrder.mutate();
+      setCardBusy(true);
+      setError("");
+      try {
+        const cardPayments = await buildCardPayments();
+        setReviewFor(null);
+        createOrder.mutate(cardPayments);
+      } catch (e) {
+        setReviewFor(null);
+        setError(cardTokenErrorMessage(e));
+      } finally {
+        setCardBusy(false);
+      }
     }
   };
 
@@ -932,6 +1243,27 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
               })}
             </div>
 
+            {/* Checkout próprio de cartão: o cliente digita os dados e
+                escolhe as parcelas dentro da loja, sem sair para o
+                Mercado Pago. Sem Public Key salva, mostra o aviso de
+                configuração em vez do formulário. */}
+            {cardSingleNeeded &&
+              (hasMpPublicKey ? (
+                <CardFormFields
+                  form={cardForm}
+                  onChange={setCardForm}
+                  chargeCents={total}
+                  idPrefix="card"
+                />
+              ) : (
+                <p
+                  role="alert"
+                  className="mt-3 rounded-xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800"
+                >
+                  {tr("checkout.cardNoPublicKey")}
+                </p>
+              ))}
+
             {/* One payment or split in two */}
             <div className="mt-4 grid grid-cols-2 gap-2" role="group" aria-label={tr("checkout.howToPayAria")}>
               <button
@@ -1030,6 +1362,30 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
                         )}
                       </p>
                     </div>
+                    {/* Checkout próprio de cartão na parte dividida */}
+                    {part.m === "cartao" &&
+                      !isIntl &&
+                      (hasMpPublicKey ? (
+                        <CardFormFields
+                          form={partCardForms[part.n === 1 ? 0 : 1]}
+                          onChange={(f) =>
+                            setPartCardForms((prev) => {
+                              const next: [CardForm, CardForm] = [prev[0], prev[1]];
+                              next[part.n === 1 ? 0 : 1] = f;
+                              return next;
+                            })
+                          }
+                          chargeCents={part.charge}
+                          idPrefix={`card-part-${part.n}`}
+                        />
+                      ) : (
+                        <p
+                          role="alert"
+                          className="mt-3 rounded-xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800"
+                        >
+                          {tr("checkout.cardNoPublicKey")}
+                        </p>
+                      ))}
                   </div>
                 ))}
                 <p
@@ -1043,7 +1399,9 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
               </div>
             )}
 
-            {!split && (
+            {/* Guia da forma escolhida — no cartão do Brasil o formulário
+                próprio já explica tudo, então a caixa não aparece. */}
+            {!split && !(effMethod === "cartao" && !isIntl) && (
             <div className="mt-4 rounded-xl bg-[var(--space-surface-alt)] p-4 text-sm leading-relaxed">
               {effMethod === "pix" && <p>{tr("checkout.guidePix")}</p>}
               {effMethod === "cartao" && <p>{isIntl ? tr("checkout.guideCardIntl") : tr("checkout.guideCard")}</p>}
@@ -1068,12 +1426,18 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
               </button>
               <button
                 type="button"
-                disabled={createOrder.isPending || (split && !splitValid)}
+                disabled={
+                  createOrder.isPending ||
+                  cardBusy ||
+                  (split && !splitValid) ||
+                  cardBlocked ||
+                  cardInvalid
+                }
                 onClick={() => setReviewFor(3)}
                 className="font-display flex min-h-13 flex-1 items-center justify-center gap-2 rounded-full bg-emerald-600 py-3.5 text-lg font-black uppercase text-white disabled:opacity-60"
               >
                 <Banknote size={20} />
-                {createOrder.isPending
+                {createOrder.isPending || cardBusy
                   ? tr("checkout.processing")
                   : split
                     ? tr("checkout.paySplit", { v: money(finalTotal) })
@@ -1203,6 +1567,9 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
                           </dt>
                           <dd className="text-right font-semibold">
                             {methodLabel(effPart1Method)} — {money(part1Charge)}
+                            {effPart1Method === "cartao" && !isIntl
+                              ? ` (${installmentLabel(money, tr, part1Charge, partCardForms[0].installments)})`
+                              : ""}
                           </dd>
                         </div>
                         <div className="flex justify-between gap-4">
@@ -1211,13 +1578,21 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
                           </dt>
                           <dd className="text-right font-semibold">
                             {methodLabel(effPart2Method)} — {money(part2Charge)}
+                            {effPart2Method === "cartao" && !isIntl
+                              ? ` (${installmentLabel(money, tr, part2Charge, partCardForms[1].installments)})`
+                              : ""}
                           </dd>
                         </div>
                       </>
                     ) : (
                       <div className="flex justify-between gap-4">
                         <dt className="shrink-0 text-[var(--dim)]">{tr("checkout.methodsAria")}</dt>
-                        <dd className="text-right font-semibold">{methodLabel(effMethod)}</dd>
+                        <dd className="text-right font-semibold">
+                          {methodLabel(effMethod)}
+                          {effMethod === "cartao" && !isIntl
+                            ? ` — ${installmentLabel(money, tr, total, cardForm.installments)}`
+                            : ""}
+                        </dd>
                       </div>
                     )}
                     <div className="flex justify-between gap-4 border-t border-[var(--border)] pt-2 text-base">
@@ -1232,11 +1607,11 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
                 <button
                   type="button"
                   onClick={confirmReview}
-                  disabled={reviewFor === 3 && createOrder.isPending}
+                  disabled={reviewFor === 3 && (createOrder.isPending || cardBusy)}
                   className="font-display flex min-h-13 items-center justify-center rounded-full bg-emerald-600 py-3.5 text-lg font-black uppercase text-white disabled:opacity-60"
                 >
                   {reviewFor === 3
-                    ? createOrder.isPending
+                    ? createOrder.isPending || cardBusy
                       ? tr("checkout.processing")
                       : tr("checkout.reviewConfirmOrder")
                     : tr("checkout.reviewConfirm")}
