@@ -154,6 +154,36 @@ desconto progressivo por quantidade, pagamento dividido, Mercado Pago
   disponíveis quando o cliente paga de uma só vez — a remoção do
   boleto é só no dividido.
 
+## Pagamentos em modo de produção
+
+- **PayPal em produção por padrão**: o campo `paypalEnv` nasce como
+  `"live"` no `DEFAULT_SETTINGS`. Configurações antigas ainda em
+  `"sandbox"` (o padrão antigo) migram uma única vez para `"live"` no
+  `loadSettings`, com o marcador `paypalEnvMigrated` persistido — se o
+  dono depois escolher sandbox de propósito no seletor do Admin, a
+  escolha é respeitada. O seletor continua visível no Admin, com o
+  aviso de que em produção valem o Client ID e o Secret de produção —
+  as credenciais de sandbox não funcionam em produção. Sem chaves
+  salvas, o PayPal continua em demonstração, como antes.
+- **Mercado Pago só produção**: o código sempre chama a API de
+  produção (`api.mercadopago.com`); não existe modo sandbox para o
+  Mercado Pago — o que define teste ou produção é o token salvo. Se o
+  token salvo for de teste (`TEST-`), o checkout nem tenta cobrar:
+  devolve um erro claro de configuração ao cliente, sem expor o
+  token. O botão "Testar conexão com o Mercado Pago" já detectava
+  isso; agora o Admin também mostra um aviso vermelho bem visível
+  abaixo do campo do Access Token quando o token salvo é de teste.
+- **Seção "Modo de pagamento" no Admin**: em Configurações, na seção
+  Mercado Pago, mostra de uma vez o modo de cada meio — Mercado Pago
+  (produção, teste, Public Key no lugar do token, formato
+  desconhecido ou não configurado) e PayPal (live ou sandbox, com ou
+  sem chaves salvas). O tipo do token vem do servidor (`mpTokenKind`
+  na resposta do `adminLogin`); o valor do token nunca vai para a
+  tela. Nenhum código transforma credencial de teste em credencial de
+  produção: para cobrar de verdade, o dono precisa salvar o Access
+  Token de produção do Mercado Pago e o Client ID/Secret de produção
+  do PayPal no Admin.
+
 ## Popup de cupom desligado + entrega estimada automática
 
 - **Popup de cadastro com cupom desligado**: o card "Cadastre-se e

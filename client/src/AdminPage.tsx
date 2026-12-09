@@ -1149,6 +1149,52 @@ function SettingsForm({ pin, initial }: { pin: string; initial: AdminSettings })
 
       <section className={sectionCls}>
         <h2 className={h2Cls}>{t("admin.mpTitle")}</h2>
+        {/* Modo de pagamento: resumo de uma vez se cada meio está em
+            produção. Venda real só acontece com credencial de produção —
+            token de teste e chave de sandbox não cobram de verdade. */}
+        <div className="mt-4 rounded-xl border border-[var(--line)] bg-[var(--surface)] px-4 py-3">
+          <p className="font-display text-sm font-extrabold uppercase tracking-wide">{t("admin.payModeTitle")}</p>
+          <p className="mt-1 text-xs leading-relaxed text-[var(--dim)]">{t("admin.payModeSub")}</p>
+          <div className="mt-3 space-y-2 text-sm">
+            <p className="flex flex-wrap items-center gap-2">
+              <span className="font-bold">{t("admin.payModeMp")}:</span>
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                  s.mpTokenKind === "access"
+                    ? "bg-emerald-100 text-emerald-800"
+                    : s.mpTokenKind === "none"
+                      ? "bg-slate-100 text-slate-700"
+                      : "bg-red-100 text-red-800"
+                }`}
+              >
+                {s.mpTokenKind === "access"
+                  ? t("admin.payModeMpLive")
+                  : s.mpTokenKind === "test"
+                    ? t("admin.payModeMpTest")
+                    : s.mpTokenKind === "none"
+                      ? t("admin.payModeMpNone")
+                      : s.mpTokenKind === "public_key"
+                        ? t("admin.payModeMpPublicKey")
+                        : t("admin.payModeMpUnknown")}
+              </span>
+            </p>
+            <p className="flex flex-wrap items-center gap-2">
+              <span className="font-bold">{t("admin.payModePp")}:</span>
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                  s.paypalEnv === "live" ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"
+                }`}
+              >
+                {s.paypalEnv === "live" ? t("admin.payModePpLive") : t("admin.payModePpSandbox")}
+              </span>
+              <span className="text-xs text-[var(--dim)]">
+                {s.paypalClientId.trim() && s.paypalSecret.trim()
+                  ? t("admin.payModePpKeys")
+                  : t("admin.payModePpNoKeys")}
+              </span>
+            </p>
+          </div>
+        </div>
         <div className="mt-4 space-y-4">
           <div>
             <label htmlFor="s-usdrate" className={labelCls}>{t("admin.usdRate")}</label>
@@ -1170,6 +1216,11 @@ function SettingsForm({ pin, initial }: { pin: string; initial: AdminSettings })
                 <option value="sandbox">{t("admin.ppSandbox")}</option>
                 <option value="live">{t("admin.ppLive")}</option>
               </select>
+              {s.paypalEnv === "sandbox" && (
+                <p role="alert" className="mt-2 rounded-xl bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
+                  {t("admin.ppLiveWarning")}
+                </p>
+              )}
             </div>
           </div>
           <p className="text-xs text-[var(--dim)]">{t("admin.ppNote")}</p>
@@ -1180,6 +1231,11 @@ function SettingsForm({ pin, initial }: { pin: string; initial: AdminSettings })
           <div>
             <label htmlFor="s-mptoken" className={labelCls}>Access Token do Mercado Pago</label>
             <input {...FIELDS.updateSettings.settings.mpAccessToken} id="s-mptoken" type="password" value={s.mpAccessToken} onChange={(e) => set("mpAccessToken", e.target.value)} placeholder="Deixe vazio para manter o token atual" className={inputCls} />
+            {s.mpTokenKind === "test" && (
+              <p role="alert" className="mt-2 rounded-xl bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">
+                {t("admin.mpTestTokenWarning")}
+              </p>
+            )}
             <p className="mt-1 text-xs text-[var(--dim)]">
               Com o Access Token salvo, o serviço de pagamento passa a operar via Mercado Pago (Pix, cartão e boleto) sem mudar nada no checkout.
             </p>

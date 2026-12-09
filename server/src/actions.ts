@@ -166,6 +166,10 @@ const settingsSchema = z.object({
   // gateway/plataforma), configurável no Admin. É descontada do ganho
   // do afiliado; o restante do preço base é o lucro do dono.
   feePercent: z.number().min(0).max(90).default(5),
+  // Marcador interno da migração do PayPal para produção (não aparece
+  // no Admin): true depois que uma configuração antiga ainda em
+  // "sandbox" foi migrada uma única vez para "live".
+  paypalEnvMigrated: z.boolean().default(false),
 });
 
 type StoreSettings = z.infer<typeof settingsSchema> & {
@@ -263,12 +267,15 @@ const DEFAULT_SETTINGS: StoreSettings = {
   showWelcomePopup: false,
   usdRate: 5.0,
   feePercent: 5,
+  paypalEnvMigrated: false,
   adminPin: "1234",
   mpPublicKey: "",
   mpAccessToken: "",
   paypalClientId: "",
   paypalSecret: "",
-  paypalEnv: "sandbox",
+  // Produção por padrão: o seletor no Admin continua existindo, mas a
+  // loja nasce em "live" — credenciais de sandbox não cobram de verdade.
+  paypalEnv: "live",
   suppliers: {
     aliexpress: { ...EMPTY_SUPPLIER },
     cj: { ...EMPTY_SUPPLIER },
@@ -313,7 +320,22 @@ async function loadSettings(ctx: Ctx): Promise<StoreSettings> {
     if (typeof merged.defaultCommissionPercent !== "number") {
       merged.defaultCommissionPercent = DEFAULT_SETTINGS.defaultCommissionPercent;
     }
-    if (merged.paypalEnv !== "live") merged.paypalEnv = "sandbox";
+    // O PayPal nasce em produção ("live"): valores ausentes ou inválidos
+    // viram "live". E configurações antigas ainda em "sandbox" (o padrão
+    // antigo, semeado antes da mudança) migram uma única vez para "live"
+    // — o marcador é persistido, então se o dono depois escolher sandbox
+    // de propósito no seletor do Admin, a escolha é respeitada.
+    if (merged.paypalEnv !== "sandbox" && merged.paypalEnv !== "live") {
+      merged.paypalEnv = "live";
+    }
+    if (merged.paypalEnv === "sandbox" && !parsed.paypalEnvMigrated) {
+      merged.paypalEnv = "live";
+      merged.paypalEnvMigrated = true;
+      await db
+        .update(schema.settings)
+        .set({ data: JSON.stringify(merged) })
+        .where(eq(schema.settings.id, 1));
+    }
     if (typeof merged.usdRate !== "number" || merged.usdRate <= 0) {
       merged.usdRate = DEFAULT_SETTINGS.usdRate;
     }
@@ -680,6 +702,25 @@ async function createPayment(
   const idemKey = `${orderCode}${keySuffix}`;
   const token = normalizeMpToken(s.mpAccessToken);
   if (!token) return demoPayment(method, orderCode, totalCents);
+
+  // O Mercado Pago NÃO tem modo sandbox no código: a API chamada é
+  // sempre a de produção (api.mercadopago.com). O que define teste ou
+  // produção é o token salvo. Um token de teste (TEST-) até seria aceito
+  // pela API em modo de simulação, mas nunca gera cobrança real — por
+  // isso o checkout nem tenta cobrar com ele: devolve um erro claro de
+  // configuração, sem expor o token, em vez de fingir que cobrou.
+  if (classifyMpToken(s.mpAccessToken).kind === "test") {
+    return {
+      status: "erro",
+      info: JSON.stringify({
+        mode: "mercadopago",
+        method,
+        copyPaste: "",
+        payUrl: "",
+        note: "Não foi possível gerar a cobrança no Mercado Pago: a loja está com uma credencial de TESTE do Mercado Pago salva, e token de teste não gera cobrança real. Seu pedido foi registrado, mas o pagamento ficou pendente — fale com a loja para concluir o pagamento.",
+      }),
+    };
+  }
 
   const amount = Number((totalCents / 100).toFixed(2));
   const fail = (detail: string): PaymentResult => {
@@ -2083,6 +2124,9 @@ export const Actions = {
       settings: settingsSchema.extend({
         mpPublicKey: z.string(),
         mpAccessToken: z.string(),
+        // Só o TIPO do token salvo (nunca o valor): o Admin usa para
+        // mostrar em que modo o Mercado Pago está (produção/teste).
+        mpTokenKind: z.enum(["none", "test", "access", "public_key", "unknown"]),
         paypalClientId: z.string(),
         paypalSecret: z.string(),
         paypalEnv: z.enum(["sandbox", "live"]),
@@ -2095,7 +2139,7 @@ export const Actions = {
       assertAdmin(s, args.pin);
       const { adminPin: _pin, ...rest } = s;
       void _pin;
-      return { settings: rest };
+      return { settings: { ...rest, mpTokenKind: classifyMpToken(s.mpAccessToken).kind } };
     },
   }),
 

@@ -382,6 +382,9 @@ export const FIELDS = {
         "min": 0,
         "max": 90
       },
+      "paypalEnvMigrated": {
+        "name": "paypalEnvMigrated"
+      },
       "mpPublicKey": {
         "name": "mpPublicKey",
         "maxLength": 300
