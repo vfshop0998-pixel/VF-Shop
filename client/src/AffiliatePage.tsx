@@ -13,7 +13,7 @@ import {
   TrendingUp,
 } from "lucide-react";
 import { api, type ApiResponse } from "./api";
-import { actionFields } from "@hatch/space-sdk/fields" with { type: "macro" };
+import { actionFields } from "./fields";
 import type { Actions } from "../../server/src/actions";
 import { Footer, Logo, fmtBRL, resolveMedia } from "./lib";
 import { useLocale } from "./i18n";

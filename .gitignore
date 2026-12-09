@@ -25,3 +25,8 @@ Thumbs.db
 .idea/
 .vscode/
 *.log
+
+# Standalone: uploads locais (efemeros) e saidas de build
+data/
+.bun-cache/
+*.tsbuildinfo

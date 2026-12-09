@@ -1,0 +1,140 @@
+// Schema Postgres completo da VF Shop, em SQL idempotente.
+//
+// Fonte única de verdade para criar as tabelas: é usado tanto pelo
+// script `bun run migrate` quanto pelo servidor na inicialização
+// (ensureSchema), então o Neon fica pronto mesmo sem rodar migração
+// manual. Corresponde ao estado final das migrações SQLite antigas
+// (drizzle/0001–0005, mantidas como histórico) convertido para Postgres:
+// - `serial` no lugar de `INTEGER PRIMARY KEY AUTOINCREMENT`;
+// - `timestamptz` no lugar de `created_at INTEGER` (milissegundos);
+// - `text`/`integer` com os mesmos nomes e defaults.
+// Pode rodar quantas vezes quiser: tudo é `IF NOT EXISTS` /
+// `ADD COLUMN IF NOT EXISTS`.
+
+export const PG_SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS settings (
+  id integer PRIMARY KEY,
+  data text NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS reviews (
+  id serial PRIMARY KEY,
+  name text NOT NULL,
+  rating integer NOT NULL,
+  title text NOT NULL DEFAULT '',
+  body text NOT NULL,
+  photo_url text NOT NULL DEFAULT '',
+  video_url text NOT NULL DEFAULT '',
+  verified integer NOT NULL DEFAULT 1,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS orders (
+  id serial PRIMARY KEY,
+  code text NOT NULL,
+  customer_name text NOT NULL,
+  email text NOT NULL,
+  cpf text NOT NULL,
+  phone text NOT NULL,
+  cep text NOT NULL,
+  street text NOT NULL,
+  "number" text NOT NULL,
+  complement text NOT NULL DEFAULT '',
+  neighborhood text NOT NULL,
+  city text NOT NULL,
+  uf text NOT NULL,
+  product_title text NOT NULL,
+  product_image text NOT NULL DEFAULT '',
+  product_slug text NOT NULL DEFAULT 'escova',
+  base_unit_price_cents integer NOT NULL DEFAULT 0,
+  affiliate_gain_cents integer NOT NULL DEFAULT 0,
+  fee_cents integer NOT NULL DEFAULT 0,
+  owner_profit_cents integer NOT NULL DEFAULT 0,
+  quantity integer NOT NULL,
+  unit_price_cents integer NOT NULL,
+  subtotal_cents integer NOT NULL,
+  shipping_cents integer NOT NULL,
+  discount_cents integer NOT NULL DEFAULT 0,
+  total_cents integer NOT NULL,
+  coupon_code text NOT NULL DEFAULT '',
+  shipping_name text NOT NULL DEFAULT '',
+  payment_method text NOT NULL,
+  payment_status text NOT NULL DEFAULT 'aguardando',
+  affiliate_code text NOT NULL DEFAULT '',
+  payment_info text NOT NULL DEFAULT '',
+  status text NOT NULL DEFAULT 'confirmado',
+  tracking_code text NOT NULL DEFAULT '',
+  stage_timestamps text NOT NULL DEFAULT '{}',
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS affiliates (
+  id serial PRIMARY KEY,
+  code text NOT NULL,
+  name text NOT NULL,
+  email text NOT NULL DEFAULT '',
+  whatsapp text NOT NULL DEFAULT '',
+  commission_percent integer NOT NULL DEFAULT 10,
+  clicks integer NOT NULL DEFAULT 0,
+  active integer NOT NULL DEFAULT 1,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS affiliates_code_unique ON affiliates (code);
+
+CREATE TABLE IF NOT EXISTS imported_products (
+  id serial PRIMARY KEY,
+  supplier text NOT NULL DEFAULT '',
+  source_url text NOT NULL,
+  title text NOT NULL DEFAULT '',
+  price_cents integer NOT NULL DEFAULT 0,
+  compare_at_cents integer NOT NULL DEFAULT 0,
+  description text NOT NULL DEFAULT '',
+  photos text NOT NULL DEFAULT '[]',
+  rating text NOT NULL DEFAULT '',
+  reviews_count integer NOT NULL DEFAULT 0,
+  status text NOT NULL DEFAULT 'importado',
+  note text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS catalog_products (
+  id serial PRIMARY KEY,
+  slug text NOT NULL,
+  supplier text NOT NULL DEFAULT '',
+  source_url text NOT NULL DEFAULT '',
+  title text NOT NULL,
+  subtitle text NOT NULL DEFAULT '',
+  price_cents integer NOT NULL DEFAULT 0,
+  compare_at_cents integer NOT NULL DEFAULT 0,
+  cost_cents integer NOT NULL DEFAULT 0,
+  description text NOT NULL DEFAULT '',
+  photos text NOT NULL DEFAULT '[]',
+  rating text NOT NULL DEFAULT '',
+  reviews_count integer NOT NULL DEFAULT 0,
+  active integer NOT NULL DEFAULT 1,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS catalog_products_slug_unique ON catalog_products (slug);
+
+CREATE TABLE IF NOT EXISTS affiliate_products (
+  id serial PRIMARY KEY,
+  affiliate_code text NOT NULL,
+  product_slug text NOT NULL,
+  custom_title text NOT NULL DEFAULT '',
+  custom_description text NOT NULL DEFAULT '',
+  custom_price_cents integer,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS affiliate_products_affiliate_code_product_slug_unique
+  ON affiliate_products (affiliate_code, product_slug);
+`;
+
+export const PG_TABLES = [
+  "settings",
+  "reviews",
+  "orders",
+  "affiliates",
+  "imported_products",
+  "catalog_products",
+  "affiliate_products",
+] as const;

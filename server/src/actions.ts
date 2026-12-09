@@ -17,7 +17,7 @@
 // Without a token it runs in a clearly-labeled demo mode so the whole
 // checkout/tracking flow works end to end.
 
-import { defineAction, z, type ActionsModule, type Ctx } from "@hatch/space-sdk";
+import { defineAction, z, type ActionsModule, type Ctx } from "./sdk";
 import { desc, eq } from "drizzle-orm";
 import * as schema from "./schema";
 import { REVIEWS_143, REVIEWS_143_SENTINEL } from "./reviews143";

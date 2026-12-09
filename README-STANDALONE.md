@@ -1,0 +1,72 @@
+# VF Shop — versão standalone (fora do Muse)
+
+Esta é a versão da loja adaptada para rodar fora do Muse, no Render
+gratuito + Neon gratuito. O código original vivia dentro do Muse e
+dependia do pacote interno `@hatch/space-sdk` (que não existe fora do
+Muse) e de um banco SQLite (libSQL). Esta versão substitui os dois.
+
+## O que mudou
+
+| Antes (Muse) | Agora (standalone) |
+|---|---|
+| `@hatch/space-sdk` (build, client, fields, server) | Shims locais: `server/src/sdk.ts`, `client/src/sdk-client.ts`, `client/src/fields.ts` + `scripts/gen-fields.ts` |
+| Build pelo SDK (`buildClient`) | `Bun.build` direto em `client/build.mjs` (Tailwind via `bun-plugin-tailwind`) |
+| Worker do Muse servindo actions em `./actions` | Servidor Node em `server/src/server.ts`: estáticos de `client/dist/` + `POST /api/actions` (`{action, args}`) + `/blobs/<key>` |
+| Banco SQLite (libSQL), schema `sqlite-core`, migrações `drizzle/0001–0005` | Postgres (Neon), schema `pg-core` em `server/src/schema.ts`, SQL idempotente em `server/src/pg-schema.ts` |
+| `render.yaml` com `bun run start` (não existia) | `render.yaml` com build instalando o Bun via npm e start `node server/dist/server.js` |
+| Sem script `start` | `start: node ./server/dist/server.js`, `build`, `migrate` (`bun run migrate`) |
+
+As migrações SQLite antigas em `drizzle/` foram mantidas como
+histórico; o schema Postgres é a fonte de verdade daqui para frente.
+
+## Funcionalidades mantidas (sem mudança de comportamento)
+
+Página de vendas, checkout em 3 etapas, Admin com PIN, vitrine,
+afiliados, rastreio, avaliações, Antes e Depois, cupom VFSHOP10,
+desconto progressivo por quantidade, pagamento dividido, Mercado Pago
+(Pix/boleto/cartão via Checkout Pro) e PayPal — o código de
+`server/src/actions.ts` não foi alterado, só o import do SDK.
+
+## Deploy (Render gratuito + Neon gratuito)
+
+1. No Neon, projeto `vf-shop` (já criado, Postgres 18, São Paulo).
+   Guarde a connection string **com pooler** no painel do Neon.
+2. No Render, crie o Web Service a partir do repositório
+   `vfshop0998-pixel/VF-Shop`, branch `standalone-render`. O
+   `render.yaml` já define build/start.
+3. No painel do Render, configure a variável `DATABASE_URL` com a
+   connection string do Neon (nunca no Git nem no chat).
+4. No primeiro boot, o servidor cria as tabelas sozinho
+   (SQL idempotente). Também dá para rodar `bun run migrate` com a
+   `DATABASE_URL` no ambiente.
+5. Depois do deploy, entre no Admin (`#/admin`) no site no ar e
+   re-salve o Access Token de produção do Mercado Pago (ele fica no
+   Admin, não em variável de ambiente) e faça um pedido de teste
+   pequeno (Pix, boleto e cartão).
+
+## Limitações conhecidas
+
+- **Uploads do Admin são efêmeros no Render gratuito**: as imagens
+  subidas pelo Admin ficam em `data/blobs/` no disco do serviço, que
+  some a cada deploy/restart. As mídias da loja (produto,
+  Antes/Depois, avaliações) não passam por aqui: estão no Git, em
+  `client/src/assets/`.
+- **Render gratuito dorme** após 15 minutos sem visita; o primeiro
+  acesso pode demorar ~1 minuto. O Neon gratuito dorme após ~5
+  minutos sem uso e acorda sozinho.
+- **Não há migração de dados do Muse**: o banco do Neon começa vazio.
+  As configurações padrão da loja (preço R$ 129,90, cupom VFSHOP10,
+  etc.) são semeadas automaticamente no primeiro `getStore`, e as
+  avaliações podem ser re-semeadas pelas actions de seed do Admin.
+
+## Desenvolvimento local
+
+```sh
+bun install
+bun run build        # gera fields + cliente + servidor (server/dist/server.js)
+DATABASE_URL=postgres://... bun run migrate   # cria as tabelas
+DATABASE_URL=postgres://... bun run start     # ou: PORT=3000 bun run start
+```
+
+Sem `DATABASE_URL`, o servidor sobe mesmo assim e serve a página,
+mas as actions respondem 500 explicando que falta configurar o banco.

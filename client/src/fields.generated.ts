@@ -1,0 +1,788 @@
+// GERADO por scripts/gen-fields.ts — não edite à mão.
+// Atributos de formulário derivados dos schemas Zod de server/src/actions.ts.
+export const FIELDS = {
+  "getStore": {},
+  "applyCoupon": {
+    "code": {
+      "name": "code",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 30
+    }
+  },
+  "createOrder": {
+    "customerName": {
+      "name": "customerName",
+      "minLength": 3,
+      "required": true,
+      "maxLength": 120
+    },
+    "email": {
+      "name": "email",
+      "maxLength": 160,
+      "type": "email",
+      "required": true
+    },
+    "cpf": {
+      "name": "cpf",
+      "minLength": 11,
+      "required": true,
+      "maxLength": 18
+    },
+    "phone": {
+      "name": "phone",
+      "minLength": 10,
+      "required": true,
+      "maxLength": 20
+    },
+    "cep": {
+      "name": "cep",
+      "minLength": 8,
+      "required": true,
+      "maxLength": 10
+    },
+    "street": {
+      "name": "street",
+      "minLength": 2,
+      "required": true,
+      "maxLength": 200
+    },
+    "number": {
+      "name": "number",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 20
+    },
+    "complement": {
+      "name": "complement",
+      "maxLength": 120
+    },
+    "neighborhood": {
+      "name": "neighborhood",
+      "minLength": 2,
+      "required": true,
+      "maxLength": 120
+    },
+    "city": {
+      "name": "city",
+      "minLength": 2,
+      "required": true,
+      "maxLength": 120
+    },
+    "uf": {
+      "name": "uf",
+      "minLength": 2,
+      "required": true,
+      "maxLength": 2
+    },
+    "quantity": {
+      "name": "quantity",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1,
+      "max": 20
+    },
+    "shippingId": {
+      "name": "shippingId",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 30
+    },
+    "couponCode": {
+      "name": "couponCode",
+      "maxLength": 30
+    },
+    "paymentMethod": {
+      "name": "paymentMethod"
+    },
+    "paymentParts": {
+      "method": {
+        "name": "method"
+      },
+      "amountCents": {
+        "name": "amountCents",
+        "type": "number",
+        "step": 1,
+        "min": 100,
+        "max": 100000000
+      }
+    },
+    "affiliateCode": {
+      "name": "affiliateCode",
+      "maxLength": 40
+    },
+    "productSlug": {
+      "name": "productSlug",
+      "maxLength": 80
+    }
+  },
+  "lookupOrder": {
+    "query": {
+      "name": "query",
+      "minLength": 3,
+      "required": true,
+      "maxLength": 160
+    }
+  },
+  "getOrder": {
+    "code": {
+      "name": "code",
+      "minLength": 3,
+      "required": true,
+      "maxLength": 40
+    }
+  },
+  "adminLogin": {
+    "pin": {
+      "name": "pin",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 40
+    }
+  },
+  "updateSettings": {
+    "pin": {
+      "name": "pin",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 40
+    },
+    "settings": {
+      "productTitle": {
+        "name": "productTitle",
+        "minLength": 1,
+        "required": true,
+        "maxLength": 200
+      },
+      "productSubtitle": {
+        "name": "productSubtitle",
+        "maxLength": 300
+      },
+      "priceCents": {
+        "name": "priceCents",
+        "type": "number",
+        "step": 1,
+        "required": true,
+        "min": 0,
+        "max": 100000000
+      },
+      "compareAtCents": {
+        "name": "compareAtCents",
+        "type": "number",
+        "step": 1,
+        "required": true,
+        "min": 0,
+        "max": 100000000
+      },
+      "pixDiscountPercent": {
+        "name": "pixDiscountPercent",
+        "type": "number",
+        "step": 1,
+        "required": true,
+        "min": 0,
+        "max": 90
+      },
+      "photos": {
+        "name": "photos",
+        "maxLength": 2000
+      },
+      "beforeUrl": {
+        "name": "beforeUrl",
+        "maxLength": 2000
+      },
+      "afterUrl": {
+        "name": "afterUrl",
+        "maxLength": 2000
+      },
+      "descriptionBlocks": {
+        "type": {
+          "name": "type"
+        },
+        "content": {
+          "name": "content",
+          "maxLength": 4000
+        }
+      },
+      "countdownMinutes": {
+        "name": "countdownMinutes",
+        "type": "number",
+        "step": 1,
+        "required": true,
+        "min": 1,
+        "max": 240
+      },
+      "stockLeft": {
+        "name": "stockLeft",
+        "type": "number",
+        "step": 1,
+        "required": true,
+        "min": 0,
+        "max": 100000
+      },
+      "coupons": {
+        "code": {
+          "name": "code",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "percent": {
+          "name": "percent",
+          "type": "number",
+          "step": 1,
+          "min": 1,
+          "max": 90
+        }
+      },
+      "quantityTiers": {
+        "minQty": {
+          "name": "minQty",
+          "type": "number",
+          "step": 1,
+          "min": 1,
+          "max": 99
+        },
+        "percent": {
+          "name": "percent",
+          "type": "number",
+          "step": 1,
+          "min": 0,
+          "max": 90
+        }
+      },
+      "shippingOptions": {
+        "id": {
+          "name": "id",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "name": {
+          "name": "name",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "priceCents": {
+          "name": "priceCents",
+          "type": "number",
+          "step": 1,
+          "min": 0,
+          "max": 100000
+        },
+        "eta": {
+          "name": "eta",
+          "minLength": 1,
+          "maxLength": 80
+        }
+      },
+      "whatsapp": {
+        "name": "whatsapp",
+        "maxLength": 30
+      },
+      "locale": {
+        "name": "locale",
+        "maxLength": 10
+      },
+      "currency": {
+        "name": "currency",
+        "maxLength": 5
+      },
+      "footerCnpj": {
+        "name": "footerCnpj",
+        "maxLength": 30
+      },
+      "footerAddress": {
+        "name": "footerAddress",
+        "maxLength": 160
+      },
+      "footerShowReclameAqui": {
+        "name": "footerShowReclameAqui"
+      },
+      "footerShowGoogleSafe": {
+        "name": "footerShowGoogleSafe"
+      },
+      "footerShowNorton": {
+        "name": "footerShowNorton"
+      },
+      "showStoryBubble": {
+        "name": "showStoryBubble"
+      },
+      "usdRate": {
+        "name": "usdRate",
+        "type": "number",
+        "step": "any",
+        "required": true,
+        "min": 0.5,
+        "max": 100
+      },
+      "feePercent": {
+        "name": "feePercent",
+        "type": "number",
+        "step": "any",
+        "min": 0,
+        "max": 90
+      },
+      "mpPublicKey": {
+        "name": "mpPublicKey",
+        "maxLength": 300
+      },
+      "mpAccessToken": {
+        "name": "mpAccessToken",
+        "maxLength": 500
+      },
+      "paypalClientId": {
+        "name": "paypalClientId",
+        "maxLength": 300
+      },
+      "paypalSecret": {
+        "name": "paypalSecret",
+        "maxLength": 500
+      },
+      "paypalEnv": {
+        "name": "paypalEnv"
+      },
+      "suppliers": {
+        "aliexpress": {
+          "enabled": {
+            "name": "enabled"
+          },
+          "apiKey": {
+            "name": "apiKey",
+            "maxLength": 500
+          },
+          "apiSecret": {
+            "name": "apiSecret",
+            "maxLength": 500
+          },
+          "storeId": {
+            "name": "storeId",
+            "maxLength": 200
+          }
+        },
+        "cj": {
+          "enabled": {
+            "name": "enabled"
+          },
+          "apiKey": {
+            "name": "apiKey",
+            "maxLength": 500
+          },
+          "apiSecret": {
+            "name": "apiSecret",
+            "maxLength": 500
+          },
+          "storeId": {
+            "name": "storeId",
+            "maxLength": 200
+          }
+        },
+        "dropi": {
+          "enabled": {
+            "name": "enabled"
+          },
+          "apiKey": {
+            "name": "apiKey",
+            "maxLength": 500
+          },
+          "apiSecret": {
+            "name": "apiSecret",
+            "maxLength": 500
+          },
+          "storeId": {
+            "name": "storeId",
+            "maxLength": 200
+          }
+        }
+      },
+      "defaultCommissionPercent": {
+        "name": "defaultCommissionPercent",
+        "type": "number",
+        "step": 1,
+        "required": true,
+        "min": 0,
+        "max": 90
+      },
+      "newPin": {
+        "name": "newPin",
+        "maxLength": 40
+      }
+    }
+  },
+  "uploadAdminImage": {
+    "pin": {
+      "name": "pin",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 40
+    },
+    "dataBase64": {
+      "name": "dataBase64",
+      "minLength": 10,
+      "required": true,
+      "maxLength": 14000000
+    },
+    "mimeType": {
+      "name": "mimeType"
+    }
+  },
+  "upsertReview": {
+    "pin": {
+      "name": "pin",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 40
+    },
+    "id": {
+      "name": "id",
+      "type": "number",
+      "step": 1,
+      "min": 1
+    },
+    "name": {
+      "name": "name",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 80
+    },
+    "rating": {
+      "name": "rating",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1,
+      "max": 5
+    },
+    "title": {
+      "name": "title",
+      "maxLength": 120
+    },
+    "body": {
+      "name": "body",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 2000
+    },
+    "photoUrl": {
+      "name": "photoUrl",
+      "maxLength": 2000
+    },
+    "videoUrl": {
+      "name": "videoUrl",
+      "maxLength": 2000
+    },
+    "verified": {
+      "name": "verified"
+    }
+  },
+  "deleteReview": {
+    "pin": {
+      "name": "pin",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 40
+    },
+    "id": {
+      "name": "id",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    }
+  },
+  "listOrders": {
+    "pin": {
+      "name": "pin",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 40
+    }
+  },
+  "updateOrderStatus": {
+    "pin": {
+      "name": "pin",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 40
+    },
+    "orderId": {
+      "name": "orderId",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "status": {
+      "name": "status"
+    },
+    "trackingCode": {
+      "name": "trackingCode",
+      "maxLength": 80
+    }
+  },
+  "seedLaunchContent": {},
+  "seedProgressiveUpdate": {},
+  "seedReviewsExpansion": {},
+  "seedReviewVideos": {},
+  "seedReviewMedia2": {},
+  "refreshReviewDates": {},
+  "groupReviewVideosWithPhotos": {},
+  "trackAffiliateClick": {
+    "code": {
+      "name": "code",
+      "minLength": 2,
+      "required": true,
+      "maxLength": 40
+    }
+  },
+  "getAffiliatePanel": {
+    "code": {
+      "name": "code",
+      "minLength": 2,
+      "required": true,
+      "maxLength": 40
+    }
+  },
+  "saveAffiliateProduct": {
+    "code": {
+      "name": "code",
+      "minLength": 2,
+      "required": true,
+      "maxLength": 40
+    },
+    "productSlug": {
+      "name": "productSlug",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 80
+    },
+    "customPriceCents": {
+      "name": "customPriceCents",
+      "type": "number",
+      "step": 1,
+      "min": 0,
+      "max": 100000000
+    },
+    "customTitle": {
+      "name": "customTitle",
+      "maxLength": 200
+    },
+    "customDescription": {
+      "name": "customDescription",
+      "maxLength": 4000
+    }
+  },
+  "listAffiliates": {
+    "pin": {
+      "name": "pin",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 40
+    }
+  },
+  "upsertAffiliate": {
+    "pin": {
+      "name": "pin",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 40
+    },
+    "id": {
+      "name": "id",
+      "type": "number",
+      "step": 1,
+      "min": 1
+    },
+    "name": {
+      "name": "name",
+      "minLength": 2,
+      "required": true,
+      "maxLength": 100
+    },
+    "email": {
+      "name": "email",
+      "maxLength": 160
+    },
+    "whatsapp": {
+      "name": "whatsapp",
+      "maxLength": 30
+    },
+    "commissionPercent": {
+      "name": "commissionPercent",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 0,
+      "max": 90
+    },
+    "active": {
+      "name": "active"
+    }
+  },
+  "deleteAffiliate": {
+    "pin": {
+      "name": "pin",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 40
+    },
+    "id": {
+      "name": "id",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    }
+  },
+  "getDashboard": {
+    "pin": {
+      "name": "pin",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 40
+    },
+    "from": {
+      "name": "from",
+      "maxLength": 10
+    },
+    "to": {
+      "name": "to",
+      "maxLength": 10
+    }
+  },
+  "importProduct": {
+    "pin": {
+      "name": "pin",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 40
+    },
+    "url": {
+      "name": "url",
+      "maxLength": 2000,
+      "type": "url",
+      "required": true
+    }
+  },
+  "listImported": {
+    "pin": {
+      "name": "pin",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 40
+    }
+  },
+  "deleteImported": {
+    "pin": {
+      "name": "pin",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 40
+    },
+    "id": {
+      "name": "id",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    }
+  },
+  "publishImported": {
+    "pin": {
+      "name": "pin",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 40
+    },
+    "id": {
+      "name": "id",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    }
+  },
+  "getCatalogProduct": {
+    "slug": {
+      "name": "slug",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 80
+    },
+    "refCode": {
+      "name": "refCode",
+      "maxLength": 40
+    }
+  },
+  "getVitrine": {
+    "accessCode": {
+      "name": "accessCode",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 40
+    }
+  },
+  "listCatalogAdmin": {
+    "pin": {
+      "name": "pin",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 40
+    }
+  },
+  "updateCatalogProduct": {
+    "pin": {
+      "name": "pin",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 40
+    },
+    "id": {
+      "name": "id",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "title": {
+      "name": "title",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 200
+    },
+    "priceCents": {
+      "name": "priceCents",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 0,
+      "max": 100000000
+    },
+    "compareAtCents": {
+      "name": "compareAtCents",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 0,
+      "max": 100000000
+    },
+    "active": {
+      "name": "active"
+    }
+  },
+  "deleteCatalogProduct": {
+    "pin": {
+      "name": "pin",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 40
+    },
+    "id": {
+      "name": "id",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    }
+  },
+  "seedVitrineFromImports": {},
+  "restoreBrushPage": {}
+} as const;

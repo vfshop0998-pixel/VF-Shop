@@ -1,0 +1,216 @@
+// Servidor standalone da VF Shop (Node).
+//
+// Substitui o worker do Muse: serve o cliente empacotado em
+// `client/dist/`, expõe as actions em POST /api/actions e serve os
+// uploads do Admin em /blobs/<key>.
+//
+// POST /api/actions — corpo `{action, args}`:
+//   - valida `args` com o schema Zod da action (400 com issues se
+//     inválido, igual ao worker fazia);
+//   - executa o handler com o Ctx standalone (Postgres via DATABASE_URL);
+//   - valida a resposta com o schema Zod da action e devolve o JSON.
+// GET /healthz — `{ok: true}` (health check do Render).
+// Na inicialização, se DATABASE_URL estiver configurada, o servidor
+// cria as tabelas (SQL idempotente em server/src/pg-schema.ts), então
+// o Neon fica pronto sem migração manual. Sem DATABASE_URL, o servidor
+// sobe mesmo assim e as actions respondem 500 explicando que falta
+// configurar o banco — a página de vendas carrega, mas sem dados.
+
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { readFile } from "node:fs/promises";
+import { extname, join, normalize, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { Pool } from "pg";
+import { z } from "zod";
+import { Actions } from "./actions";
+import { PG_SCHEMA_SQL } from "./pg-schema";
+import { createCtx, readBlobFile } from "./sdk";
+
+const __dirname = join(fileURLToPath(import.meta.url), "..");
+const DIST_DIR = resolve(__dirname, "..", "..", "client", "dist");
+const PORT = Number(process.env.PORT ?? 3000);
+const MAX_BODY_BYTES = 20_000_000;
+
+const MIME: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".png": "image/png",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
+  ".mp4": "video/mp4",
+  ".svg": "image/svg+xml",
+  ".ico": "image/x-icon",
+  ".woff2": "font/woff2",
+};
+
+function sendJson(res: ServerResponse, status: number, body: unknown): void {
+  res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
+  res.end(JSON.stringify(body));
+}
+
+function readableIssues(error: z.ZodError): { path: string; message: string }[] {
+  return error.issues.map((issue) => ({
+    path: issue.path.join("."),
+    message: issue.message,
+  }));
+}
+
+async function readBody(req: IncomingMessage): Promise<string> {
+  const chunks: Buffer[] = [];
+  let total = 0;
+  for await (const chunk of req) {
+    total += chunk.length;
+    if (total > MAX_BODY_BYTES) throw new Error("Corpo da requisição muito grande.");
+    chunks.push(chunk as Buffer);
+  }
+  return Buffer.concat(chunks).toString("utf-8");
+}
+
+async function handleActions(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(await readBody(req));
+  } catch {
+    sendJson(res, 400, { error: { message: "Corpo JSON inválido." } });
+    return;
+  }
+  const { action, args } = (parsed ?? {}) as { action?: unknown; args?: unknown };
+  if (typeof action !== "string" || !(action in Actions)) {
+    sendJson(res, 404, { error: { message: `Action desconhecida: ${String(action)}.` } });
+    return;
+  }
+  const def = Actions[action as keyof typeof Actions] as {
+    request: z.ZodType;
+    response: z.ZodType;
+    handler: (ctx: ReturnType<typeof createCtx>, args: never) => Promise<unknown>;
+  };
+  const reqParsed = def.request.safeParse(args ?? {});
+  if (!reqParsed.success) {
+    const issues = readableIssues(reqParsed.error);
+    const message = issues.map((i) => (i.path ? `${i.path}: ${i.message}` : i.message)).join("; ");
+    sendJson(res, 400, {
+      error: { message: message || "Dados inválidos.", issues, code: "validation" },
+    });
+    return;
+  }
+  try {
+    const result = await def.handler(createCtx(), reqParsed.data as never);
+    const resParsed = def.response.safeParse(result);
+    if (!resParsed.success) {
+      console.error(`Action ${action}: resposta inválida`, resParsed.error.issues);
+      sendJson(res, 500, { error: { message: "Resposta inválida do servidor." } });
+      return;
+    }
+    sendJson(res, 200, resParsed.data);
+  } catch (e) {
+    const message = e instanceof Error ? e.message : "Erro interno do servidor.";
+    console.error(`Action ${action}: ${message}`);
+    sendJson(res, 500, { error: { message } });
+  }
+}
+
+async function serveStatic(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const url = new URL(req.url ?? "/", "http://localhost");
+  let pathname = decodeURIComponent(url.pathname);
+  if (pathname === "/") pathname = "/index.html";
+  const filePath = resolve(join(DIST_DIR, normalize(pathname).replace(/^(\.\.[/\\])+/, "")));
+  if (!filePath.startsWith(DIST_DIR)) {
+    res.writeHead(403);
+    res.end();
+    return;
+  }
+  try {
+    const data = await readFile(filePath);
+    res.writeHead(200, {
+      "Content-Type": MIME[extname(filePath)] ?? "application/octet-stream",
+      "Cache-Control":
+        pathname.startsWith("/assets/") || pathname === "/index.html"
+          ? "public, max-age=31536000, immutable"
+          : "public, max-age=3600",
+    });
+    res.end(data);
+  } catch {
+    // SPA com hash routing: qualquer rota desconhecida volta ao index.
+    try {
+      const index = await readFile(join(DIST_DIR, "index.html"));
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      res.end(index);
+    } catch {
+      res.writeHead(503, { "Content-Type": "text/plain; charset=utf-8" });
+      res.end("VF Shop ainda não foi empacotada (rode `bun run build`).");
+    }
+  }
+}
+
+const server = createServer(async (req, res) => {
+  try {
+    const url = new URL(req.url ?? "/", "http://localhost");
+    if (req.method === "GET" && url.pathname === "/healthz") {
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+    if (req.method === "POST" && url.pathname === "/api/actions") {
+      await handleActions(req, res);
+      return;
+    }
+    if (req.method === "GET" && url.pathname.startsWith("/blobs/")) {
+      const key = decodeURIComponent(url.pathname.slice("/blobs/".length));
+      const data = await readBlobFile(key);
+      if (!data) {
+        res.writeHead(404);
+        res.end();
+        return;
+      }
+      res.writeHead(200, {
+        "Content-Type": MIME[extname(key)] ?? "application/octet-stream",
+      });
+      res.end(data);
+      return;
+    }
+    if (req.method === "GET") {
+      await serveStatic(req, res);
+      return;
+    }
+    res.writeHead(405);
+    res.end();
+  } catch (e) {
+    console.error(e);
+    if (!res.headersSent) sendJson(res, 500, { error: { message: "Erro interno do servidor." } });
+  }
+});
+
+async function ensureSchema(): Promise<void> {
+  const url = process.env.DATABASE_URL?.trim();
+  if (!url) {
+    console.warn("[vf-shop] DATABASE_URL não configurada — actions vão falhar até configurar o banco.");
+    return;
+  }
+  const pool = new Pool({
+    connectionString: url,
+    ssl:
+      url.includes("neon.tech") || url.includes("sslmode=require")
+        ? { rejectUnauthorized: false }
+        : undefined,
+    max: 2,
+  });
+  try {
+    await pool.query(PG_SCHEMA_SQL);
+    console.log("[vf-shop] Tabelas do Postgres conferidas/criadas.");
+  } catch (e) {
+    console.error(
+      "[vf-shop] Não foi possível criar as tabelas no Postgres:",
+      e instanceof Error ? e.message : e,
+    );
+  } finally {
+    await pool.end();
+  }
+}
+
+await ensureSchema();
+server.listen(PORT, "0.0.0.0", () => {
+  console.log(`[vf-shop] Ouvindo em http://0.0.0.0:${PORT}`);
+});

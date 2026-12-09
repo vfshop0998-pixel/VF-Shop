@@ -1,20 +1,30 @@
-// Drizzle schema for the VF Shop store.
+// Drizzle schema for the VF Shop store (PostgreSQL — Neon).
 //
+// Versão standalone (fora do Muse): o schema original era SQLite
+// (drizzle-orm/sqlite-core, libSQL), que não roda no Neon Postgres.
+// Esta versão usa drizzle-orm/pg-core com os MESMOS nomes de tabelas e
+// colunas e a MESMA semântica que o código espera:
+// - `verified` / `active` continuam INTEGER 0/1 (o código compara com
+//   `=== 1` e grava `1`/`0`), não boolean;
+// - `created_at` / `updated_at` continuam Date no código
+//   (`.toISOString()`), agora como `timestamptz`;
+// - `status` de orders continua TEXT (os valores são "confirmado",
+//   "preparacao", "enviado", "entregue").
 // settings: single row (id = 1) holding the whole store configuration as a
 // JSON document (product, prices, media URLs, coupons, shipping options,
 // countdown, Mercado Pago credentials, admin PIN, WhatsApp).
 // reviews: customer reviews managed in the Admin panel.
 // orders: placed orders with Shopee-style status tracking.
 
-import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { integer, pgTable, serial, text, timestamp } from "drizzle-orm/pg-core";
 
-export const settings = sqliteTable("settings", {
+export const settings = pgTable("settings", {
   id: integer("id").primaryKey(),
   data: text("data").notNull(),
 });
 
-export const reviews = sqliteTable("reviews", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+export const reviews = pgTable("reviews", {
+  id: serial("id").primaryKey(),
   name: text("name").notNull(),
   rating: integer("rating").notNull(),
   title: text("title").notNull().default(""),
@@ -22,13 +32,13 @@ export const reviews = sqliteTable("reviews", {
   photoUrl: text("photo_url").notNull().default(""),
   videoUrl: text("video_url").notNull().default(""),
   verified: integer("verified").notNull().default(1),
-  createdAt: integer("created_at", { mode: "timestamp_ms" })
+  createdAt: timestamp("created_at", { mode: "date", withTimezone: true })
     .notNull()
-    .$defaultFn(() => new Date()),
+    .defaultNow(),
 });
 
-export const affiliates = sqliteTable("affiliates", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+export const affiliates = pgTable("affiliates", {
+  id: serial("id").primaryKey(),
   code: text("code").notNull().unique(),
   name: text("name").notNull(),
   email: text("email").notNull().default(""),
@@ -36,13 +46,13 @@ export const affiliates = sqliteTable("affiliates", {
   commissionPercent: integer("commission_percent").notNull().default(10),
   clicks: integer("clicks").notNull().default(0),
   active: integer("active").notNull().default(1),
-  createdAt: integer("created_at", { mode: "timestamp_ms" })
+  createdAt: timestamp("created_at", { mode: "date", withTimezone: true })
     .notNull()
-    .$defaultFn(() => new Date()),
+    .defaultNow(),
 });
 
-export const importedProducts = sqliteTable("imported_products", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+export const importedProducts = pgTable("imported_products", {
+  id: serial("id").primaryKey(),
   supplier: text("supplier").notNull().default(""),
   sourceUrl: text("source_url").notNull(),
   title: text("title").notNull().default(""),
@@ -54,9 +64,9 @@ export const importedProducts = sqliteTable("imported_products", {
   reviewsCount: integer("reviews_count").notNull().default(0),
   status: text("status").notNull().default("importado"),
   note: text("note").notNull().default(""),
-  createdAt: integer("created_at", { mode: "timestamp_ms" })
+  createdAt: timestamp("created_at", { mode: "date", withTimezone: true })
     .notNull()
-    .$defaultFn(() => new Date()),
+    .defaultNow(),
 });
 
 /**
@@ -65,8 +75,8 @@ export const importedProducts = sqliteTable("imported_products", {
  * (#/produto/<slug>). Nunca sobrescreve o produto principal (a escova,
  * que continua nas settings).
  */
-export const catalogProducts = sqliteTable("catalog_products", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+export const catalogProducts = pgTable("catalog_products", {
+  id: serial("id").primaryKey(),
   slug: text("slug").notNull().unique(),
   supplier: text("supplier").notNull().default(""),
   sourceUrl: text("source_url").notNull().default(""),
@@ -80,9 +90,9 @@ export const catalogProducts = sqliteTable("catalog_products", {
   rating: text("rating").notNull().default(""),
   reviewsCount: integer("reviews_count").notNull().default(0),
   active: integer("active").notNull().default(1),
-  createdAt: integer("created_at", { mode: "timestamp_ms" })
+  createdAt: timestamp("created_at", { mode: "date", withTimezone: true })
     .notNull()
-    .$defaultFn(() => new Date()),
+    .defaultNow(),
 });
 
 /**
@@ -91,20 +101,20 @@ export const catalogProducts = sqliteTable("catalog_products", {
  * descrição que aparecem na página de venda aberta pelo link dele.
  * Chave: (affiliate_code, product_slug) — "escova" é o produto principal.
  */
-export const affiliateProducts = sqliteTable("affiliate_products", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+export const affiliateProducts = pgTable("affiliate_products", {
+  id: serial("id").primaryKey(),
   affiliateCode: text("affiliate_code").notNull(),
   productSlug: text("product_slug").notNull(),
   customTitle: text("custom_title").notNull().default(""),
   customDescription: text("custom_description").notNull().default(""),
   customPriceCents: integer("custom_price_cents"),
-  updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+  updatedAt: timestamp("updated_at", { mode: "date", withTimezone: true })
     .notNull()
-    .$defaultFn(() => new Date()),
+    .defaultNow(),
 });
 
-export const orders = sqliteTable("orders", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+export const orders = pgTable("orders", {
+  id: serial("id").primaryKey(),
   code: text("code").notNull(),
   customerName: text("customer_name").notNull(),
   email: text("email").notNull(),
@@ -139,14 +149,10 @@ export const orders = sqliteTable("orders", {
   paymentStatus: text("payment_status").notNull().default("aguardando"),
   affiliateCode: text("affiliate_code").notNull().default(""),
   paymentInfo: text("payment_info").notNull().default(""),
-  status: text("status", {
-    enum: ["confirmado", "preparacao", "enviado", "entregue"],
-  })
-    .notNull()
-    .default("confirmado"),
+  status: text("status").notNull().default("confirmado"),
   trackingCode: text("tracking_code").notNull().default(""),
   stageTimestamps: text("stage_timestamps").notNull().default("{}"),
-  createdAt: integer("created_at", { mode: "timestamp_ms" })
+  createdAt: timestamp("created_at", { mode: "date", withTimezone: true })
     .notNull()
-    .$defaultFn(() => new Date()),
+    .defaultNow(),
 });

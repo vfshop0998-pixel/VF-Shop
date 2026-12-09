@@ -19,7 +19,7 @@ Truck,
 Wallet,
 } from "lucide-react";
 import { api } from "./api";
-import { actionFields } from "@hatch/space-sdk/fields" with { type: "macro" };
+import { actionFields } from "./fields";
 import type { Actions } from "../../server/src/actions";
 import {
 COUPON_BANNER,

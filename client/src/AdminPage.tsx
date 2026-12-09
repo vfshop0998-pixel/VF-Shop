@@ -33,8 +33,8 @@ Wallet,
 X,
 } from "lucide-react";
 import { api, type ApiResponse } from "./api";
-import { fileToBase64 } from "@hatch/space-sdk/client";
-import { actionFields } from "@hatch/space-sdk/fields" with { type: "macro" };
+import { fileToBase64 } from "./sdk-client";
+import { actionFields } from "./fields";
 import type { Actions } from "../../server/src/actions";
 import {
 DEFAULT_AFTER,
