@@ -1189,6 +1189,64 @@ const affiliateAdminShape = z.object({
   createdAt: z.string(),
 });
 
+const specShape = z.object({ label: z.string(), value: z.string() });
+const importedReviewShape = z.object({
+  name: z.string(),
+  rating: z.number(),
+  body: z.string(),
+  photoUrl: z.string(),
+  videoUrl: z.string(),
+  date: z.string(),
+});
+const beforeAfterShape = z.object({ before: z.string(), after: z.string() });
+
+type SpecItem = z.infer<typeof specShape>;
+type ImportedReview = z.infer<typeof importedReviewShape>;
+type BeforeAfter = z.infer<typeof beforeAfterShape>;
+
+/** Lê um JSON de lista do banco; qualquer coisa inválida vira []. */
+function parseJsonList<T>(raw: string, check: (v: unknown) => v is T): T[] {
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (Array.isArray(parsed)) return parsed.filter(check);
+  } catch {
+    /* JSON inválido vira lista vazia */
+  }
+  return [];
+}
+
+const isSpecItem = (v: unknown): v is SpecItem =>
+  typeof v === "object" &&
+  v !== null &&
+  typeof (v as { label?: unknown }).label === "string" &&
+  typeof (v as { value?: unknown }).value === "string";
+
+const isImportedReview = (v: unknown): v is ImportedReview =>
+  typeof v === "object" &&
+  v !== null &&
+  typeof (v as { name?: unknown }).name === "string" &&
+  typeof (v as { body?: unknown }).body === "string";
+
+function parseBeforeAfter(raw: string): BeforeAfter | null {
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (
+      typeof parsed === "object" &&
+      parsed !== null &&
+      typeof (parsed as { before?: unknown }).before === "string" &&
+      typeof (parsed as { after?: unknown }).after === "string"
+    ) {
+      return {
+        before: (parsed as { before: string }).before,
+        after: (parsed as { after: string }).after,
+      };
+    }
+  } catch {
+    /* inválido = sem Antes/Depois */
+  }
+  return null;
+}
+
 const importedShape = z.object({
   id: z.number(),
   supplier: z.string(),
@@ -1206,6 +1264,12 @@ const importedShape = z.object({
   market: z.string(),
   language: z.string(),
   createdAt: z.string(),
+  // Importação completa: características, imagem de descrição,
+  // Antes/Depois e avaliações individuais do fornecedor.
+  specs: z.array(specShape),
+  descriptionImage: z.string(),
+  beforeAfter: beforeAfterShape.nullable(),
+  importedReviews: z.array(importedReviewShape),
 });
 
 type AffiliateRow = typeof schema.affiliates.$inferSelect;
@@ -1237,6 +1301,10 @@ function toImported(row: ImportedRow): z.infer<typeof importedShape> {
     market: row.market || "br",
     language: row.language || "auto",
     createdAt: row.createdAt.toISOString(),
+    specs: parseJsonList(row.specs ?? "[]", isSpecItem),
+    descriptionImage: row.descriptionImage ?? "",
+    beforeAfter: parseBeforeAfter(row.beforeAfter ?? ""),
+    importedReviews: parseJsonList(row.importedReviews ?? "[]", isImportedReview),
   };
 }
 
@@ -1281,6 +1349,12 @@ const catalogShape = z.object({
   market: z.string(),
   language: z.string(),
   createdAt: z.string(),
+  // Importação completa: características, imagem de descrição,
+  // Antes/Depois e avaliações individuais do fornecedor.
+  specs: z.array(specShape),
+  descriptionImage: z.string(),
+  beforeAfter: beforeAfterShape.nullable(),
+  importedReviews: z.array(importedReviewShape),
 });
 
 type CatalogRow = typeof schema.catalogProducts.$inferSelect;
@@ -1316,6 +1390,10 @@ function toCatalog(row: CatalogRow): z.infer<typeof catalogShape> {
     market: row.market || "br",
     language: row.language || "auto",
     createdAt: row.createdAt.toISOString(),
+    specs: parseJsonList(row.specs ?? "[]", isSpecItem),
+    descriptionImage: row.descriptionImage ?? "",
+    beforeAfter: parseBeforeAfter(row.beforeAfter ?? ""),
+    importedReviews: parseJsonList(row.importedReviews ?? "[]", isImportedReview),
   };
 }
 
@@ -1373,6 +1451,12 @@ type SellableProduct = {
   market: string;
   /** Idioma da página de vendas: "auto" | "en" | "es". */
   language: string;
+  /** Importação completa: características, imagem de descrição,
+   * Antes/Depois e avaliações individuais do fornecedor. */
+  specs: SpecItem[];
+  descriptionImage: string;
+  beforeAfter: BeforeAfter | null;
+  importedReviews: ImportedReview[];
 };
 
 async function listSellableProducts(
@@ -1410,6 +1494,10 @@ async function listSellableProducts(
       reviewsCount: r.reviewsCount,
       market: r.market || "br",
       language: r.language || "auto",
+      specs: parseJsonList(r.specs ?? "[]", isSpecItem),
+      descriptionImage: r.descriptionImage ?? "",
+      beforeAfter: parseBeforeAfter(r.beforeAfter ?? ""),
+      importedReviews: parseJsonList(r.importedReviews ?? "[]", isImportedReview),
     }));
   const main: SellableProduct = {
     slug: MAIN_PRODUCT_SLUG,
@@ -1425,6 +1513,10 @@ async function listSellableProducts(
     // A escova vende nos dois mercados, em qualquer idioma do visitante.
     market: "both",
     language: "auto",
+    specs: [],
+    descriptionImage: "",
+    beforeAfter: null,
+    importedReviews: [],
   };
   return [main, ...catalog];
 }
@@ -1433,6 +1525,11 @@ type AffiliateOverride = {
   customTitle: string;
   customDescription: string;
   customPriceCents: number | null;
+  /** Fotos, imagem de descrição e Antes/Depois próprios do afiliado
+   * (só a cópia dele; vazio = usa os do produto do dono). */
+  customPhotos: string[];
+  customDescriptionImage: string;
+  customBeforeAfter: BeforeAfter | null;
 };
 
 async function loadAffiliateOverrides(
@@ -1451,6 +1548,9 @@ async function loadAffiliateOverrides(
       customTitle: r.customTitle,
       customDescription: r.customDescription,
       customPriceCents: r.customPriceCents,
+      customPhotos: parsePhotosJson(r.customPhotos ?? "[]"),
+      customDescriptionImage: r.customDescriptionImage ?? "",
+      customBeforeAfter: parseBeforeAfter(r.customBeforeAfter ?? ""),
     });
   }
   return map;
@@ -1462,6 +1562,10 @@ function applyOverride(p: SellableProduct, ov?: AffiliateOverride) {
     ov?.customPriceCents != null && ov.customPriceCents > 0
       ? ov.customPriceCents
       : p.basePriceCents;
+  // Fotos/imagem de descrição/Antes e Depois do afiliado só valem para
+  // produtos da vitrine (com fornecedor): a escova continua com as fotos
+  // da loja, para a página principal nunca mudar por causa de um afiliado.
+  const useAffiliateMedia = p.supplier !== "" && ov !== undefined;
   return {
     title: ov?.customTitle.trim() ? ov.customTitle.trim() : p.title,
     description: ov?.customDescription.trim()
@@ -1471,6 +1575,21 @@ function applyOverride(p: SellableProduct, ov?: AffiliateOverride) {
     customPriceCents: ov?.customPriceCents ?? null,
     customTitle: ov?.customTitle ?? "",
     customDescription: ov?.customDescription ?? "",
+    photos:
+      useAffiliateMedia && ov.customPhotos.length > 0
+        ? ov.customPhotos
+        : p.photos,
+    descriptionImage:
+      useAffiliateMedia && ov.customDescriptionImage
+        ? ov.customDescriptionImage
+        : p.descriptionImage,
+    beforeAfter:
+      useAffiliateMedia && ov.customBeforeAfter
+        ? ov.customBeforeAfter
+        : p.beforeAfter,
+    customPhotos: ov?.customPhotos ?? [],
+    customDescriptionImage: ov?.customDescriptionImage ?? "",
+    customBeforeAfter: ov?.customBeforeAfter ?? null,
   };
 }
 
@@ -1503,7 +1622,7 @@ async function publishImportedToCatalog(
     priceCents: p.priceCents,
     compareAtCents: p.compareAtCents,
     description: cleanDescription.slice(0, 4000),
-    photos: JSON.stringify(cleanPhotos.slice(0, 12)),
+    photos: JSON.stringify(cleanPhotos.slice(0, 20)),
     rating: p.rating,
     reviewsCount: p.reviewsCount,
     // O mercado e o idioma escolhidos na importação viajam junto com o
@@ -1512,6 +1631,12 @@ async function publishImportedToCatalog(
     market: p.market || "br",
     language: p.language || "auto",
     active: 1,
+    // Importação completa: características, imagem de descrição e
+    // avaliações do fornecedor viajam junto com o produto.
+    specs: JSON.stringify(p.specs.slice(0, 30)),
+    descriptionImage: p.descriptionImage,
+    beforeAfter: p.beforeAfter ? JSON.stringify(p.beforeAfter) : "",
+    importedReviews: JSON.stringify(p.importedReviews.slice(0, 20)),
   };
   if (p.sourceUrl) {
     const existing = await db
@@ -1521,9 +1646,32 @@ async function publishImportedToCatalog(
       .limit(1);
     const found = existing[0];
     if (found) {
+      // Republicar atualiza os dados DO FORNECEDOR, mas NUNCA apaga o que
+      // o dono já editou à mão na vitrine: preço, título, descrição e
+      // fotos editados por ele ficam como estão — só são preenchidos
+      // quando ainda estão vazios/sem preço. Características, avaliações,
+      // nota, imagem de descrição e Antes/Depois só são sobrescritos
+      // quando a importação trouxe valores novos; vazio na importação
+      // preserva o que está lá.
+      const keepSpecs = p.specs.length === 0;
+      const keepReviews = p.importedReviews.length === 0;
+      const keepDescImage = !p.descriptionImage;
+      const keepBeforeAfter = !p.beforeAfter;
+      const foundPhotos = parsePhotosJson(found.photos);
       await db
         .update(schema.catalogProducts)
-        .set(values)
+        .set({
+          supplier: values.supplier,
+          rating: values.rating,
+          reviewsCount: values.reviewsCount,
+          ...(found.priceCents > 0 ? {} : { priceCents: values.priceCents }),
+          ...(found.description.trim() ? {} : { description: values.description }),
+          ...(foundPhotos.length > 0 ? {} : { photos: values.photos }),
+          ...(keepSpecs ? {} : { specs: values.specs }),
+          ...(keepReviews ? {} : { importedReviews: values.importedReviews }),
+          ...(keepDescImage ? {} : { descriptionImage: values.descriptionImage }),
+          ...(keepBeforeAfter ? {} : { beforeAfter: values.beforeAfter }),
+        })
         .where(eq(schema.catalogProducts.id, found.id));
       return found.slug;
     }
@@ -1634,20 +1782,108 @@ function detectSupplier(url: string): string {
   return "link";
 }
 
+/**
+ * Extrai os dados estruturados (JSON-LD) de um produto da página:
+ * descrição, fotos, preço, preço "de", avaliação, avaliações individuais
+ * e características (additionalProperty). Devolve os blocos Product
+ * encontrados, sem inventar nada — o que não existe na página fica vazio.
+ */
+function extractJsonLdProducts(html: string): Record<string, unknown>[] {
+  const out: Record<string, unknown>[] = [];
+  const re =
+    /<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(html)) !== null) {
+    const raw = m[1] ?? "";
+    if (!raw.trim()) continue;
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      const walk = (v: unknown): void => {
+        if (Array.isArray(v)) {
+          for (const item of v) walk(item);
+          return;
+        }
+        if (typeof v === "object" && v !== null) {
+          const o = v as Record<string, unknown>;
+          const type = o["@type"];
+          if (
+            type === "Product" ||
+            (Array.isArray(type) && type.includes("Product"))
+          ) {
+            out.push(o);
+          }
+          const graph = o["@graph"];
+          if (graph !== undefined) walk(graph);
+        }
+      };
+      walk(parsed);
+    } catch {
+      /* JSON-LD inválido: ignora o bloco */
+    }
+  }
+  return out;
+}
+
+function jsonLdText(v: unknown): string {
+  if (typeof v === "string") return decodeEntities(v);
+  if (typeof v === "number") return String(v);
+  return "";
+}
+
+/** Características ("atributo: valor") vindas de tabelas <table>/<dl> da página. */
+function extractSpecTables(html: string): SpecItem[] {
+  const specs: SpecItem[] = [];
+  const seen = new Set<string>();
+  const push = (label: string, value: string) => {
+    const l = decodeEntities(label.replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
+    const v = decodeEntities(value.replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
+    if (!l || !v || l.length > 80 || v.length > 200) return;
+    const key = `${l.toLowerCase()}|${v.toLowerCase()}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    if (specs.length < 30) specs.push({ label: l, value: v });
+  };
+  // Linhas de tabela: <th>rótulo</th><td>valor</td> ou <td>rótulo</td><td>valor</td>.
+  const rowRe =
+    /<tr[^>]*>\s*(?:<th[^>]*>([\s\S]*?)<\/th>|<td[^>]*>([\s\S]*?)<\/td>)\s*<td[^>]*>([\s\S]*?)<\/td>\s*<\/tr>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = rowRe.exec(html)) !== null) {
+    push(m[1] ?? m[2] ?? "", m[3] ?? "");
+  }
+  // Listas de definição: <dt>rótulo</dt><dd>valor</dd>.
+  const dlRe = /<dt[^>]*>([\s\S]*?)<\/dt>\s*<dd[^>]*>([\s\S]*?)<\/dd>/gi;
+  while ((m = dlRe.exec(html)) !== null) {
+    push(m[1] ?? "", m[2] ?? "");
+  }
+  return specs;
+}
+
 function parseProductPage(html: string, pageUrl: string) {
   const notes: string[] = [];
+  const jsonLd = extractJsonLdProducts(html);
+  const productLd = jsonLd[0] ?? null;
+  const ldOffers = (productLd?.["offers"] ?? null) as
+    | Record<string, unknown>
+    | Record<string, unknown>[]
+    | null;
+  const offer = Array.isArray(ldOffers) ? (ldOffers[0] ?? {}) : (ldOffers ?? {});
   // Title
   let title = extractMeta(html, "og:title") || extractMeta(html, "twitter:title");
+  if (!title) title = jsonLdText(productLd?.["name"]);
   if (!title) {
     const m = html.match(/<title[^>]*>([^<]+)<\/title>/i);
     if (m?.[1]) title = decodeEntities(m[1]);
   }
   if (!title) notes.push("título não encontrado na página");
-  // Description
-  let description =
-    extractMeta(html, "og:description") ||
-    extractMeta(html, "description") ||
-    extractMeta(html, "twitter:description");
+  // Description — JSON-LD primeiro (é a descrição do produto, não o
+  // slogan do site), depois os metadados.
+  let description = jsonLdText(productLd?.["description"]);
+  if (!description) {
+    description =
+      extractMeta(html, "og:description") ||
+      extractMeta(html, "description") ||
+      extractMeta(html, "twitter:description");
+  }
   // Slogans genéricos do site (ex.: "Smarter Shopping, Better Living!"
   // do AliExpress) NÃO são a descrição do produto — descarta e avisa.
   if (/smarter shopping|better living/i.test(description)) {
@@ -1655,7 +1891,8 @@ function parseProductPage(html: string, pageUrl: string) {
     notes.push("a página só trazia o slogan do site, sem descrição do produto");
   }
   if (!description) notes.push("descrição não encontrada nos metadados da página");
-  // Photos: og:image first, then every sizeable product <img>.
+  // Photos: JSON-LD (image pode ser uma lista) primeiro, depois og:image
+  // e cada <img> com tamanho. Limite 20 fotos.
   const photos: string[] = [];
   const pushPhoto = (raw: string) => {
     try {
@@ -1666,14 +1903,20 @@ function parseProductPage(html: string, pageUrl: string) {
       // AliExpress) não são fotos do produto — fora da galeria.
       const sizeSeg = abs.match(/\/(\d{1,3})x(\d{1,3})\.(?:jpe?g|png|webp)/i);
       if (sizeSeg && Number(sizeSeg[1]) < 100 && Number(sizeSeg[2]) < 100) return;
-      if (!photos.includes(abs) && photos.length < 12) photos.push(abs);
+      if (!photos.includes(abs) && photos.length < 20) photos.push(abs);
     } catch {
       /* ignore bad URL */
     }
   };
+  const ldImages = productLd?.["image"];
+  const ldImageList = Array.isArray(ldImages) ? ldImages : ldImages !== undefined ? [ldImages] : [];
+  for (const img of ldImageList) {
+    const v = typeof img === "string" ? img : jsonLdText((img as Record<string, unknown>)?.["url"]);
+    if (v) pushPhoto(v);
+  }
   const ogImage = extractMeta(html, "og:image");
   if (ogImage) pushPhoto(ogImage);
-  const imgRe = /<img[^>]+(?:src|data-src|data-lazy-src)=["']([^"']+)["']/gi;
+  const imgRe = /<img[^>]+(?:src|data-src|data-lazy-src|data-zoom-image)=["']([^"']+)["']/gi;
   let im: RegExpExecArray | null;
   while ((im = imgRe.exec(html)) !== null) {
     if (im[1]) pushPhoto(im[1]);
@@ -1681,29 +1924,129 @@ function parseProductPage(html: string, pageUrl: string) {
   if (photos.length === 0) notes.push("nenhuma foto encontrada na página");
   // Price: JSON-LD / structured data first, then visible price patterns.
   let priceCents = 0;
-  const pricePatterns = [
-    /"price"\s*:\s*"?([\d]{1,6}[.,]\d{2})"?/,
-    /"salePrice"\s*:\s*\{[^}]*?"value"\s*:\s*"?([\d]{1,6}[.,]\d{2})/,
-    /"discountPrice"\s*:\s*"?([\d]{1,6}[.,]\d{2})/,
-    /itemprop="price"[^>]*content="([\d]{1,6}[.,]\d{2})"/i,
-    /(?:R\$|US\$)\s*([\d]{1,3}(?:[.\s]\d{3})*,\d{2}|[\d]{1,6}[.,]\d{2})/,
-  ];
-  for (const p of pricePatterns) {
-    const m = html.match(p);
-    if (m?.[1]) {
-      priceCents = parseMoneyToCents(m[1]);
-      if (priceCents > 0) break;
+  const ldPrice = jsonLdText(offer["price"]);
+  if (ldPrice) priceCents = parseMoneyToCents(ldPrice);
+  if (priceCents === 0) {
+    const pricePatterns = [
+      /"price"\s*:\s*"?([\d]{1,6}[.,]\d{2})"?/,
+      /"salePrice"\s*:\s*\{[^}]*?"value"\s*:\s*"?([\d]{1,6}[.,]\d{2})/,
+      /"discountPrice"\s*:\s*"?([\d]{1,6}[.,]\d{2})/,
+      /itemprop="price"[^>]*content="([\d]{1,6}[.,]\d{2})"/i,
+      /(?:R\$|US\$)\s*([\d]{1,3}(?:[.\s]\d{3})*,\d{2}|[\d]{1,6}[.,]\d{2})/,
+    ];
+    for (const p of pricePatterns) {
+      const m = html.match(p);
+      if (m?.[1]) {
+        priceCents = parseMoneyToCents(m[1]);
+        if (priceCents > 0) break;
+      }
     }
   }
   if (priceCents === 0) notes.push("preço não encontrado automaticamente — ajuste no Admin antes de publicar");
+  // Compare-at ("preço de"): preço antigo/lista, quando o fornecedor expõe.
+  let compareAtCents = 0;
+  const ldListPrice = jsonLdText(offer["listPrice"]);
+  if (ldListPrice) compareAtCents = parseMoneyToCents(ldListPrice);
+  if (compareAtCents === 0) {
+    const comparePatterns = [
+      /"(?:listPrice|oldPrice|wasPrice|originalPrice|regularPrice)"\s*:\s*"?([\d]{1,6}[.,]\d{2})"?/,
+      /<s[^>]*>\s*(?:R\$|US\$)?\s*([\d]{1,6}[.,]\d{2})\s*<\/s>/i,
+      /<del[^>]*>\s*(?:R\$|US\$)?\s*([\d]{1,6}[.,]\d{2})\s*<\/del>/i,
+    ];
+    for (const p of comparePatterns) {
+      const m = html.match(p);
+      if (m?.[1]) {
+        compareAtCents = parseMoneyToCents(m[1]);
+        if (compareAtCents > priceCents) break;
+        compareAtCents = 0;
+      }
+    }
+  }
+  if (compareAtCents > 0 && compareAtCents <= priceCents) compareAtCents = 0;
   // Rating + review count from structured data when present.
-  const ratingMatch = html.match(/"ratingValue"\s*:\s*"?([\d.]+)"?/);
-  const countMatch =
-    html.match(/"reviewCount"\s*:\s*"?(\d+)"?/) ||
-    html.match(/"ratingCount"\s*:\s*"?(\d+)"?/);
-  const rating = ratingMatch?.[1] ?? "";
-  const reviewsCount = countMatch?.[1] ? Number.parseInt(countMatch[1], 10) : 0;
-  return { title, description, photos, priceCents, rating, reviewsCount, notes };
+  const agg = (productLd?.["aggregateRating"] ?? null) as Record<
+    string,
+    unknown
+  > | null;
+  const rating =
+    jsonLdText(agg?.["ratingValue"]) ||
+    (html.match(/"ratingValue"\s*:\s*"?([\d.]+)"?/)?.[1] ?? "");
+  const countRaw =
+    jsonLdText(agg?.["reviewCount"]) ||
+    jsonLdText(agg?.["ratingCount"]) ||
+    (html.match(/"reviewCount"\s*:\s*"?(\d+)"?/)?.[1] ??
+      html.match(/"ratingCount"\s*:\s*"?(\d+)"?/)?.[1] ??
+      "");
+  const reviewsCount = countRaw ? Number.parseInt(countRaw, 10) : 0;
+  // Avaliações individuais do fornecedor (JSON-LD "review"): nome do
+  // avaliador, nota, texto, foto/vídeo quando houver e data. No máximo 20.
+  const importedReviews: ImportedReview[] = [];
+  const ldReviews = productLd?.["review"];
+  const ldReviewList = Array.isArray(ldReviews) ? ldReviews : ldReviews ? [ldReviews] : [];
+  for (const r of ldReviewList) {
+    if (importedReviews.length >= 20) break;
+    if (typeof r !== "object" || r === null) continue;
+    const rev = r as Record<string, unknown>;
+    const author = rev["author"];
+    const name =
+      typeof author === "string"
+        ? author
+        : jsonLdText((author as Record<string, unknown> | undefined)?.["name"]);
+    const ratingObj = rev["reviewRating"];
+    const rRating =
+      typeof ratingObj === "object" && ratingObj !== null
+        ? Number.parseFloat(jsonLdText((ratingObj as Record<string, unknown>)["ratingValue"]))
+        : Number.parseFloat(jsonLdText(rev["ratingValue"]));
+    const body = jsonLdText(rev["reviewBody"]) || jsonLdText(rev["description"]);
+    if (!name && !body) continue;
+    const media = rev["image"];
+    const photoUrl =
+      typeof media === "string" ? media : jsonLdText((media as Record<string, unknown> | undefined)?.["url"]);
+    importedReviews.push({
+      name: name || "Cliente do fornecedor",
+      rating: Number.isFinite(rRating) && rRating > 0 ? rRating : 0,
+      body: body.slice(0, 1000),
+      photoUrl: photoUrl || "",
+      videoUrl: "",
+      date: jsonLdText(rev["datePublished"]),
+    });
+  }
+  if (importedReviews.length > 0) {
+    notes.push(`${importedReviews.length} avaliação(ões) individual(is) importada(s)`);
+  }
+  // Características: JSON-LD additionalProperty + tabelas da página.
+  const specs: SpecItem[] = [];
+  const seenSpec = new Set<string>();
+  const pushSpec = (label: string, value: string) => {
+    const l = label.trim();
+    const v = value.trim();
+    if (!l || !v || l.length > 80 || v.length > 200) return;
+    const key = `${l.toLowerCase()}|${v.toLowerCase()}`;
+    if (seenSpec.has(key)) return;
+    seenSpec.add(key);
+    if (specs.length < 30) specs.push({ label: l, value: v });
+  };
+  const ldProps = productLd?.["additionalProperty"];
+  const ldPropList = Array.isArray(ldProps) ? ldProps : ldProps ? [ldProps] : [];
+  for (const p of ldPropList) {
+    if (typeof p !== "object" || p === null) continue;
+    const prop = p as Record<string, unknown>;
+    pushSpec(jsonLdText(prop["name"]), jsonLdText(prop["value"]));
+  }
+  for (const s of extractSpecTables(html)) pushSpec(s.label, s.value);
+  if (specs.length > 0) notes.push(`${specs.length} característica(s) importada(s)`);
+  return {
+    title,
+    description,
+    photos,
+    priceCents,
+    compareAtCents,
+    rating,
+    reviewsCount,
+    specs,
+    importedReviews,
+    notes,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -2024,6 +2367,10 @@ export const Actions = {
           reviewsCount: prod.reviewsCount,
           market: prod.market || "br",
           language: prod.language || "auto",
+          specs: parseJsonList(prod.specs ?? "[]", isSpecItem),
+          descriptionImage: prod.descriptionImage ?? "",
+          beforeAfter: parseBeforeAfter(prod.beforeAfter ?? ""),
+          importedReviews: parseJsonList(prod.importedReviews ?? "[]", isImportedReview),
         };
         const applied = applyOverride(sellable, overrides.get(prod.slug));
         productSlug = prod.slug;
@@ -2031,7 +2378,7 @@ export const Actions = {
         baseUnitPrice = prod.priceCents;
         unitPrice = applied.salePriceCents;
         productTitle = applied.title;
-        productImage = sellable.photos[0] ?? "";
+        productImage = applied.photos[0] ?? "";
       } else {
         const applied = applyOverride(
           {
@@ -2047,6 +2394,10 @@ export const Actions = {
             reviewsCount: 0,
             market: "both",
             language: "auto",
+            specs: [],
+            descriptionImage: "",
+            beforeAfter: null,
+            importedReviews: [],
           },
           overrides.get(MAIN_PRODUCT_SLUG),
         );
@@ -3839,6 +4190,14 @@ export const Actions = {
           customTitle: z.string(),
           customDescription: z.string(),
           baseDescription: z.string(),
+          // Fotos e mídia do produto do dono (base) e do afiliado (só a
+          // cópia dele): fotos, imagem de descrição e Antes/Depois.
+          basePhotos: z.array(z.string()),
+          baseDescriptionImage: z.string(),
+          baseBeforeAfter: beforeAfterShape.nullable(),
+          customPhotos: z.array(z.string()),
+          customDescriptionImage: z.string(),
+          customBeforeAfter: beforeAfterShape.nullable(),
           economics: economicsShape,
         }),
       ),
@@ -3903,6 +4262,12 @@ export const Actions = {
           customTitle: applied.customTitle,
           customDescription: applied.customDescription,
           baseDescription: p.description,
+          basePhotos: p.photos,
+          baseDescriptionImage: p.descriptionImage,
+          baseBeforeAfter: p.beforeAfter,
+          customPhotos: applied.customPhotos,
+          customDescriptionImage: applied.customDescriptionImage,
+          customBeforeAfter: applied.customBeforeAfter,
           economics: {
             commissionPercent: aff.commissionPercent,
             feePercent: s.feePercent,
@@ -3932,13 +4297,18 @@ export const Actions = {
 
   saveAffiliateProduct: defineAction({
     description:
-      "Saves an affiliate's own customization of one product (his price on top of the store's base price, his title and his description) from the affiliate panel. Only the affiliate himself, with his code, can change his prices — never the Admin product settings.",
+      "Saves an affiliate's own customization of one product (his price on top of the store's base price, his title and his description, plus his own photos, description image and Before/After) from the affiliate panel. Only the affiliate himself, with his code, can change his prices — never the Admin product settings and never the owner's product.",
     request: z.object({
       code: z.string().trim().min(2).max(40),
       productSlug: z.string().trim().min(1).max(80),
       customPriceCents: z.number().int().min(0).max(100000000).nullable(),
       customTitle: z.string().max(200).default(""),
       customDescription: z.string().max(4000).default(""),
+      // Mídia própria do afiliado (só a cópia dele): fotos (URLs), imagem
+      // de descrição e Antes/Depois. Opcionais: sem eles, vale o do dono.
+      customPhotos: z.array(z.string().trim().url().max(2000)).max(20).optional(),
+      customDescriptionImage: z.string().trim().max(2000).default(""),
+      customBeforeAfter: beforeAfterShape.optional(),
     }),
     response: okResponse,
     handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
@@ -3966,6 +4336,13 @@ export const Actions = {
           args.customPriceCents != null && args.customPriceCents > 0
             ? args.customPriceCents
             : null,
+        customPhotos: JSON.stringify(
+          (args.customPhotos ?? []).filter((u) => u.length > 0).slice(0, 20),
+        ),
+        customDescriptionImage: args.customDescriptionImage.trim(),
+        customBeforeAfter: args.customBeforeAfter
+          ? JSON.stringify(args.customBeforeAfter)
+          : "",
         updatedAt: new Date(),
       };
       const existing = await db
@@ -3974,6 +4351,13 @@ export const Actions = {
         .where(eq(schema.affiliateProducts.affiliateCode, code));
       const found = existing.find((r) => r.productSlug === args.productSlug);
       if (found) {
+        // Cliente antigo sem os campos de mídia não apaga a mídia que o
+        // afiliado já tinha: sem eles no pedido, mantém o que está salvo.
+        if (args.customPhotos === undefined) {
+          values.customPhotos = found.customPhotos;
+          values.customDescriptionImage = found.customDescriptionImage;
+          values.customBeforeAfter = found.customBeforeAfter;
+        }
         await db
           .update(schema.affiliateProducts)
           .set(values)
@@ -4428,7 +4812,7 @@ export const Actions = {
           sourceUrl: url,
           title: parsed.title || "Produto importado (sem título)",
           priceCents: parsed.priceCents,
-          compareAtCents: 0,
+          compareAtCents: parsed.compareAtCents,
           description: parsed.description,
           photos: JSON.stringify(parsed.photos),
           rating: parsed.rating,
@@ -4437,6 +4821,10 @@ export const Actions = {
           note: noteParts.join(" · "),
           market: args.market,
           language: args.language,
+          specs: JSON.stringify(parsed.specs),
+          descriptionImage: "",
+          beforeAfter: "",
+          importedReviews: JSON.stringify(parsed.importedReviews),
         })
         .returning();
       const row = inserted[0];
@@ -4544,6 +4932,12 @@ export const Actions = {
           // fixo do produto quando ele não é "auto".
           market: z.string(),
           language: z.string(),
+          // Importação completa: características, imagem de descrição,
+          // Antes/Depois e avaliações individuais do fornecedor.
+          specs: z.array(specShape),
+          descriptionImage: z.string(),
+          beforeAfter: beforeAfterShape.nullable(),
+          importedReviews: z.array(importedReviewShape),
         })
         .nullable(),
     }),
@@ -4585,6 +4979,10 @@ export const Actions = {
         reviewsCount: prod.reviewsCount,
         market: prod.market || "br",
         language: prod.language || "auto",
+        specs: parseJsonList(prod.specs ?? "[]", isSpecItem),
+        descriptionImage: prod.descriptionImage ?? "",
+        beforeAfter: parseBeforeAfter(prod.beforeAfter ?? ""),
+        importedReviews: parseJsonList(prod.importedReviews ?? "[]", isImportedReview),
       };
       const overrides = affiliateCode
         ? await loadAffiliateOverrides(ctx, affiliateCode)
@@ -4600,7 +4998,7 @@ export const Actions = {
           priceCents: applied.salePriceCents,
           compareAtCents: prod.compareAtCents,
           description: applied.description,
-          photos: sellable.photos,
+          photos: applied.photos,
           rating: prod.rating,
           reviewsCount: prod.reviewsCount,
           affiliateCode,
@@ -4608,6 +5006,10 @@ export const Actions = {
           feePercent: s.feePercent,
           market: prod.market || "br",
           language: prod.language || "auto",
+          specs: sellable.specs,
+          descriptionImage: applied.descriptionImage,
+          beforeAfter: applied.beforeAfter,
+          importedReviews: sellable.importedReviews,
         },
       };
     },
@@ -4779,7 +5181,7 @@ export const Actions = {
 
   updateCatalogProduct: defineAction({
     description:
-      "Edits one vitrine product in the Admin panel: title, price, compare-at price and active flag. Only this product changes — no other product and not the scrubber (PIN required).",
+      "Edits one vitrine product in the Admin panel: title, subtitle, description, price, compare-at price, photos (add by URL, remove, reorder), description image, Before/After, specs and active flag. Only this product changes — no other product and not the scrubber (PIN required).",
     request: z.object({
       pin: z.string().min(1).max(40),
       id: z.number().int().positive(),
@@ -4791,6 +5193,21 @@ export const Actions = {
       // Opcionais: quando o formulário não manda, o valor atual é mantido.
       market: z.enum(["br", "intl", "both"]).optional(),
       language: z.enum(["auto", "en", "es"]).optional(),
+      // Edição da página do produto (opcionais, mantêm o atual se ausentes).
+      subtitle: z.string().max(200).optional(),
+      description: z.string().max(4000).optional(),
+      photos: z.array(z.string().trim().url().max(2000)).max(20).optional(),
+      descriptionImage: z.string().trim().max(2000).optional(),
+      beforeAfter: beforeAfterShape.optional(),
+      specs: z
+        .array(
+          z.object({
+            label: z.string().trim().min(1).max(80),
+            value: z.string().trim().min(1).max(200),
+          }),
+        )
+        .max(30)
+        .optional(),
     }),
     response: okResponse,
     handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
@@ -4806,6 +5223,22 @@ export const Actions = {
           active: args.active ? 1 : 0,
           ...(args.market !== undefined ? { market: args.market } : {}),
           ...(args.language !== undefined ? { language: args.language } : {}),
+          ...(args.subtitle !== undefined ? { subtitle: args.subtitle.trim() } : {}),
+          ...(args.description !== undefined
+            ? { description: args.description.trim().slice(0, 4000) }
+            : {}),
+          ...(args.photos !== undefined
+            ? { photos: JSON.stringify(args.photos.filter((u) => u.length > 0).slice(0, 20)) }
+            : {}),
+          ...(args.descriptionImage !== undefined
+            ? { descriptionImage: args.descriptionImage.trim() }
+            : {}),
+          ...(args.beforeAfter !== undefined
+            ? { beforeAfter: JSON.stringify(args.beforeAfter) }
+            : {}),
+          ...(args.specs !== undefined
+            ? { specs: JSON.stringify(args.specs.slice(0, 30)) }
+            : {}),
         })
         .where(eq(schema.catalogProducts.id, args.id));
       ctx.invalidateQueries();

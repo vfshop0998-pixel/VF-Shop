@@ -7,10 +7,12 @@ import {
   Link2,
   MousePointerClick,
   PiggyBank,
+  Plus,
   Save,
   Search,
   ShoppingBag,
   TrendingUp,
+  X,
 } from "lucide-react";
 import { api, type ApiResponse } from "./api";
 import { actionFields } from "./fields";
@@ -41,6 +43,7 @@ function AffiliateProductEditor({
   code: string;
   product: AffiliateProduct;
 }) {
+  const { t } = useLocale();
   const queryClient = useQueryClient();
   const [price, setPrice] = useState(
     product.customPriceCents != null
@@ -50,6 +53,15 @@ function AffiliateProductEditor({
   const [title, setTitle] = useState(product.customTitle);
   const [description, setDescription] = useState(product.customDescription);
   const [msg, setMsg] = useState("");
+  // Mídia própria do afiliado (só a cópia dele): fotos, imagem de
+  // descrição e Antes/Depois. Vazio = usa os do produto do dono. A
+  // escova não tem edição de mídia aqui: a página principal é da loja.
+  const isCatalog = product.slug !== "escova";
+  const [photos, setPhotos] = useState<string[]>(product.customPhotos);
+  const [newPhotoUrl, setNewPhotoUrl] = useState("");
+  const [descImage, setDescImage] = useState(product.customDescriptionImage);
+  const [beforeUrl, setBeforeUrl] = useState(product.customBeforeAfter?.before ?? "");
+  const [afterUrl, setAfterUrl] = useState(product.customBeforeAfter?.after ?? "");
 
   const parsedPrice = (() => {
     const v = Number(price.replace(/\./g, "").replace(",", "."));
@@ -79,6 +91,12 @@ function AffiliateProductEditor({
         customPriceCents: parsedPrice,
         customTitle: title,
         customDescription: description,
+        customPhotos: isCatalog ? photos.filter((u) => u.trim().length > 0) : [],
+        customDescriptionImage: isCatalog ? descImage.trim() : "",
+        customBeforeAfter:
+          isCatalog && (beforeUrl.trim() || afterUrl.trim())
+            ? { before: beforeUrl.trim(), after: afterUrl.trim() }
+            : undefined,
       }),
     onSuccess: () => {
       setMsg("Salvo! Seu preço e seus textos já valem no seu link.");
@@ -164,6 +182,104 @@ function AffiliateProductEditor({
           className={affInputCls}
         />
       </div>
+
+      {isCatalog && (
+        <div className="mt-4 space-y-4 rounded-xl bg-[var(--space-surface-alt)] p-4">
+          <div>
+            <span className={affLabelCls}>{t("aff.photosTitle")}</span>
+            <p className="text-xs text-[var(--dim)]">{t("aff.photosNote")}</p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {(photos.length > 0 ? photos : product.basePhotos).map((u, i) => (
+                <span key={`${i}-${u}`} className="relative">
+                  <img src={resolveMedia(u)} alt="" className="h-16 w-16 rounded-lg object-cover" loading="lazy" />
+                  {photos.length > 0 && (
+                    <button
+                      type="button"
+                      aria-label={`Remover foto ${i + 1}`}
+                      onClick={() => setPhotos(photos.filter((_, j) => j !== i))}
+                      className="absolute -right-1.5 -top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-red-600 text-white"
+                    >
+                      <X size={13} />
+                    </button>
+                  )}
+                </span>
+              ))}
+            </div>
+            <div className="mt-2 flex gap-2">
+              <input
+                value={newPhotoUrl}
+                onChange={(e) => setNewPhotoUrl(e.target.value)}
+                placeholder={t("aff.addPhoto")}
+                className={`${affInputCls} flex-1`}
+              />
+              <button
+                type="button"
+                disabled={!newPhotoUrl.trim()}
+                onClick={() => {
+                  setPhotos([
+                    ...(photos.length > 0 ? photos : product.basePhotos),
+                    newPhotoUrl.trim(),
+                  ]);
+                  setNewPhotoUrl("");
+                }}
+                className="font-display flex min-h-11 shrink-0 items-center gap-1.5 rounded-full bg-[var(--accent)] px-4 text-sm font-extrabold text-white disabled:opacity-50"
+              >
+                <Plus size={15} /> {t("aff.addPhoto")}
+              </button>
+            </div>
+            {photos.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setPhotos([])}
+                className="mt-2 text-sm font-semibold text-[var(--accent)] underline underline-offset-2"
+              >
+                Voltar a usar as fotos do dono
+              </button>
+            )}
+          </div>
+          <div>
+            <label htmlFor={`aff-descimg-${product.slug}`} className={affLabelCls}>
+              {t("aff.descImage")}
+            </label>
+            <input
+              id={`aff-descimg-${product.slug}`}
+              value={descImage}
+              onChange={(e) => setDescImage(e.target.value)}
+              placeholder={product.baseDescriptionImage || "https://…"}
+              className={affInputCls}
+            />
+          </div>
+          <div>
+            <span className={affLabelCls}>{t("aff.beforeAfter")}</span>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label htmlFor={`aff-before-${product.slug}`} className="mb-1 block text-xs font-semibold text-[var(--dim)]">
+                  {t("aff.before")}
+                </label>
+                <input
+                  id={`aff-before-${product.slug}`}
+                  value={beforeUrl}
+                  onChange={(e) => setBeforeUrl(e.target.value)}
+                  placeholder={product.baseBeforeAfter?.before || "https://…"}
+                  className={affInputCls}
+                />
+              </div>
+              <div>
+                <label htmlFor={`aff-after-${product.slug}`} className="mb-1 block text-xs font-semibold text-[var(--dim)]">
+                  {t("aff.after")}
+                </label>
+                <input
+                  id={`aff-after-${product.slug}`}
+                  value={afterUrl}
+                  onChange={(e) => setAfterUrl(e.target.value)}
+                  placeholder={product.baseBeforeAfter?.after || "https://…"}
+                  className={affInputCls}
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="mt-4 rounded-xl bg-[var(--space-surface-alt)] px-4 py-3 text-sm leading-relaxed">
         <p className="font-display font-extrabold">
@@ -399,9 +515,11 @@ export function AffiliatePage({ initialCode }: { initialCode: string }) {
                   Meus produtos e meus preços
                 </h2>
                 <p className="mt-1 text-sm text-[var(--dim)]">
-                  Aqui é o SEU painel: só você muda o seu preço, o seu título
-                  e a sua descrição de cada produto — nem o dono muda isso por
-                  você. Comissão de {aff.commissionPercent}% e taxa de{" "}
+                  Aqui é o SEU painel: só você muda o seu preço, o seu título,
+                  a sua descrição, as suas fotos, a sua imagem de descrição e
+                  o seu Antes e Depois de cada produto — nem o dono muda isso
+                  por você, e nada do que você muda aqui altera o produto do
+                  dono. Comissão de {aff.commissionPercent}% e taxa de{" "}
                   {aff.feePercent}% por venda, definidas pelo dono no Admin.
                   Você também tem acesso à vitrine completa da loja pelo
                   botão Vitrine aqui no topo do seu painel.

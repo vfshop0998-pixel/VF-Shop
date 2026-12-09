@@ -378,6 +378,104 @@ export function ProductPage({
                   </p>
                 </div>
               )}
+
+              {product.descriptionImage && (
+                <div className="mt-6">
+                  <img
+                    src={resolveMedia(product.descriptionImage)}
+                    alt={product.title}
+                    className="w-full rounded-2xl object-cover"
+                    loading="lazy"
+                  />
+                </div>
+              )}
+
+              {product.specs.length > 0 && (
+                <div className="mt-6 border-t border-[var(--border)] pt-4">
+                  <h2 className="font-display text-lg font-extrabold">
+                    {tr("product.specsTitle")}
+                  </h2>
+                  <dl className="mt-3 divide-y divide-[var(--border)] rounded-2xl border border-[var(--border)] px-4">
+                    {product.specs.map((s, i) => (
+                      <div key={i} className="flex gap-3 py-2.5 text-sm">
+                        <dt className="w-2/5 shrink-0 font-semibold text-[var(--dim)]">
+                          {s.label}
+                        </dt>
+                        <dd className="min-w-0 flex-1 font-semibold">{s.value}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </div>
+              )}
+
+              {product.beforeAfter && product.beforeAfter.before && product.beforeAfter.after && (
+                <div className="mt-6 border-t border-[var(--border)] pt-4">
+                  <h2 className="font-display text-lg font-extrabold">
+                    {tr("product.beforeAfterTitle")}
+                  </h2>
+                  <div className="mt-3 grid grid-cols-2 gap-3">
+                    <figure>
+                      <img
+                        src={resolveMedia(product.beforeAfter.before)}
+                        alt={tr("product.beforeLabel")}
+                        className="aspect-square w-full rounded-2xl object-cover"
+                        loading="lazy"
+                      />
+                      <figcaption className="mt-1.5 text-center text-sm font-bold">
+                        {tr("product.beforeLabel")}
+                      </figcaption>
+                    </figure>
+                    <figure>
+                      <img
+                        src={resolveMedia(product.beforeAfter.after)}
+                        alt={tr("product.afterLabel")}
+                        className="aspect-square w-full rounded-2xl object-cover"
+                        loading="lazy"
+                      />
+                      <figcaption className="mt-1.5 text-center text-sm font-bold">
+                        {tr("product.afterLabel")}
+                      </figcaption>
+                    </figure>
+                  </div>
+                </div>
+              )}
+
+              {product.importedReviews.length > 0 && (
+                <div className="mt-6 border-t border-[var(--border)] pt-4">
+                  <h2 className="font-display text-lg font-extrabold">
+                    {tr("product.supplierReviews")}
+                  </h2>
+                  <ul className="mt-3 space-y-3">
+                    {product.importedReviews.map((r, i) => (
+                      <li key={i} className="rounded-2xl border border-[var(--border)] p-4">
+                        <p className="flex items-center gap-2 text-sm font-bold">
+                          {r.rating > 0 && (
+                            <span className="flex items-center gap-1 text-amber-500">
+                              <Star size={15} className="fill-amber-400 text-amber-400" />
+                              {r.rating}
+                            </span>
+                          )}
+                          {r.name}
+                          {r.date && (
+                            <span className="font-normal text-[var(--dim)]">{r.date.slice(0, 10)}</span>
+                          )}
+                        </p>
+                        {r.body && (
+                          <p className="mt-1.5 text-[15px] leading-relaxed">{r.body}</p>
+                        )}
+                        {r.photoUrl && (
+                          <img
+                            src={resolveMedia(r.photoUrl)}
+                            alt=""
+                            className="mt-2 h-20 w-20 rounded-lg object-cover"
+                            loading="lazy"
+                          />
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </div>
           </div>
         )}

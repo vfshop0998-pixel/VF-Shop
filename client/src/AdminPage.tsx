@@ -10,6 +10,7 @@ BadgePercent,
 BarChart3,
 CalendarDays,
 Check,
+ChevronDown,
 Copy,
 Download,
 KeyRound,
@@ -2142,6 +2143,8 @@ function ImportsPanel({ pin }: { pin: string }) {
                     {supplierLabel(p)} ·{" "}
                     {p.priceCents > 0 ? fmtBRL(p.priceCents) : t("admin.impPriceMissing")} ·{" "}
                     {t("admin.impPhotos", { n: p.photos.length })}
+                    {p.specs.length > 0 ? ` · ${t("admin.impSpecs", { n: p.specs.length })}` : ""}
+                    {p.importedReviews.length > 0 ? ` · ${t("admin.impImportedReviews", { n: p.importedReviews.length })}` : ""}
                     {p.reviewsCount > 0 ? ` · ${t("admin.impReviews", { n: p.reviewsCount, r: p.rating || "—" })}` : ""}
                     {" "}·{" "}
                     <span className={p.status === "publicado" ? "font-bold text-emerald-600" : ""}>
@@ -2218,6 +2221,20 @@ function CatalogRowEditor({ pin, product, index, total }: { pin: string; product
     product.language === "en" || product.language === "es" ? product.language : "auto",
   );
   const [msg, setMsg] = useState("");
+  // Edição da página do produto (seção expansível): descrição, fotos,
+  // imagem de descrição, Antes/Depois e características — tudo só deste
+  // produto, sem tocar na escova nem em outros produtos.
+  const [editing, setEditing] = useState(false);
+  const [subtitle, setSubtitle] = useState(product.subtitle);
+  const [description, setDescription] = useState(product.description);
+  const [photos, setPhotos] = useState<string[]>(product.photos);
+  const [newPhotoUrl, setNewPhotoUrl] = useState("");
+  const [descriptionImage, setDescriptionImage] = useState(product.descriptionImage);
+  const [beforeUrl, setBeforeUrl] = useState(product.beforeAfter?.before ?? "");
+  const [afterUrl, setAfterUrl] = useState(product.beforeAfter?.after ?? "");
+  const [specs, setSpecs] = useState<{ label: string; value: string }[]>(product.specs);
+  const [newSpecLabel, setNewSpecLabel] = useState("");
+  const [newSpecValue, setNewSpecValue] = useState("");
   // O mesmo produto pode aparecer nas duas seções da vitrine (mercado
   // "both"): quando a lista recarrega depois de um salvamento, o
   // formulário acompanha os valores novos em vez de ficar com os antigos.
@@ -2228,6 +2245,13 @@ function CatalogRowEditor({ pin, product, index, total }: { pin: string; product
     setActive(product.active);
     setMarket(product.market === "intl" || product.market === "both" ? product.market : "br");
     setLanguage(product.language === "en" || product.language === "es" ? product.language : "auto");
+    setSubtitle(product.subtitle);
+    setDescription(product.description);
+    setPhotos(product.photos);
+    setDescriptionImage(product.descriptionImage);
+    setBeforeUrl(product.beforeAfter?.before ?? "");
+    setAfterUrl(product.beforeAfter?.after ?? "");
+    setSpecs(product.specs);
   }, [product]);
   const move = useMutation({
     mutationFn: (direction: "up" | "down") =>
@@ -2248,6 +2272,15 @@ function CatalogRowEditor({ pin, product, index, total }: { pin: string; product
         active,
         market,
         language,
+        subtitle: subtitle.trim(),
+        description: description.trim(),
+        photos: photos.filter((u) => u.trim().length > 0),
+        descriptionImage: descriptionImage.trim(),
+        beforeAfter:
+          beforeUrl.trim() || afterUrl.trim()
+            ? { before: beforeUrl.trim(), after: afterUrl.trim() }
+            : { before: "", after: "" },
+        specs: specs.filter((s) => s.label.trim() && s.value.trim()),
       }),
     onSuccess: () => {
       setMsg("Produto da vitrine atualizado.");
@@ -2364,6 +2397,175 @@ function CatalogRowEditor({ pin, product, index, total }: { pin: string; product
           <Trash2 size={16} />
         </button>
       </div>
+      <div className="mt-3">
+        <button
+          type="button"
+          aria-expanded={editing}
+          onClick={() => setEditing((v) => !v)}
+          className="flex min-h-11 items-center gap-1.5 rounded-full border-2 border-[var(--border)] px-4 text-sm font-extrabold text-[var(--accent)]"
+        >
+          <ChevronDown size={16} className={editing ? "rotate-180" : ""} />
+          {t("admin.catEditPage")}
+        </button>
+      </div>
+      {editing && (
+        <div className="mt-4 space-y-4 rounded-xl bg-[var(--space-surface-alt)] p-4">
+          <div>
+            <label htmlFor={`cat-sub-${product.id}`} className={labelCls}>{t("admin.catSubtitle")}</label>
+            <input id={`cat-sub-${product.id}`} value={subtitle} onChange={(e) => setSubtitle(e.target.value)} className={inputCls} />
+          </div>
+          <div>
+            <label htmlFor={`cat-desc-${product.id}`} className={labelCls}>{t("admin.catDescription")}</label>
+            <textarea id={`cat-desc-${product.id}`} value={description} onChange={(e) => setDescription(e.target.value)} rows={4} className={inputCls} />
+          </div>
+          <div>
+            <span className={labelCls}>{t("admin.catPhotos")} ({photos.length})</span>
+            <div className="mt-1 flex flex-wrap gap-2">
+              {photos.map((u, i) => (
+                <span key={`${i}-${u}`} className="relative">
+                  <img src={u} alt="" className="h-16 w-16 rounded-lg object-cover" loading="lazy" />
+                  <button
+                    type="button"
+                    aria-label={`Remover foto ${i + 1}`}
+                    onClick={() => setPhotos(photos.filter((_, j) => j !== i))}
+                    className="absolute -right-1.5 -top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-red-600 text-white"
+                  >
+                    <X size={13} />
+                  </button>
+                  <span className="absolute bottom-1 left-1 flex gap-0.5">
+                    <button
+                      type="button"
+                      disabled={i === 0}
+                      aria-label={`Mover foto ${i + 1} para a esquerda`}
+                      onClick={() => {
+                        const next = [...photos];
+                        const tmp = next[i - 1];
+                        next[i - 1] = next[i] ?? "";
+                        next[i] = tmp ?? "";
+                        setPhotos(next);
+                      }}
+                      className="flex h-6 w-6 items-center justify-center rounded-full bg-white/90 text-xs font-black disabled:opacity-40"
+                    >
+                      ←
+                    </button>
+                    <button
+                      type="button"
+                      disabled={i >= photos.length - 1}
+                      aria-label={`Mover foto ${i + 1} para a direita`}
+                      onClick={() => {
+                        const next = [...photos];
+                        const tmp = next[i + 1];
+                        next[i + 1] = next[i] ?? "";
+                        next[i] = tmp ?? "";
+                        setPhotos(next);
+                      }}
+                      className="flex h-6 w-6 items-center justify-center rounded-full bg-white/90 text-xs font-black disabled:opacity-40"
+                    >
+                      →
+                    </button>
+                  </span>
+                </span>
+              ))}
+            </div>
+            <div className="mt-2 flex gap-2">
+              <input
+                value={newPhotoUrl}
+                onChange={(e) => setNewPhotoUrl(e.target.value)}
+                placeholder={t("admin.catPhotoUrlPh")}
+                className={`${inputCls} flex-1`}
+              />
+              <button
+                type="button"
+                disabled={!newPhotoUrl.trim()}
+                onClick={() => {
+                  setPhotos([...photos, newPhotoUrl.trim()]);
+                  setNewPhotoUrl("");
+                }}
+                className="font-display flex min-h-11 shrink-0 items-center gap-1.5 rounded-full bg-[var(--accent)] px-4 text-sm font-extrabold text-white disabled:opacity-50"
+              >
+                <Plus size={15} /> {t("admin.catPhotoAdd")}
+              </button>
+            </div>
+          </div>
+          <div>
+            <label htmlFor={`cat-descimg-${product.id}`} className={labelCls}>{t("admin.catDescImage")}</label>
+            <input id={`cat-descimg-${product.id}`} value={descriptionImage} onChange={(e) => setDescriptionImage(e.target.value)} placeholder={t("admin.catDescImagePh")} className={inputCls} />
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label htmlFor={`cat-before-${product.id}`} className={labelCls}>{t("admin.catBefore")}</label>
+              <input id={`cat-before-${product.id}`} value={beforeUrl} onChange={(e) => setBeforeUrl(e.target.value)} placeholder="https://…" className={inputCls} />
+            </div>
+            <div>
+              <label htmlFor={`cat-after-${product.id}`} className={labelCls}>{t("admin.catAfter")}</label>
+              <input id={`cat-after-${product.id}`} value={afterUrl} onChange={(e) => setAfterUrl(e.target.value)} placeholder="https://…" className={inputCls} />
+            </div>
+          </div>
+          <div>
+            <span className={labelCls}>{t("admin.catSpecs")} ({specs.length})</span>
+            <ul className="mt-1 space-y-2">
+              {specs.map((s, i) => (
+                <li key={i} className="flex items-center gap-2">
+                  <input
+                    aria-label={t("admin.catSpecLabel")}
+                    value={s.label}
+                    onChange={(e) => setSpecs(specs.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)))}
+                    className={`${inputCls} max-w-[180px]`}
+                  />
+                  <input
+                    aria-label={t("admin.catSpecValue")}
+                    value={s.value}
+                    onChange={(e) => setSpecs(specs.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)))}
+                    className={`${inputCls} flex-1`}
+                  />
+                  <button
+                    type="button"
+                    aria-label={`Remover característica ${s.label}`}
+                    onClick={() => setSpecs(specs.filter((_, j) => j !== i))}
+                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-red-200 text-red-600"
+                  >
+                    <X size={15} />
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <div className="mt-2 flex gap-2">
+              <input
+                value={newSpecLabel}
+                onChange={(e) => setNewSpecLabel(e.target.value)}
+                placeholder={t("admin.catSpecLabel")}
+                className={`${inputCls} max-w-[180px]`}
+              />
+              <input
+                value={newSpecValue}
+                onChange={(e) => setNewSpecValue(e.target.value)}
+                placeholder={t("admin.catSpecValue")}
+                className={`${inputCls} flex-1`}
+              />
+              <button
+                type="button"
+                disabled={!newSpecLabel.trim() || !newSpecValue.trim()}
+                onClick={() => {
+                  setSpecs([...specs, { label: newSpecLabel.trim(), value: newSpecValue.trim() }]);
+                  setNewSpecLabel("");
+                  setNewSpecValue("");
+                }}
+                className="font-display flex min-h-11 shrink-0 items-center gap-1.5 rounded-full bg-[var(--accent)] px-4 text-sm font-extrabold text-white disabled:opacity-50"
+              >
+                <Plus size={15} /> {t("admin.catAddSpec")}
+              </button>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={!title.trim() || save.isPending}
+            onClick={() => save.mutate()}
+            className="font-display flex min-h-11 items-center gap-2 rounded-full bg-[var(--accent)] px-4 text-sm font-extrabold text-white disabled:opacity-50"
+          >
+            <Save size={15} /> Salvar
+          </button>
+        </div>
+      )}
       {msg && <p className="mt-2 text-sm font-semibold text-emerald-700">{msg}</p>}
     </article>
   );

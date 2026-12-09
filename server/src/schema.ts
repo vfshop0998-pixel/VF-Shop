@@ -70,6 +70,15 @@ export const importedProducts = pgTable("imported_products", {
   reviewsCount: integer("reviews_count").notNull().default(0),
   status: text("status").notNull().default("importado"),
   note: text("note").notNull().default(""),
+  // Importação automática completa (2026-12-09): características do
+  // produto (tabela de atributos), avaliações individuais do fornecedor
+  // (nome, nota, texto, foto/vídeo, data), imagem de descrição e par
+  // Antes/Depois — tudo em JSON/texto, vazio quando o fornecedor não
+  // disponibiliza (nunca inventado).
+  specs: text("specs").notNull().default("[]"),
+  descriptionImage: text("description_image").notNull().default(""),
+  beforeAfter: text("before_after").notNull().default(""),
+  importedReviews: text("imported_reviews").notNull().default("[]"),
   // Mercado onde o produto vende: "br" (Brasil, R$, Mercado Pago),
   // "intl" (fora do Brasil, US$, PayPal) ou "both" (os dois mercados).
   // Idioma da página de vendas do produto importado: "auto" (idioma do
@@ -102,6 +111,12 @@ export const catalogProducts = pgTable("catalog_products", {
   rating: text("rating").notNull().default(""),
   reviewsCount: integer("reviews_count").notNull().default(0),
   active: integer("active").notNull().default(1),
+  // Campos da importação completa (ver imported_products): características,
+  // imagem de descrição, Antes/Depois e avaliações do fornecedor.
+  specs: text("specs").notNull().default("[]"),
+  descriptionImage: text("description_image").notNull().default(""),
+  beforeAfter: text("before_after").notNull().default(""),
+  importedReviews: text("imported_reviews").notNull().default("[]"),
   // Mercado onde o produto vende: "br" (Brasil), "intl" (fora do Brasil)
   // ou "both" (os dois). A escova (produto principal, nas settings) é
   // sempre "both". Idioma da página de vendas: "auto" (idioma do
@@ -130,6 +145,13 @@ export const affiliateProducts = pgTable("affiliate_products", {
   customTitle: text("custom_title").notNull().default(""),
   customDescription: text("custom_description").notNull().default(""),
   customPriceCents: integer("custom_price_cents"),
+  // Personalização do afiliado (só a cópia dele, nunca o produto do
+  // dono): fotos dele, imagem de descrição dele e Antes/Depois dele.
+  customPhotos: text("custom_photos").notNull().default("[]"),
+  customDescriptionImage: text("custom_description_image")
+    .notNull()
+    .default(""),
+  customBeforeAfter: text("custom_before_after").notNull().default(""),
   updatedAt: timestamp("updated_at", { mode: "date", withTimezone: true })
     .notNull()
     .defaultNow(),

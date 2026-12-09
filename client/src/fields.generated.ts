@@ -693,6 +693,23 @@ export const FIELDS = {
     "customDescription": {
       "name": "customDescription",
       "maxLength": 4000
+    },
+    "customPhotos": {
+      "name": "customPhotos",
+      "maxLength": 2000,
+      "type": "url"
+    },
+    "customDescriptionImage": {
+      "name": "customDescriptionImage",
+      "maxLength": 2000
+    },
+    "customBeforeAfter": {
+      "before": {
+        "name": "before"
+      },
+      "after": {
+        "name": "after"
+      }
     }
   },
   "listAffiliates": {
@@ -962,6 +979,43 @@ export const FIELDS = {
     },
     "language": {
       "name": "language"
+    },
+    "subtitle": {
+      "name": "subtitle",
+      "maxLength": 200
+    },
+    "description": {
+      "name": "description",
+      "maxLength": 4000
+    },
+    "photos": {
+      "name": "photos",
+      "maxLength": 2000,
+      "type": "url"
+    },
+    "descriptionImage": {
+      "name": "descriptionImage",
+      "maxLength": 2000
+    },
+    "beforeAfter": {
+      "before": {
+        "name": "before"
+      },
+      "after": {
+        "name": "after"
+      }
+    },
+    "specs": {
+      "label": {
+        "name": "label",
+        "minLength": 1,
+        "maxLength": 80
+      },
+      "value": {
+        "name": "value",
+        "minLength": 1,
+        "maxLength": 200
+      }
     }
   },
   "deleteCatalogProduct": {

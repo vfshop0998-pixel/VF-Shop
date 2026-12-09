@@ -113,6 +113,12 @@ CREATE TABLE IF NOT EXISTS imported_products (
 -- desta versão ganham as colunas com o valor padrão (Brasil / automático).
 ALTER TABLE imported_products ADD COLUMN IF NOT EXISTS market text NOT NULL DEFAULT 'br';
 ALTER TABLE imported_products ADD COLUMN IF NOT EXISTS language text NOT NULL DEFAULT 'auto';
+-- Importação completa (2026-12-09): características, imagem de descrição,
+-- Antes/Depois e avaliações individuais do fornecedor (JSON).
+ALTER TABLE imported_products ADD COLUMN IF NOT EXISTS specs text NOT NULL DEFAULT '[]';
+ALTER TABLE imported_products ADD COLUMN IF NOT EXISTS description_image text NOT NULL DEFAULT '';
+ALTER TABLE imported_products ADD COLUMN IF NOT EXISTS before_after text NOT NULL DEFAULT '';
+ALTER TABLE imported_products ADD COLUMN IF NOT EXISTS imported_reviews text NOT NULL DEFAULT '[]';
 
 CREATE TABLE IF NOT EXISTS catalog_products (
   id serial PRIMARY KEY,
@@ -141,6 +147,11 @@ ALTER TABLE catalog_products ADD COLUMN IF NOT EXISTS sort_order integer NOT NUL
 -- Mercado e idioma da página (Admin > Importar / Vitrine).
 ALTER TABLE catalog_products ADD COLUMN IF NOT EXISTS market text NOT NULL DEFAULT 'br';
 ALTER TABLE catalog_products ADD COLUMN IF NOT EXISTS language text NOT NULL DEFAULT 'auto';
+-- Campos da importação completa (ver imported_products acima).
+ALTER TABLE catalog_products ADD COLUMN IF NOT EXISTS specs text NOT NULL DEFAULT '[]';
+ALTER TABLE catalog_products ADD COLUMN IF NOT EXISTS description_image text NOT NULL DEFAULT '';
+ALTER TABLE catalog_products ADD COLUMN IF NOT EXISTS before_after text NOT NULL DEFAULT '';
+ALTER TABLE catalog_products ADD COLUMN IF NOT EXISTS imported_reviews text NOT NULL DEFAULT '[]';
 
 CREATE TABLE IF NOT EXISTS affiliate_products (
   id serial PRIMARY KEY,
@@ -153,6 +164,11 @@ CREATE TABLE IF NOT EXISTS affiliate_products (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS affiliate_products_affiliate_code_product_slug_unique
   ON affiliate_products (affiliate_code, product_slug);
+-- Personalização do afiliado (2026-12-09): fotos, imagem de descrição e
+-- Antes/Depois próprios dele — só a cópia dele, nunca o produto do dono.
+ALTER TABLE affiliate_products ADD COLUMN IF NOT EXISTS custom_photos text NOT NULL DEFAULT '[]';
+ALTER TABLE affiliate_products ADD COLUMN IF NOT EXISTS custom_description_image text NOT NULL DEFAULT '';
+ALTER TABLE affiliate_products ADD COLUMN IF NOT EXISTS custom_before_after text NOT NULL DEFAULT '';
 
 -- Leads do popup de boas-vindas ("Cadastre-se e ganhe um cupom"):
 -- nome/e-mail/WhatsApp de quem se cadastrou para ganhar o VFSHOP10.
