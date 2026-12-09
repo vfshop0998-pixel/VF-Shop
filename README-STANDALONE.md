@@ -44,6 +44,13 @@ desconto progressivo por quantidade, pagamento dividido, Mercado Pago
    Admin, não em variável de ambiente) e faça um pedido de teste
    pequeno (Pix, boleto e cartão).
 
+## Cadastro público de afiliado
+
+- Página pública **#/afiliado/cadastro**: o visitante se cadastra com nome, WhatsApp e e-mail (action pública `registerAffiliate`, sem PIN; e-mail/WhatsApp duplicado é rejeitado).
+- O cadastro nasce **pendente** (`active = 0`, `approved = 0`): não entra no painel, não tem link de vendas válido e não tem venda creditada.
+- O Flavio aprova no Admin (**Admin > Afiliados**, tag "Pendente" + botão **Aprovar**, ou Editar e marcar "ativo"): o afiliado passa a `approved = 1` e recebe o código e o link `#/?ref=CÓDIGO`; o painel `#/afiliado` passa a funcionar. Afiliado aprovado e depois pausado continua aprovado (mostra "pausado", não "pendente").
+- Afiliados criados direto pelo Flavio no Admin já nascem aprovados. A coluna `approved` foi adicionada às tabelas `affiliates` (o SQL de boot faz `ADD COLUMN IF NOT EXISTS` + backfill `approved = 1` para os ativos que já existiam).
+
 ## Limitações conhecidas
 
 - **Uploads do Admin são efêmeros no Render gratuito**: as imagens

@@ -6,6 +6,7 @@ import { CheckoutPage } from "./CheckoutPage";
 import { LookupPage, OrderPage } from "./Tracking";
 import { AdminPage } from "./AdminPage";
 import { AffiliatePage } from "./AffiliatePage";
+import { AffiliateSignupPage } from "./AffiliateSignupPage";
 import { VitrinePage } from "./VitrinePage";
 import { ProductPage } from "./ProductPage";
 import { LocaleProvider } from "./i18n";
@@ -58,6 +59,9 @@ export function App() {
   let content: ReactNode;
   if (route.startsWith("#/admin")) {
     content = <AdminPage />;
+  } else if (route.startsWith("#/afiliado/cadastro")) {
+    // Antes de #/afiliado: senão "cadastro" seria lido como código.
+    content = <AffiliateSignupPage />;
   } else if (route.startsWith("#/afiliado")) {
     const code = decodeURIComponent(route.slice("#/afiliado".length).replace(/^\//, "")).split(/[?&]/)[0] ?? "";
     content = <AffiliatePage initialCode={code.toUpperCase()} />;

@@ -578,6 +578,26 @@ export const FIELDS = {
       "maxLength": 40
     }
   },
+  "registerAffiliate": {
+    "name": {
+      "name": "name",
+      "minLength": 2,
+      "required": true,
+      "maxLength": 100
+    },
+    "whatsapp": {
+      "name": "whatsapp",
+      "minLength": 10,
+      "required": true,
+      "maxLength": 20
+    },
+    "email": {
+      "name": "email",
+      "maxLength": 160,
+      "type": "email",
+      "required": true
+    }
+  },
   "upsertAffiliate": {
     "pin": {
       "name": "pin",

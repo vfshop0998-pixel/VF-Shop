@@ -316,6 +316,16 @@ export function AffiliatePage({ initialCode }: { initialCode: string }) {
           </button>
         </form>
 
+        <p className="mt-3 text-center text-sm text-[var(--dim)]">
+          <button
+            type="button"
+            onClick={() => go("#/afiliado/cadastro")}
+            className="font-semibold text-[var(--accent)] underline underline-offset-2"
+          >
+            {t("aff.becomeAffiliate")}
+          </button>
+        </p>
+
         {panel.isPending && code && (
           <p className="py-8 text-center text-[var(--dim)]">{t("aff.loading")}</p>
         )}
@@ -330,6 +340,13 @@ export function AffiliatePage({ initialCode }: { initialCode: string }) {
             <p className="mt-1 text-sm text-[var(--dim)]">
               {t("aff.notFoundText")}
             </p>
+            <button
+              type="button"
+              onClick={() => go("#/afiliado/cadastro")}
+              className="font-display mt-4 min-h-11 rounded-full bg-[var(--accent)] px-5 font-bold text-white"
+            >
+              {t("aff.becomeAffiliate")}
+            </button>
           </div>
         )}
 

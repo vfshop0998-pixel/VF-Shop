@@ -77,9 +77,15 @@ CREATE TABLE IF NOT EXISTS affiliates (
   commission_percent integer NOT NULL DEFAULT 10,
   clicks integer NOT NULL DEFAULT 0,
   active integer NOT NULL DEFAULT 1,
+  approved integer NOT NULL DEFAULT 0,
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE UNIQUE INDEX IF NOT EXISTS affiliates_code_unique ON affiliates (code);
+-- Cadastro público de afiliado (#/afiliado/cadastro): quem se cadastra
+-- sozinho nasce pendente (approved = 0, active = 0). Afiliados que já
+-- existiam foram criados pelo Flavio no Admin, então já são aprovados.
+ALTER TABLE affiliates ADD COLUMN IF NOT EXISTS approved integer NOT NULL DEFAULT 0;
+UPDATE affiliates SET approved = 1 WHERE active = 1 AND approved = 0;
 
 CREATE TABLE IF NOT EXISTS imported_products (
   id serial PRIMARY KEY,

@@ -814,6 +814,10 @@ const affiliateAdminShape = z.object({
   commissionPercent: z.number(),
   clicks: z.number(),
   active: z.boolean(),
+  // Pendente = cadastrou-se sozinho em #/afiliado/cadastro e ainda não
+  // foi aprovado pelo Flavio no Admin. Pendente aparece como "Pendente"
+  // na lista; ativo/pausado são os já aprovados.
+  pending: z.boolean(),
   salesCount: z.number(),
   revenueCents: z.number(),
   commissionCents: z.number(),
@@ -2869,7 +2873,11 @@ export const Actions = {
         .where(eq(schema.affiliates.code, args.code.trim().toUpperCase()))
         .limit(1);
       const aff = rows[0];
-      if (!aff) {
+      // Cadastro pendente (ainda não aprovado pelo Flavio) não entra no
+      // painel: devolve como se o código não existisse. Afiliado aprovado
+      // mas pausado (active = 0) continua vendo o painel com o aviso de
+      // pausa, como antes.
+      if (!aff || aff.approved !== 1) {
         return {
           affiliate: null,
           totals: { salesCount: 0, revenueCents: 0, commissionCents: 0 },
@@ -3038,6 +3046,7 @@ export const Actions = {
           commissionPercent: a.commissionPercent,
           clicks: a.clicks,
           active: a.active === 1,
+          pending: a.approved !== 1,
           salesCount: st.count,
           revenueCents: st.revenue,
           commissionCents: Math.round((st.revenue * a.commissionPercent) / 100),
@@ -3045,6 +3054,64 @@ export const Actions = {
         };
       };
       return { affiliates: affs.map(toAdmin) };
+    },
+  }),
+
+  registerAffiliate: defineAction({
+    description:
+      "Cadastro público de afiliado (#/afiliado/cadastro, sem PIN): cria o afiliado como PENDENTE (active = 0, approved = 0) com a comissão padrão da loja. O código de vendas só é gerado internamente e só vale depois que o Flavio aprovar no Admin — a resposta não expõe o código. E-mail ou WhatsApp já cadastrado é rejeitado.",
+    request: z.object({
+      name: z.string().trim().min(2).max(100),
+      whatsapp: z.string().trim().min(10).max(20),
+      email: z.string().trim().max(160).email(),
+    }),
+    response: okResponse,
+    async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
+      const s = await loadSettings(ctx);
+      const db = ctx.db<typeof schema>();
+      const email = args.email.trim().toLowerCase();
+      // Mesma validação do checkout: 10 ou 11 dígitos com DDD.
+      const digits = args.whatsapp.replace(/\D/g, "");
+      if (digits.length < 10 || digits.length > 11) {
+        throw new Error(
+          "Informe um WhatsApp válido com DDD (10 ou 11 dígitos).",
+        );
+      }
+      const existing = await db.select().from(schema.affiliates);
+      if (
+        existing.some(
+          (a) => a.email.trim().toLowerCase() === email && email !== "",
+        )
+      ) {
+        throw new Error("Já existe um cadastro com este e-mail.");
+      }
+      if (
+        existing.some((a) => a.whatsapp.replace(/\D/g, "") === digits)
+      ) {
+        throw new Error("Já existe um cadastro com este WhatsApp.");
+      }
+      let code = makeAffiliateCode(args.name);
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const clash = await db
+          .select({ id: schema.affiliates.id })
+          .from(schema.affiliates)
+          .where(eq(schema.affiliates.code, code))
+          .limit(1);
+        if (!clash[0]) break;
+        code = makeAffiliateCode(args.name);
+      }
+      await db.insert(schema.affiliates).values({
+        code,
+        name: args.name.trim(),
+        email,
+        whatsapp: digits,
+        commissionPercent: s.defaultCommissionPercent,
+        clicks: 0,
+        active: 0,
+        approved: 0,
+      });
+      ctx.invalidateQueries();
+      return { ok: true as const };
     },
   }),
 
@@ -3080,9 +3147,13 @@ export const Actions = {
           .limit(1);
         const row = rows[0];
         if (!row) throw new Error("Afiliado não encontrado.");
+        // Aprovar = ativar um cadastro pendente: ao marcar "ativo" o
+        // afiliado passa a aprovado (approved = 1) e o painel e o link
+        // passam a funcionar. Pausar de novo não desaprovava: mantém o
+        // approved que já tinha.
         await db
           .update(schema.affiliates)
-          .set(values)
+          .set({ ...values, approved: args.active ? 1 : row.approved })
           .where(eq(schema.affiliates.id, args.id));
         ctx.invalidateQueries();
         return { id: row.id, code: row.code };
@@ -3099,7 +3170,8 @@ export const Actions = {
       }
       const inserted = await db
         .insert(schema.affiliates)
-        .values({ ...values, code, clicks: 0 })
+        // Afiliado criado direto pelo Flavio no Admin já nasce aprovado.
+        .values({ ...values, code, clicks: 0, approved: 1 })
         .returning({ id: schema.affiliates.id });
       const row = inserted[0];
       if (!row) throw new Error("Não foi possível cadastrar o afiliado.");

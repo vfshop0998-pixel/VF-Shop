@@ -46,6 +46,12 @@ export const affiliates = pgTable("affiliates", {
   commissionPercent: integer("commission_percent").notNull().default(10),
   clicks: integer("clicks").notNull().default(0),
   active: integer("active").notNull().default(1),
+  // Cadastro público de afiliado: quem se cadastra sozinho em
+  // #/afiliado/cadastro nasce com approved = 0 (pendente). Só o Flavio
+  // aprova no Admin (upsertAffiliate com active = true vira approved = 1).
+  // Afiliado pendente não entra no painel nem tem venda creditada.
+  // Afiliados criados direto pelo Admin já nascem aprovados (approved = 1).
+  approved: integer("approved").notNull().default(0),
   createdAt: timestamp("created_at", { mode: "date", withTimezone: true })
     .notNull()
     .defaultNow(),

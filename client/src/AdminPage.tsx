@@ -1495,6 +1495,27 @@ function AffiliatesPanel({ pin }: { pin: string }) {
     },
     onError: (e) => setMsg(e instanceof Error ? e.message : "Erro ao excluir."),
   });
+  // Aprovar um cadastro pendente em um clique: usa o upsert que já
+  // existe (active = true também marca approved = 1 no servidor).
+  const approve = useMutation({
+    mutationFn: (a: AffiliateAdmin) =>
+      api.upsertAffiliate({
+        pin,
+        id: a.id,
+        name: a.name,
+        email: a.email,
+        whatsapp: a.whatsapp,
+        commissionPercent: a.commissionPercent,
+        active: true,
+      }),
+    onSuccess: (r) => {
+      setMsg(
+        `Afiliado aprovado! Link dele: endereço da loja + #/?ref=${r.code} (código ${r.code}).`,
+      );
+      void queryClient.invalidateQueries({ queryKey: ["admin-affiliates"] });
+    },
+    onError: (e) => setMsg(e instanceof Error ? e.message : "Erro ao aprovar afiliado."),
+  });
 
   return (
     <div className="space-y-4">
@@ -1565,9 +1586,15 @@ function AffiliatesPanel({ pin }: { pin: string }) {
                 <div className="min-w-0">
                   <p className="font-display font-extrabold">
                     {a.name}{" "}
-                    <span className={`ml-1 rounded-full px-2 py-0.5 text-xs font-bold ${a.active ? "bg-emerald-50 text-emerald-700" : "bg-gray-100 text-gray-500"}`}>
-                      {a.active ? t("admin.affActiveTag") : t("admin.affPausedTag")}
-                    </span>
+                    {a.pending ? (
+                      <span className="ml-1 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-bold text-amber-800">
+                        {t("admin.affPendingTag")}
+                      </span>
+                    ) : (
+                      <span className={`ml-1 rounded-full px-2 py-0.5 text-xs font-bold ${a.active ? "bg-emerald-50 text-emerald-700" : "bg-gray-100 text-gray-500"}`}>
+                        {a.active ? t("admin.affActiveTag") : t("admin.affPausedTag")}
+                      </span>
+                    )}
                   </p>
                   <p className="text-sm text-[var(--dim)]">
                     Comissão {a.commissionPercent}%{a.email ? ` · ${a.email}` : ""}{a.whatsapp ? ` · ${a.whatsapp}` : ""}
@@ -1591,11 +1618,29 @@ function AffiliatesPanel({ pin }: { pin: string }) {
                 </div>
               </div>
               <div className="mt-3 flex flex-wrap items-center gap-2">
-                <span className="flex min-w-0 flex-1 items-center gap-2 rounded-lg bg-[var(--space-surface-alt)] px-3 py-2">
-                  <Link2 size={15} className="shrink-0 text-[var(--accent)]" />
-                  <code className="truncate text-sm font-bold">#/?ref={a.code}</code>
-                </span>
-                <CopyTextButton text={`#/?ref=${a.code}`} label={`Copiar link do afiliado ${a.name}`} />
+                {a.pending ? (
+                  <span className="flex min-w-0 flex-1 items-center gap-2 rounded-lg bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800">
+                    {t("admin.affPendingNote")}
+                  </span>
+                ) : (
+                  <>
+                    <span className="flex min-w-0 flex-1 items-center gap-2 rounded-lg bg-[var(--space-surface-alt)] px-3 py-2">
+                      <Link2 size={15} className="shrink-0 text-[var(--accent)]" />
+                      <code className="truncate text-sm font-bold">#/?ref={a.code}</code>
+                    </span>
+                    <CopyTextButton text={`#/?ref=${a.code}`} label={`Copiar link do afiliado ${a.name}`} />
+                  </>
+                )}
+                {a.pending && (
+                  <button
+                    type="button"
+                    disabled={approve.isPending}
+                    onClick={() => approve.mutate(a)}
+                    className="min-h-10 rounded-full bg-emerald-600 px-4 text-sm font-bold text-white disabled:opacity-50"
+                  >
+                    {t("admin.affApprove")}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -1619,11 +1664,13 @@ function AffiliatesPanel({ pin }: { pin: string }) {
                   <Trash2 size={16} />
                 </button>
               </div>
-              <p className="mt-2 text-xs text-[var(--dim)]">
-                Link completo do afiliado: o endereço da loja VF Shop +{" "}
-                <strong>#/?ref={a.code}</strong> — funciona em posts, stories, anúncios e
-                tráfego pago. Painel do afiliado: endereço da loja + <strong>#/afiliado/{a.code}</strong>.
-              </p>
+              {!a.pending && (
+                <p className="mt-2 text-xs text-[var(--dim)]">
+                  Link completo do afiliado: o endereço da loja VF Shop +{" "}
+                  <strong>#/?ref={a.code}</strong> — funciona em posts, stories, anúncios e
+                  tráfego pago. Painel do afiliado: endereço da loja + <strong>#/afiliado/{a.code}</strong>.
+                </p>
+              )}
             </article>
           ))}
         </div>
