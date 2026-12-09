@@ -545,6 +545,24 @@ function SettingsForm({ pin, initial }: { pin: string; initial: AdminSettings })
   );
   const [newPin, setNewPin] = useState("");
   const [msg, setMsg] = useState("");
+  // Diagnóstico do Mercado Pago (Admin → Configurações → Mercado Pago):
+  // testa o Access Token salvo sem expor o valor — só o resultado.
+  type MpTest = ApiResponse<typeof api, "testMercadoPagoConnection">;
+  const [mpTest, setMpTest] = useState<MpTest | null>(null);
+  const mpTestMut = useMutation({
+    mutationFn: () => api.testMercadoPagoConnection({ pin }),
+    onSuccess: (r) => setMpTest(r),
+    onError: (e) =>
+      setMpTest({
+        status: "error",
+        tokenKind: "unknown",
+        tokenLength: 0,
+        hasSpaces: false,
+        mpUserId: null,
+        nickname: "",
+        message: e instanceof Error ? e.message : "Erro ao testar a conexão.",
+      }),
+  });
   // Validação ao vivo dos pixels: ID com formato errado não deixa salvar.
   const pixelErrors = validateAdPixels(s.adPixels);
   const pixelsValid =
@@ -1160,6 +1178,59 @@ function SettingsForm({ pin, initial }: { pin: string; initial: AdminSettings })
             <p className="mt-1 text-xs text-[var(--dim)]">
               Com o Access Token salvo, o serviço de pagamento passa a operar via Mercado Pago (Pix, cartão e boleto) sem mudar nada no checkout.
             </p>
+          </div>
+          <div>
+            <button
+              type="button"
+              disabled={mpTestMut.isPending}
+              onClick={() => mpTestMut.mutate()}
+              className="flex min-h-11 items-center gap-2 rounded-full border border-[var(--accent)] px-5 text-sm font-bold text-[var(--accent)] disabled:opacity-60"
+            >
+              <KeyRound size={16} />
+              {mpTestMut.isPending ? t("admin.mpTestTesting") : t("admin.mpTestButton")}
+            </button>
+            <p className="mt-1 text-xs text-[var(--dim)]">{t("admin.mpTestNote")}</p>
+            {mpTest && (
+              <div
+                role="status"
+                className={`mt-3 rounded-xl px-4 py-3 text-sm ${
+                  mpTest.status === "ok"
+                    ? "bg-emerald-50 font-semibold text-emerald-800"
+                    : mpTest.status === "test"
+                      ? "bg-amber-50 font-semibold text-amber-800"
+                      : mpTest.status === "empty"
+                        ? "bg-slate-100 font-semibold text-slate-700"
+                        : "bg-red-50 font-semibold text-red-800"
+                }`}
+              >
+                <p className="font-display font-extrabold">
+                  {t(`admin.mpTestStatus${mpTest.status === "unauthorized_policy" ? "Policy" : mpTest.status === "ok" ? "Ok" : mpTest.status === "test" ? "Test" : mpTest.status === "empty" ? "Empty" : mpTest.status === "invalid" ? "Invalid" : "Error"}`)}
+                </p>
+                <p className="mt-1 font-normal leading-relaxed">{mpTest.message}</p>
+                <p className="mt-2 text-xs font-normal opacity-80">
+                  {t("admin.mpTestKind")}:{" "}
+                  {t(
+                    `admin.mpTestKind${
+                      mpTest.tokenKind === "access"
+                        ? "Access"
+                        : mpTest.tokenKind === "test"
+                          ? "Test"
+                          : mpTest.tokenKind === "public_key"
+                            ? "PublicKey"
+                            : mpTest.tokenKind === "none"
+                              ? "None"
+                              : "Unknown"
+                    }`,
+                  )}
+                  {" · "}
+                  {t("admin.mpTestLength")}: {mpTest.tokenLength}
+                  {" · "}
+                  {t("admin.mpTestSpaces")}:{" "}
+                  {mpTest.hasSpaces ? t("admin.mpTestSpacesYes") : t("admin.mpTestSpacesNo")}
+                  {mpTest.nickname ? ` · Mercado Pago: ${mpTest.nickname}` : ""}
+                </p>
+              </div>
+            )}
           </div>
           <div>
             <label htmlFor="s-newpin" className={labelCls}>Novo PIN do Admin (opcional)</label>

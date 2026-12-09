@@ -135,6 +135,21 @@ export const affiliateProducts = pgTable("affiliate_products", {
     .defaultNow(),
 });
 
+// Leads do popup de boas-vindas ("Cadastre-se e ganhe um cupom"): o
+// visitante deixa nome/e-mail/WhatsApp e ganha o cupom VFSHOP10. O
+// e-mail é a chave do cadastro — se ele já existe, o cadastro é
+// atualizado em vez de duplicado. Não há painel de leads no Admin por
+// enquanto; a tabela existe para o dono exportar/consultar os leads.
+export const couponLeads = pgTable("coupon_leads", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull(),
+  email: text("email").notNull(),
+  whatsapp: text("whatsapp").notNull().default(""),
+  createdAt: timestamp("created_at", { mode: "date", withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
 export const orders = pgTable("orders", {
   id: serial("id").primaryKey(),
   code: text("code").notNull(),

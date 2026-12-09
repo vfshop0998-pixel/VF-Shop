@@ -488,6 +488,55 @@ function normalizeMpToken(raw: string): string {
     .replace(/["'\s]+/g, "");
 }
 
+type MpTokenKind = "none" | "test" | "access" | "public_key" | "unknown";
+
+/**
+ * Classifica o que foi salvo no campo do Access Token SEM expor o
+ * valor: só o tipo (pelo prefixo/formato), o tamanho e se tem espaços.
+ * - Access Token de produção: APP_USR- + id numérico do usuário.
+ * - Token de teste: começa com TEST- (ex.: TEST-APP_USR-...).
+ * - Public Key: APP_USR- + UUID (8-4-4-4-12 hex) — é a chave pública,
+ *   que NÃO serve como Access Token e dá 401 quando usada como tal.
+ * A Public Key e o Access Token começam iguais (APP_USR-); o que os
+ * distingue é o que vem depois do prefixo.
+ */
+function classifyMpToken(raw: string): {
+  kind: MpTokenKind;
+  hasSpaces: boolean;
+  length: number;
+  normalized: string;
+} {
+  const normalized = normalizeMpToken(raw);
+  const hasSpaces = /\s/.test(raw);
+  if (!normalized) {
+    return { kind: "none", hasSpaces, length: 0, normalized };
+  }
+  if (/^TEST-/i.test(normalized)) {
+    return { kind: "test", hasSpaces, length: normalized.length, normalized };
+  }
+  if (
+    /^APP_USR-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.test(
+      normalized,
+    )
+  ) {
+    return {
+      kind: "public_key",
+      hasSpaces,
+      length: normalized.length,
+      normalized,
+    };
+  }
+  if (/^APP_USR-\d{6,}/.test(normalized)) {
+    return {
+      kind: "access",
+      hasSpaces,
+      length: normalized.length,
+      normalized,
+    };
+  }
+  return { kind: "unknown", hasSpaces, length: normalized.length, normalized };
+}
+
 // ---------------------------------------------------------------------------
 // PayPal — international gateway (USD). With Client ID + Secret saved in
 // Admin it creates a real order through the PayPal Orders API v2 and
@@ -1986,6 +2035,129 @@ export const Actions = {
     },
   }),
 
+  testMercadoPagoConnection: defineAction({
+    description:
+      "Diagnóstico do Mercado Pago no Admin (PIN required): faz um GET de leitura em /users/me com o Access Token salvo e devolve só o resultado — sem expor o token. Distingue token vazio, de teste (TEST-), válido de produção, inválido/expirado/revogado (401) e conta sem permissão (403 / 'policy returned UNAUTHORIZED'). Um token aceito aqui NÃO prova que o checkout vai funcionar: o /users/me não testa a permissão do Checkout Pro, então o resultado 'ok' traz o aviso sobre isso.",
+    request: z.object({ pin: z.string().min(1).max(40) }),
+    response: z.object({
+      status: z.enum([
+        "empty",
+        "test",
+        "ok",
+        "invalid",
+        "unauthorized_policy",
+        "error",
+      ]),
+      tokenKind: z.enum(["none", "test", "access", "public_key", "unknown"]),
+      tokenLength: z.number(),
+      hasSpaces: z.boolean(),
+      mpUserId: z.number().nullable(),
+      nickname: z.string(),
+      message: z.string(),
+    }),
+    async handler(ctx, args) {
+      const s = await loadSettings(ctx);
+      assertAdmin(s, args.pin);
+      const info = classifyMpToken(s.mpAccessToken);
+      const base = {
+        tokenKind: info.kind,
+        tokenLength: info.length,
+        hasSpaces: info.hasSpaces,
+        mpUserId: null as number | null,
+        nickname: "",
+      };
+      if (info.kind === "none") {
+        return {
+          ...base,
+          status: "empty" as const,
+          message:
+            "Nenhum Access Token salvo no Admin. Copie o Access Token de produção no painel do Mercado Pago (Suas integrações → Credenciais de produção) e salve-o no Admin da loja — não é a Public Key.",
+        };
+      }
+      // GET de leitura: valida o token sem criar cobrança nem preferência.
+      let res: Response;
+      try {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 10_000);
+        try {
+          res = await fetch("https://api.mercadopago.com/users/me", {
+            method: "GET",
+            headers: { Authorization: `Bearer ${info.normalized}` },
+            signal: ctrl.signal,
+          });
+        } finally {
+          clearTimeout(timer);
+        }
+      } catch {
+        return {
+          ...base,
+          status: "error" as const,
+          message:
+            "Sem resposta do Mercado Pago (tempo esgotado ou rede indisponível). Tente novamente em instantes.",
+        };
+      }
+      let data: Record<string, unknown> = {};
+      try {
+        data = asRecord(await res.json());
+      } catch {
+        data = {};
+      }
+      const mpUserId =
+        typeof data.id === "number" ? (data.id as number) : null;
+      const nickname = asString(data.nickname);
+      const withAccount = { ...base, mpUserId, nickname };
+      if (res.ok) {
+        if (info.kind === "test") {
+          return {
+            ...withAccount,
+            status: "test" as const,
+            message:
+              "O token foi aceito, mas é um TOKEN DE TESTE (começa com TEST-). Token de teste não gera cobrança real: Pix, boleto e cartão ficam só em simulação. Troque pelo Access Token de produção (Suas integrações → Credenciais de produção) e salve-o no Admin.",
+          };
+        }
+        if (info.kind === "public_key") {
+          return {
+            ...withAccount,
+            status: "invalid" as const,
+            message:
+              "O campo salvo parece ser a PUBLIC KEY, não o Access Token — a Public Key não autoriza chamadas à API. Copie o Access Token de produção no painel do Mercado Pago (Suas integrações → Credenciais de produção) e salve-o no Admin.",
+          };
+        }
+        return {
+          ...withAccount,
+          status: "ok" as const,
+          message:
+            "Token de produção válido: o Mercado Pago aceitou o Access Token e devolveu os dados da conta. Atenção: este teste só confirma o token — ele NÃO testa a permissão do Checkout Pro. Se o checkout ainda falhar com 'At least one policy returned UNAUTHORIZED', o problema é a conta: confira no painel do Mercado Pago se a conta está verificada e com o Checkout Pro habilitado (Suas integrações → Credenciais de produção).",
+        };
+      }
+      if (res.status === 401) {
+        const keyHint =
+          info.kind === "public_key"
+            ? " O campo salvo parece ser a PUBLIC KEY, não o Access Token."
+            : "";
+        return {
+          ...withAccount,
+          status: "invalid" as const,
+          message:
+            `Token inválido, expirado ou revogado (o Mercado Pago devolveu 401).${keyHint} Copie novamente o Access Token de produção no painel do Mercado Pago (Suas integrações → Credenciais de produção) e salve-o no Admin da loja — sem espaços e sem a Public Key.`,
+        };
+      }
+      if (res.status === 403) {
+        return {
+          ...withAccount,
+          status: "unauthorized_policy" as const,
+          message:
+            "O token é reconhecido, mas a conta NÃO tem permissão para esta operação (o Mercado Pago devolveu 403 — é o mesmo 'policy returned UNAUTHORIZED' do pedido que falhou). Confira no painel do Mercado Pago: a conta precisa estar verificada e com o Checkout Pro habilitado (Suas integrações → Credenciais de produção). Se a conta for nova ou estiver com pendências de verificação, o Mercado Pago bloqueia a criação de cobranças até resolver.",
+        };
+      }
+      return {
+        ...withAccount,
+        status: "error" as const,
+        message: `O Mercado Pago devolveu um erro inesperado${mpErrorDetail(data, res.status) ? ` (${mpErrorDetail(data, res.status)})` : ` (HTTP ${res.status})`}. Tente novamente em instantes.`,
+      };
+    },
+  }),
+
   updateSettings: defineAction({
     description: "Saves the full store settings from the Admin panel (PIN required).",
     request: z.object({
@@ -3365,6 +3537,45 @@ export const Actions = {
       });
       ctx.invalidateQueries();
       return { ok: true as const };
+    },
+  }),
+
+  registerCouponLead: defineAction({
+    description:
+      "Cadastro do popup de boas-vindas ('Cadastre-se e ganhe um cupom', sem PIN): salva o lead (nome, e-mail, WhatsApp opcional) na tabela coupon_leads. O cupom é sempre o VFSHOP10, que já existe e é protegido — nenhum cupom novo é criado. E-mail já cadastrado atualiza o cadastro em vez de duplicar.",
+    request: z.object({
+      name: z.string().trim().min(2).max(100),
+      email: z.string().trim().max(160).email(),
+      whatsapp: z.string().trim().max(30).default(""),
+    }),
+    response: z.object({ ok: z.literal(true), couponCode: z.string() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const email = args.email.trim().toLowerCase();
+      const digits = args.whatsapp.replace(/\D/g, "");
+      if (digits && (digits.length < 10 || digits.length > 11)) {
+        throw new Error(
+          "Informe um WhatsApp válido com DDD (10 ou 11 dígitos) ou deixe em branco.",
+        );
+      }
+      const existing = await db.select().from(schema.couponLeads);
+      const found = existing.find(
+        (l) => l.email.trim().toLowerCase() === email,
+      );
+      if (found) {
+        await db
+          .update(schema.couponLeads)
+          .set({ name: args.name.trim(), whatsapp: digits })
+          .where(eq(schema.couponLeads.id, found.id));
+      } else {
+        await db.insert(schema.couponLeads).values({
+          name: args.name.trim(),
+          email,
+          whatsapp: digits,
+        });
+      }
+      ctx.invalidateQueries();
+      return { ok: true as const, couponCode: "VFSHOP10" };
     },
   }),
 

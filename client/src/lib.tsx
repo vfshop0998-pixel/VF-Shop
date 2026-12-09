@@ -717,6 +717,15 @@ export function Footer({ settings }: { settings?: Settings } = {}) {
           <Lock size={18} className="text-white/80" /> {t("footer.ssl")}
         </span>
       </div>
+      <button
+        type="button"
+        onClick={() =>
+          window.dispatchEvent(new CustomEvent("vf:cookie-preferences"))
+        }
+        className="mt-4 text-xs font-semibold text-white/75 underline underline-offset-2"
+      >
+        {t("cookie.preferences")}
+      </button>
     </footer>
   );
 }

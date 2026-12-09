@@ -11,6 +11,7 @@ import { VitrinePage } from "./VitrinePage";
 import { ProductPage } from "./ProductPage";
 import { LocaleProvider, translateAuto } from "./i18n";
 import { trackPageView, type AdPixels } from "./pixels";
+import { CookieBanner, WelcomePopup } from "./WelcomePopup";
 
 /**
  * Affiliate attribution: a sales link looks like `#/?ref=CODE`. When a
@@ -126,5 +127,21 @@ export function App() {
       content = <StorePage settings={settings} reviews={reviews} />;
     }
   }
-  return <LocaleProvider rate={rate} defaultLocale={defaultLocale}>{content}</LocaleProvider>;
+  return (
+    <LocaleProvider rate={rate} defaultLocale={defaultLocale}>
+      {content}
+      {/* Popup de boas-vindas (só na loja: início e páginas de produto)
+          e banner de cookies (todas as páginas públicas, nunca no Admin).
+          Os pixels só carregam depois do aceite de cookies — a trava
+          está em pixels.ts (initAdPixels). */}
+      {!route.startsWith("#/admin") && store.data ? (
+        <>
+          {(route === "#/" || route.startsWith("#/produto/")) && (
+            <WelcomePopup pixels={pixels} />
+          )}
+          <CookieBanner pixels={pixels} />
+        </>
+      ) : null}
+    </LocaleProvider>
+  );
 }

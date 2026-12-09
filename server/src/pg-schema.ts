@@ -153,6 +153,18 @@ CREATE TABLE IF NOT EXISTS affiliate_products (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS affiliate_products_affiliate_code_product_slug_unique
   ON affiliate_products (affiliate_code, product_slug);
+
+-- Leads do popup de boas-vindas ("Cadastre-se e ganhe um cupom"):
+-- nome/e-mail/WhatsApp de quem se cadastrou para ganhar o VFSHOP10.
+CREATE TABLE IF NOT EXISTS coupon_leads (
+  id serial PRIMARY KEY,
+  name text NOT NULL,
+  email text NOT NULL,
+  whatsapp text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS coupon_leads_email_unique
+  ON coupon_leads (lower(email));
 `;
 
 export const PG_TABLES = [
@@ -163,4 +175,5 @@ export const PG_TABLES = [
   "imported_products",
   "catalog_products",
   "affiliate_products",
+  "coupon_leads",
 ] as const;

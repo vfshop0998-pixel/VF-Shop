@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
 BadgePercent,
@@ -33,6 +33,7 @@ useCountdown,
 type Settings,
 } from "./lib";
 import { useLocale } from "./i18n";
+import { takeWelcomeCoupon } from "./WelcomePopup";
 
 const FIELDS = actionFields<typeof Actions>();
 
@@ -276,6 +277,19 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
     },
     onError: () => setCouponMsg(tr("checkout.couponError")),
   });
+
+  // Cupom do popup de boas-vindas: ao abrir o checkout com o cupom
+  // guardado (localStorage `vf-coupon-apply`), ele é aplicado sozinho.
+  const couponFromPopup = useRef(false);
+  useEffect(() => {
+    if (couponFromPopup.current) return;
+    const code = takeWelcomeCoupon();
+    if (!code) return;
+    couponFromPopup.current = true;
+    setCouponInput(code);
+    applyCoupon.mutate(code);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const createOrder = useMutation({
     mutationFn: () =>

@@ -143,6 +143,14 @@ export const FIELDS = {
       "maxLength": 40
     }
   },
+  "testMercadoPagoConnection": {
+    "pin": {
+      "name": "pin",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 40
+    }
+  },
   "updateSettings": {
     "pin": {
       "name": "pin",
@@ -646,6 +654,24 @@ export const FIELDS = {
       "maxLength": 160,
       "type": "email",
       "required": true
+    }
+  },
+  "registerCouponLead": {
+    "name": {
+      "name": "name",
+      "minLength": 2,
+      "required": true,
+      "maxLength": 100
+    },
+    "email": {
+      "name": "email",
+      "maxLength": 160,
+      "type": "email",
+      "required": true
+    },
+    "whatsapp": {
+      "name": "whatsapp",
+      "maxLength": 30
     }
   },
   "upsertAffiliate": {

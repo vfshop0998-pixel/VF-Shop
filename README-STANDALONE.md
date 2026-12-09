@@ -71,6 +71,40 @@ desconto progressivo por quantidade, pagamento dividido, Mercado Pago
   mercado internacional (inglês/espanhol/US$) não aparecem, mesmo
   ligados no Admin — os controles de ligar/desligar continuam lá.
 
+## Diagnóstico do Mercado Pago, popup de cupom e cookies
+
+- **Testar conexão com o Mercado Pago (Admin > Configurações >
+  Mercado Pago)**: o botão chama a action `testMercadoPagoConnection`
+  (PIN obrigatório), que faz um GET de leitura em `/users/me` com o
+  token salvo e devolve só o resultado — o token nunca aparece. O
+  resultado distingue: token vazio, token de teste (TEST-), token de
+  produção válido, token inválido/expirado (401), conta sem permissão
+  (403 / "policy returned UNAUTHORIZED") e erro de rede. Mostra também
+  o tipo do que está salvo (Access Token, Public Key, teste ou formato
+  desconhecido, por prefixo/tamanho), o tamanho e se tem espaços.
+  **Limite conhecido**: o `/users/me` valida o token, mas não testa a
+  permissão do Checkout Pro — o resultado "válido" avisa isso, e o
+  checkout ainda pode falhar por política da conta. Nenhum código
+  resolve um token errado: o pagamento só funciona com um Access Token
+  de produção válido salvo no Admin.
+- **Popup de boas-vindas (primeira visita à loja)**: card pequeno
+  "Cadastre-se e ganhe um cupom de desconto" (nome, e-mail, WhatsApp
+  opcional). Ao enviar, o lead é salvo na tabela `coupon_leads`
+  (action pública `registerCouponLead`) e o visitante ganha o cupom
+  **VFSHOP10** (10% na primeira compra) — o cupom que já existe e é
+  protegido; nenhum cupom novo é criado. O card mostra o cupom com
+  botão de copiar e de "Aplicar no checkout" (o checkout aplica o
+  cupom sozinho ao abrir) e dispara Lead/CompleteRegistration nos
+  pixels. Quem já se cadastrou ou fechou o card não vê de novo por
+  30 dias (localStorage `vf-welcome-popup`).
+- **Banner de cookies (LGPD)**: aparece embaixo até o visitante
+  escolher Aceitar ou Recusar. Os pixels (Meta, Google Ads, TikTok)
+  só carregam e só disparam eventos depois do aceite — a trava está
+  em `initAdPixels` (`client/src/pixels.ts`). Com recusa, nenhum
+  pixel carrega. A escolha fica salva (localStorage
+  `vf-cookie-consent`) e pode ser mudada no rodapé ("Preferências de
+  cookies"), que reabre o banner.
+
 - **Uploads do Admin são efêmeros no Render gratuito**: as imagens
   subidas pelo Admin ficam em `data/blobs/` no disco do serviço, que
   some a cada deploy/restart. As mídias da loja (produto,

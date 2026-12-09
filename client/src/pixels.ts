@@ -29,6 +29,49 @@ export const EMPTY_PIXELS: AdPixels = {
   tiktokPixelId: "",
 };
 
+// ---------------------------------------------------------------------------
+// Consentimento de cookies (LGPD): os pixels só carregam e só disparam
+// eventos DEPOIS que o visitante aceitar os cookies no banner. Sem
+// aceite (ou com recusa), nenhum script de anúncio é carregado e nenhum
+// evento é enviado. A escolha fica salva em localStorage e pode ser
+// mudada no rodapé ("Preferências de cookies").
+// ---------------------------------------------------------------------------
+
+export const COOKIE_CONSENT_KEY = "vf-cookie-consent";
+
+export type CookieConsent = "accepted" | "declined" | null;
+
+export function getCookieConsent(): CookieConsent {
+  try {
+    const v = localStorage.getItem(COOKIE_CONSENT_KEY);
+    if (v === "accepted" || v === "declined") return v;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function setCookieConsent(v: "accepted" | "declined"): void {
+  try {
+    localStorage.setItem(COOKIE_CONSENT_KEY, v);
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+export function clearCookieConsent(): void {
+  try {
+    localStorage.removeItem(COOKIE_CONSENT_KEY);
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+/** Só com aceite explícito os pixels podem carregar. */
+export function hasCookieConsent(): boolean {
+  return getCookieConsent() === "accepted";
+}
+
 /** Validação de formato de cada ID; devolve o erro por campo ("" = ok). */
 export function validateAdPixels(p: AdPixels): {
   metaPixelId: string;
@@ -83,9 +126,11 @@ function loadScript(src: string, id: string): boolean {
 
 const loaded = { meta: "", google: "", tiktok: "" };
 
-/** Carrega os scripts dos pixels configurados (só uma vez por ID). */
+/** Carrega os scripts dos pixels configurados (só uma vez por ID).
+ *  Sem aceite de cookies, não carrega nada (ver getCookieConsent). */
 export function initAdPixels(pixels: AdPixels): void {
   try {
+    if (!hasCookieConsent()) return;
     const meta = pixels.metaPixelId.trim();
     if (meta && loaded.meta !== meta) {
       loaded.meta = meta;
@@ -198,6 +243,26 @@ export function trackPurchase(
         currency,
         content_id: opts.transactionId,
       });
+    }
+  } catch {
+    /* ignorar */
+  }
+}
+
+/** Cadastro no popup de boas-vindas: Lead / CompleteRegistration.
+ *  Só dispara com aceite de cookies (initAdPixels é a trava). */
+export function trackLead(pixels: AdPixels): void {
+  try {
+    initAdPixels(pixels);
+    if (pixels.metaPixelId.trim()) {
+      window.fbq?.("track", "Lead");
+      window.fbq?.("track", "CompleteRegistration");
+    }
+    if (pixels.googleAdsId.trim()) {
+      window.gtag?.("event", "generate_lead");
+    }
+    if (pixels.tiktokPixelId.trim()) {
+      window.ttq?.track("CompleteRegistration");
     }
   } catch {
     /* ignorar */
