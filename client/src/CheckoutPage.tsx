@@ -1,0 +1,961 @@
+import { useMemo, useState } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import {
+BadgePercent,
+Banknote,
+Barcode,
+Check,
+ChevronDown,
+CreditCard,
+Lock,
+Minus,
+PiggyBank,
+Plus,
+QrCode,
+RotateCcw,
+ShieldCheck,
+Star,
+Truck,
+Wallet,
+} from "lucide-react";
+import { api } from "./api";
+import { actionFields } from "@hatch/space-sdk/fields" with { type: "macro" };
+import type { Actions } from "../../server/src/actions";
+import {
+COUPON_BANNER,
+Footer,
+Logo,
+WhatsAppSupport,
+galleryOf,
+tierPercentFor,
+useCountdown,
+type Settings,
+} from "./lib";
+import { useLocale } from "./i18n";
+
+const FIELDS = actionFields<typeof Actions>();
+
+function go(hash: string) {
+  window.location.hash = hash;
+}
+
+const inputCls =
+  "w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-[15px] outline-none focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent)]/25";
+const labelCls = "mb-1 block text-sm font-semibold";
+
+function maskCPF(v: string): string {
+  const d = v.replace(/\D/g, "").slice(0, 11);
+  return d
+    .replace(/(\d{3})(\d)/, "$1.$2")
+    .replace(/(\d{3})(\d)/, "$1.$2")
+    .replace(/(\d{3})(\d{1,2})$/, "$1-$2");
+}
+/**
+ * National digits of a Brazilian phone (DDD + number), dropping a leading
+ * country code 55 when the typed/pasted value carries one. Accepts numbers
+ * with 10 digits (fixo / celular sem o 9) or 11 digits (celular com o 9).
+ *
+ * The mask itself renders a "+55" prefix, so while the customer types,
+ * the raw input value always starts with the country code digits — if
+ * those were kept, the DDD would wrongly become "55" after the second
+ * keystroke and the field could never be filled correctly (the bug the
+ * owner reported). So: when the value carries mask characters (+ or
+ * parentheses) the leading 55 is the mask's own prefix and is always
+ * dropped; a plain pasted digit string drops it only when it is longer
+ * than a national number (i.e. it really carries the country code).
+ */
+export function phoneNationalDigits(v: string): string {
+  const fromMask = v.includes("+") || v.includes("(");
+  let d = v.replace(/\D/g, "");
+  if (d.startsWith("55") && (d.length > 11 || fromMask)) d = d.slice(2);
+  return d.slice(0, 11);
+}
+
+export function isValidBRPhone(v: string): boolean {
+  const d = phoneNationalDigits(v);
+  if (d.length !== 10 && d.length !== 11) return false;
+  const ddd = Number(d.slice(0, 2));
+  return ddd >= 11 && ddd <= 99;
+}
+
+function maskPhone(v: string): string {
+  const d = phoneNationalDigits(v);
+  if (!d.length) return "";
+  if (d.length <= 2) return `+55 (${d}`;
+  if (d.length <= 6) return `+55 (${d.slice(0, 2)}) ${d.slice(2)}`;
+  if (d.length <= 10) return `+55 (${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`;
+  return `+55 (${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
+}
+function maskCEP(v: string): string {
+  const d = v.replace(/\D/g, "").slice(0, 8);
+  return d.length > 5 ? `${d.slice(0, 5)}-${d.slice(5)}` : d;
+}
+
+type Method = "cartao" | "pix" | "boleto" | "paypal";
+
+export function CheckoutPage({ settings: baseSettings }: { settings: Settings }) {
+  const { t: tr, money, isEN } = useLocale();
+  // Checkout de um produto da vitrine: quando a compra veio da página
+  // individual de um produto (#/produto/<slug>), TODO o checkout é
+  // daquele produto — título, foto e preço dele (com o preço do
+  // afiliado, se o link for dele). Sem slug, é a escova de sempre.
+  const productSlug = (() => {
+    try {
+      return sessionStorage.getItem("vf-product-slug") ?? "";
+    } catch {
+      return "";
+    }
+  })();
+  const refCode = (() => {
+    try {
+      return localStorage.getItem("vf-ref") ?? "";
+    } catch {
+      return "";
+    }
+  })();
+  const catalogQuery = useQuery({
+    queryKey: ["checkout-product", productSlug, refCode],
+    queryFn: () => api.getCatalogProduct({ slug: productSlug, refCode }),
+    enabled: productSlug.length > 0 && productSlug !== "escova",
+  });
+  const catalogProduct = catalogQuery.data?.product ?? null;
+  const settings: Settings = catalogProduct
+    ? {
+        ...baseSettings,
+        productTitle: catalogProduct.title,
+        priceCents: catalogProduct.priceCents,
+        compareAtCents: catalogProduct.compareAtCents,
+        photos: catalogProduct.photos,
+      }
+    : baseSettings;
+  const countdown = useCountdown(settings.countdownMinutes);
+  const gallery = galleryOf(settings);
+  const [step, setStep] = useState(1);
+  const [summaryOpen, setSummaryOpen] = useState(true);
+  const [qty, setQty] = useState(() =>
+    Math.min(20, Math.max(1, Number(sessionStorage.getItem("vf-qty") ?? 1) || 1)),
+  );
+
+  // Step 1
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [cpf, setCpf] = useState("");
+  const [phone, setPhone] = useState("");
+  // Step 2
+  const [cep, setCep] = useState("");
+  const [street, setStreet] = useState("");
+  const [number, setNumber] = useState("");
+  const [complement, setComplement] = useState("");
+  const [neighborhood, setNeighborhood] = useState("");
+  const [city, setCity] = useState("");
+  const [uf, setUf] = useState("");
+  const [cepMsg, setCepMsg] = useState("");
+  const [cepLoading, setCepLoading] = useState(false);
+  const [shippingId, setShippingId] = useState(settings.shippingOptions[0]?.id ?? "padrao");
+  // Coupon + payment
+  const [couponInput, setCouponInput] = useState("");
+  const [coupon, setCoupon] = useState<{ code: string; percent: number } | null>(null);
+  const [couponMsg, setCouponMsg] = useState("");
+  const [method, setMethod] = useState<Method>("pix");
+  // Split payment: one order paid in two parts (two cards, Pix + card, …).
+  const [split, setSplit] = useState(false);
+  const [part1Method, setPart1Method] = useState<Method>("pix");
+  const [part2Method, setPart2Method] = useState<Method>("cartao");
+  const [part1Cents, setPart1Cents] = useState<number | null>(null);
+  const [error, setError] = useState("");
+  // Payment methods follow the storefront language: Brazil (PT-BR/BRL)
+  // pays with Mercado Pago — Pix, credit card and boleto; the US
+  // storefront (EN-US/USD) pays with PayPal or credit card.
+  const availableMethods: Method[] = isEN
+    ? ["paypal", "cartao"]
+    : ["pix", "cartao", "boleto"];
+  const effMethod: Method = availableMethods.includes(method)
+    ? method
+    : (availableMethods[0] ?? "cartao");
+  const effPart1Method: Method = availableMethods.includes(part1Method)
+    ? part1Method
+    : (availableMethods[0] ?? "cartao");
+  const effPart2Method: Method = availableMethods.includes(part2Method)
+    ? part2Method
+    : (availableMethods[1] ?? availableMethods[0] ?? "cartao");
+
+  const ship = settings.shippingOptions.find((o) => o.id === shippingId) ?? settings.shippingOptions[0];
+  const subtotal = settings.priceCents * qty;
+  // Progressive quantity discount first; the coupon percent applies on the
+  // already-discounted subtotal so both stack cleanly (server recomputes).
+  const tierPct = tierPercentFor(settings.quantityTiers, qty);
+  const tierDiscount = Math.round((subtotal * tierPct) / 100);
+  const discount = coupon ? Math.round(((subtotal - tierDiscount) * coupon.percent) / 100) : 0;
+  const shipCents = ship?.priceCents ?? 0;
+  const totalBeforePix = subtotal - tierDiscount - discount + shipCents;
+  const tiers = [...settings.quantityTiers].sort((a, b) => a.minQty - b.minQty);
+  const activeTier = tiers.reduce(
+    (acc, t) => (qty >= t.minQty && t.minQty >= acc.minQty ? t : acc),
+    tiers[0] ?? { minQty: 1, percent: 0 },
+  );
+  const total = useMemo(
+    () =>
+      effMethod === "pix" && settings.pixDiscountPercent > 0
+        ? Math.round(totalBeforePix * (1 - settings.pixDiscountPercent / 100))
+        : totalBeforePix,
+    [effMethod, totalBeforePix, settings.pixDiscountPercent],
+  );
+  // Split payment math: the two parts are shares of totalBeforePix and must
+  // add up to it exactly; the Pix discount applies only to Pix part(s).
+  const chargeOf = (m: Method, cents: number) =>
+    m === "pix" && settings.pixDiscountPercent > 0
+      ? Math.round(cents * (1 - settings.pixDiscountPercent / 100))
+      : cents;
+  const effPart1 = Math.min(
+    Math.max(part1Cents ?? Math.floor(totalBeforePix / 2), 0),
+    totalBeforePix,
+  );
+  const effPart2 = totalBeforePix - effPart1;
+  const part1Charge = chargeOf(effPart1Method, effPart1);
+  const part2Charge = chargeOf(effPart2Method, effPart2);
+  const splitValid = effPart1 >= 100 && effPart2 >= 100;
+  const finalTotal = split ? part1Charge + part2Charge : total;
+  // Total savings vs. the plain subtotal: quantity tier + coupon + Pix.
+  const pixSavings = totalBeforePix - finalTotal;
+  const totalSaved = tierDiscount + discount + pixSavings;
+  const totalSavedPct = subtotal > 0 ? Math.round((totalSaved / subtotal) * 100) : 0;
+
+  const applyCoupon = useMutation({
+    mutationFn: (code: string) => api.applyCoupon({ code }),
+    onSuccess: (r, code) => {
+      if (r.valid) {
+        setCoupon({ code: code.trim().toUpperCase(), percent: r.percent });
+        setCouponMsg(isEN ? tr("checkout.couponApplied", { p: r.percent }) : r.message);
+      } else {
+        setCoupon(null);
+        setCouponMsg(isEN ? tr("checkout.couponInvalid") : r.message);
+      }
+    },
+    onError: () => setCouponMsg(tr("checkout.couponError")),
+  });
+
+  const createOrder = useMutation({
+    mutationFn: () =>
+      api.createOrder({
+        customerName: name.trim(),
+        email: email.trim(),
+        cpf,
+        phone,
+        cep,
+        street: street.trim(),
+        number: number.trim(),
+        complement: complement.trim(),
+        neighborhood: neighborhood.trim(),
+        city: city.trim(),
+        uf: uf.trim().toUpperCase(),
+        quantity: qty,
+        shippingId,
+        couponCode: coupon?.code ?? "",
+        paymentMethod: effMethod,
+        paymentParts: split
+          ? [
+              { method: effPart1Method, amountCents: effPart1 },
+              { method: effPart2Method, amountCents: effPart2 },
+            ]
+          : [],
+        affiliateCode: (() => {
+          try {
+            return localStorage.getItem("vf-ref") ?? "";
+          } catch {
+            return "";
+          }
+        })(),
+        productSlug: catalogProduct ? productSlug : "",
+      }),
+    onSuccess: (r) => {
+      sessionStorage.removeItem("vf-qty");
+      sessionStorage.removeItem("vf-product-slug");
+      go(`#/pedido/${r.order.code}`);
+    },
+    onError: (e) =>
+      setError(e instanceof Error ? e.message : tr("checkout.orderError")),
+  });
+
+  const lookupCep = async (value: string) => {
+    const digits = value.replace(/\D/g, "");
+    if (digits.length !== 8) return;
+    setCepLoading(true);
+    setCepMsg("");
+    try {
+      const res = await fetch(`https://viacep.com.br/ws/${digits}/json/`);
+      const data = (await res.json()) as {
+        erro?: boolean;
+        logradouro?: string;
+        bairro?: string;
+        localidade?: string;
+        uf?: string;
+      };
+      if (data.erro) {
+        setCepMsg(tr("checkout.cepNotFound"));
+      } else {
+        setStreet(data.logradouro ?? "");
+        setNeighborhood(data.bairro ?? "");
+        setCity(data.localidade ?? "");
+        setUf(data.uf ?? "");
+        setCepMsg(tr("checkout.cepFound"));
+      }
+    } catch {
+      setCepMsg(tr("checkout.cepFail"));
+    } finally {
+      setCepLoading(false);
+    }
+  };
+
+  const phoneValid = isValidBRPhone(phone);
+  const phoneError =
+    phone.trim().length > 0 && !phoneValid ? tr("checkout.phoneError") : "";
+  const step1Valid =
+    name.trim().length >= 3 &&
+    /.+@.+\..+/.test(email) &&
+    cpf.replace(/\D/g, "").length === 11 &&
+    phoneValid;
+  const step2Valid =
+    cep.replace(/\D/g, "").length === 8 &&
+    street.trim().length >= 2 &&
+    number.trim().length >= 1 &&
+    city.trim().length >= 2 &&
+    uf.trim().length === 2;
+
+  const steps = [tr("checkout.step1"), tr("checkout.step2"), tr("checkout.step3")];
+
+  return (
+    <div className="min-h-screen">
+      {/* Countdown bar */}
+      <div className="bg-[#b91c1c] pt-safe text-white">
+        <p className="px-3 py-1 text-center text-[13px] font-semibold">
+          {tr("checkout.offerExpires")}{" "}
+          <span className="font-display text-sm font-black tabular-nums">{countdown}</span>
+        </p>
+      </div>
+
+      {/* Logo + steps */}
+      <header className="border-b border-[var(--border)] bg-[var(--surface)]">
+        <div className="mx-auto flex max-w-3xl flex-col items-center px-4 pb-4 pt-3">
+          <button type="button" onClick={() => go("#/")} aria-label={tr("common.backToStoreAria")}>
+            <Logo height={48} />
+          </button>
+          <ol className="mt-3 flex w-full items-center" aria-label={tr("checkout.stepsAria")}>
+            {steps.map((label, i) => {
+              const n = i + 1;
+              const state = n < step ? "done" : n === step ? "active" : "todo";
+              return (
+                <li key={label} className={`flex items-center ${i < 2 ? "flex-1" : ""}`}>
+                  <span className="flex items-center gap-2">
+                    <span
+                      className={`font-display flex h-8 w-8 items-center justify-center rounded-full text-sm font-black ${
+                        state === "done"
+                          ? "bg-emerald-500 text-white"
+                          : state === "active"
+                            ? "bg-[var(--accent)] text-white"
+                            : "bg-gray-200 text-gray-500"
+                      }`}
+                    >
+                      {state === "done" ? <Check size={16} /> : n}
+                    </span>
+                    <span
+                      className={`text-sm font-bold ${state === "todo" ? "text-[var(--dim)]" : ""}`}
+                    >
+                      {label}
+                    </span>
+                  </span>
+                  {i < 2 && (
+                    <span
+                      className={`mx-2 h-0.5 flex-1 rounded ${n < step ? "bg-emerald-500" : "bg-gray-200"}`}
+                    />
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-3xl px-4 pb-10 pt-4">
+        {/* Banner estático do cupom */}
+        <img
+          src={COUPON_BANNER}
+          alt={tr("checkout.couponBannerAlt")}
+          className="mb-4 w-full rounded-2xl shadow-sm ring-1 ring-black/5"
+        />
+        {/* RESUMO */}
+        <section className="overflow-hidden rounded-2xl bg-[var(--surface)] shadow-sm" aria-label={tr("checkout.summaryAria")}>
+          <button
+            type="button"
+            onClick={() => setSummaryOpen(!summaryOpen)}
+            aria-expanded={summaryOpen}
+            className="flex w-full items-center justify-between px-4 py-3.5"
+          >
+            <span className="font-display text-sm font-black uppercase tracking-wide">
+              {tr("checkout.summary")} · {qty} {qty === 1 ? tr("checkout.item") : tr("checkout.items")}
+            </span>
+            <span className="flex items-center gap-2">
+              <span className="font-display text-lg font-black">{money(finalTotal)}</span>
+              <ChevronDown
+                size={20}
+                className={`transition-transform ${summaryOpen ? "rotate-180" : ""}`}
+              />
+            </span>
+          </button>
+          {summaryOpen && (
+            <div className="border-t border-[var(--border)] px-4 py-4">
+              <div className="flex gap-3">
+                <img
+                  src={gallery[0]}
+                  alt=""
+                  className="h-16 w-16 shrink-0 rounded-lg object-cover"
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="line-clamp-2 text-sm font-semibold leading-snug">{settings.productTitle}</p>
+                  <p className="mt-0.5 text-sm text-[var(--dim)]">{tr("checkout.perUnitShort", { v: money(settings.priceCents) })}</p>
+                </div>
+                <div className="flex shrink-0 items-center self-start rounded-full border border-[var(--border)]">
+                  <button
+                    type="button"
+                    aria-label={tr("checkout.decreaseQtySummary")}
+                    onClick={() => setQty(Math.max(1, qty - 1))}
+                    className="flex h-9 w-9 items-center justify-center"
+                  >
+                    <Minus size={16} />
+                  </button>
+                  <span className="w-6 text-center font-display font-bold">{qty}</span>
+                  <button
+                    type="button"
+                    aria-label={tr("checkout.increaseQtySummary")}
+                    onClick={() => setQty(Math.min(20, qty + 1))}
+                    className="flex h-9 w-9 items-center justify-center"
+                  >
+                    <Plus size={16} />
+                  </button>
+                </div>
+              </div>
+
+              {/* Progressive quantity tiers (1 / 2 / 3 units) */}
+              <div className="mt-4 grid grid-cols-3 gap-2" role="group" aria-label={tr("store.qtyGroupAria")}>
+                {tiers.slice(0, 3).map((t) => {
+                  const unit = Math.round(settings.priceCents * (1 - t.percent / 100));
+                  const selected = activeTier.minQty === t.minQty;
+                  return (
+                    <button
+                      key={t.minQty}
+                      type="button"
+                      onClick={() => setQty(t.minQty)}
+                      aria-pressed={selected}
+                      aria-label={tr(t.percent > 0 ? "store.tierAriaDiscount" : "store.tierAria", { n: t.minQty, u: tr(t.minQty === 1 ? "store.unit" : "store.units"), p: t.percent })}
+                      className={`relative rounded-xl border-2 px-2 py-2 text-center ${
+                        selected ? "border-[var(--accent)] bg-[var(--accent)]/5" : "border-[var(--border)]"
+                      }`}
+                    >
+                      {t.percent > 0 && (
+                        <span className="absolute -top-2.5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-emerald-600 px-2 py-0.5 text-[11px] font-black text-white">
+                          −{t.percent}%
+                        </span>
+                      )}
+                      <span className="font-display block text-[13px] font-extrabold">
+                        {t.minQty} {tr(t.minQty === 1 ? "store.unit" : "store.units")}
+                      </span>
+                      <span className="block text-xs text-[var(--dim)]">{tr("store.perUnit", { v: money(unit) })}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="mt-4 flex gap-2">
+                <label htmlFor="coupon" className="sr-only">{tr("checkout.couponLabel")}</label>
+                <input {...FIELDS.applyCoupon.code}
+                  id="coupon"
+                  value={couponInput}
+                  onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+                  placeholder={tr("checkout.couponPlaceholder")}
+                  className={inputCls}
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!couponInput.trim()) {
+                      setCouponMsg(tr("checkout.couponEmpty"));
+                      return;
+                    }
+                    applyCoupon.mutate(couponInput.trim());
+                  }}
+                  disabled={applyCoupon.isPending}
+                  className="flex shrink-0 items-center gap-1.5 rounded-xl bg-[var(--accent)] px-4 font-display font-bold text-white disabled:opacity-60"
+                >
+                  <BadgePercent size={17} /> {tr("checkout.apply")}
+                </button>
+              </div>
+              {couponMsg && (
+                <p className={`mt-1.5 text-sm ${coupon ? "font-semibold text-emerald-600" : "text-red-600"}`}>
+                  {couponMsg}
+                </p>
+              )}
+
+              <dl className="mt-4 space-y-1.5 text-sm">
+                <div className="flex justify-between">
+                  <dt className="text-[var(--dim)]">{tr("checkout.subtotal")}</dt>
+                  <dd className="font-semibold">{money(subtotal)}</dd>
+                </div>
+                {tierDiscount > 0 && (
+                  <div className="flex justify-between text-emerald-600">
+                    <dt>{tr("checkout.qtyDiscount", { qty, p: tierPct })}</dt>
+                    <dd className="font-semibold">− {money(tierDiscount)}</dd>
+                  </div>
+                )}
+                {discount > 0 && (
+                  <div className="flex justify-between text-emerald-600">
+                    <dt>{coupon ? tr("checkout.couponDiscountFull", { code: coupon.code, p: coupon.percent }) : tr("checkout.couponDiscount")}</dt>
+                    <dd className="font-semibold">− {money(discount)}</dd>
+                  </div>
+                )}
+                <div className="flex justify-between">
+                  <dt className="text-[var(--dim)]">{tr("checkout.shippingLine")} {ship ? `(${ship.name})` : ""}</dt>
+                  <dd className="font-semibold">
+                    {shipCents === 0 ? tr("checkout.free") : money(shipCents)}
+                  </dd>
+                </div>
+                {pixSavings > 0 && (
+                  <div className="flex justify-between text-emerald-600">
+                    <dt>
+                      {split
+                        ? tr("checkout.pixDiscountSplit", { p: settings.pixDiscountPercent })
+                        : tr("checkout.pixDiscount", { p: settings.pixDiscountPercent })}
+                    </dt>
+                    <dd className="font-semibold">− {money(pixSavings)}</dd>
+                  </div>
+                )}
+                {split && (
+                  <div className="flex justify-between text-[var(--dim)]">
+                    <dt>{tr("checkout.splitLine")}</dt>
+                    <dd className="font-semibold">
+                      {money(part1Charge)} + {money(part2Charge)}
+                    </dd>
+                  </div>
+                )}
+                <div className="flex justify-between border-t border-[var(--border)] pt-2 text-base">
+                  <dt className="font-display font-extrabold">{tr("checkout.total")}</dt>
+                  <dd className="font-display font-black">{money(finalTotal)}</dd>
+                </div>
+              </dl>
+
+              {totalSaved > 0 && (
+                <div
+                  className="mt-3 flex items-center gap-3 rounded-xl bg-emerald-600 px-4 py-3 text-white shadow-sm"
+                  role="status"
+                  aria-label={tr("checkout.youSavedAria", { v: money(totalSaved), p: totalSavedPct })}
+                >
+                  <PiggyBank size={30} className="shrink-0" aria-hidden="true" />
+                  <div className="min-w-0">
+                    <p className="font-display text-lg font-black leading-tight">
+                      {tr("checkout.youSaved", { v: money(totalSaved) })}
+                    </p>
+                    <p className="text-sm font-semibold text-white/90">
+                      {tr("checkout.savedPct", { p: totalSavedPct })}
+                      {tierPct > 0 || coupon || pixSavings > 0
+                        ? ` (${[
+                            tierPct > 0 ? tr("checkout.savedQtyPart", { p: tierPct }) : null,
+                            coupon ? tr("checkout.savedCouponPart", { p: coupon.percent }) : null,
+                            pixSavings > 0 ? tr("checkout.savedPixPart", { p: settings.pixDiscountPercent }) : null,
+                          ]
+                            .filter(Boolean)
+                            .join(" + ")})`
+                        : ""}
+                    </p>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+
+        {/* STEP 1 */}
+        {step === 1 && (
+          <section className="mt-4 rounded-2xl bg-[var(--surface)] p-5 shadow-sm" aria-label={tr("checkout.step1")}>
+            <h2 className="font-display text-lg font-extrabold">{tr("checkout.yourData")}</h2>
+            <div className="mt-4 space-y-4">
+              <div>
+                <label htmlFor="f-name" className={labelCls}>{tr("checkout.fullName")}</label>
+                <input {...FIELDS.createOrder.customerName} id="f-name" value={name} onChange={(e) => setName(e.target.value)} placeholder={tr("checkout.fullNamePh")} autoComplete="name" className={inputCls} />
+              </div>
+              <div>
+                <label htmlFor="f-email" className={labelCls}>{tr("checkout.email")}</label>
+                <input {...FIELDS.createOrder.email} id="f-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder={tr("checkout.emailPh")} autoComplete="email" className={inputCls} />
+                <p className="mt-1 text-xs text-[var(--dim)]">
+                  {tr("checkout.emailNote")}
+                </p>
+              </div>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="f-cpf" className={labelCls}>{tr("checkout.cpf")}</label>
+                  <input {...FIELDS.createOrder.cpf} id="f-cpf" inputMode="numeric" value={cpf} onChange={(e) => setCpf(maskCPF(e.target.value))} placeholder={tr("checkout.cpfPh")} className={inputCls} />
+                </div>
+                <div>
+                  <label htmlFor="f-phone" className={labelCls}>{tr("checkout.phone")}</label>
+                  <input {...FIELDS.createOrder.phone} id="f-phone" inputMode="tel" value={phone} onChange={(e) => setPhone(maskPhone(e.target.value))} placeholder={tr("checkout.phonePh")} autoComplete="tel" aria-invalid={phoneError ? true : undefined} aria-describedby={phoneError ? "f-phone-error" : undefined} className={inputCls} />
+                  {phoneError ? (
+                    <p id="f-phone-error" role="alert" className="mt-1 text-xs font-semibold text-red-600">
+                      {phoneError}
+                    </p>
+                  ) : (
+                    <p className="mt-1 text-xs text-[var(--dim)]">
+                      {tr("checkout.phoneHint")}
+                    </p>
+                  )}
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={!step1Valid}
+              onClick={() => setStep(2)}
+              className="font-display mt-6 flex min-h-13 w-full items-center justify-center rounded-full bg-[var(--orange)] py-3.5 text-lg font-black uppercase text-white disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              {tr("checkout.continueDelivery")}
+            </button>
+            {!step1Valid && (
+              <p className="mt-2 text-center text-sm text-[var(--dim)]">
+                {tr("checkout.step1Hint")}
+              </p>
+            )}
+          </section>
+        )}
+
+        {/* STEP 2 */}
+        {step === 2 && (
+          <section className="mt-4 rounded-2xl bg-[var(--surface)] p-5 shadow-sm" aria-label={tr("checkout.deliveryAddress")}>
+            <h2 className="font-display text-lg font-extrabold">{tr("checkout.deliveryAddress")}</h2>
+            <div className="mt-4 space-y-4">
+              <div className="max-w-[220px]">
+                <label htmlFor="f-cep" className={labelCls}>{tr("checkout.cep")}</label>
+                <input {...FIELDS.createOrder.cep}
+                  id="f-cep"
+                  inputMode="numeric"
+                  value={cep}
+                  onChange={(e) => setCep(maskCEP(e.target.value))}
+                  onBlur={(e) => void lookupCep(e.target.value)}
+                  placeholder={tr("checkout.cepPh")}
+                  autoComplete="postal-code"
+                  className={inputCls}
+                />
+                {cepLoading && <p className="mt-1 text-xs text-[var(--dim)]">{tr("checkout.cepLoading")}</p>}
+                {cepMsg && <p className="mt-1 text-xs font-medium text-[var(--accent)]">{cepMsg}</p>}
+              </div>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-[1fr_110px]">
+                <div>
+                  <label htmlFor="f-street" className={labelCls}>{tr("checkout.street")}</label>
+                  <input {...FIELDS.createOrder.street} id="f-street" value={street} onChange={(e) => setStreet(e.target.value)} autoComplete="street-address" className={inputCls} />
+                </div>
+                <div>
+                  <label htmlFor="f-number" className={labelCls}>{tr("checkout.number")}</label>
+                  <input {...FIELDS.createOrder.number} id="f-number" value={number} onChange={(e) => setNumber(e.target.value)} className={inputCls} />
+                </div>
+              </div>
+              <div>
+                <label htmlFor="f-complement" className={labelCls}>{tr("checkout.complement")}</label>
+                <input {...FIELDS.createOrder.complement} id="f-complement" value={complement} onChange={(e) => setComplement(e.target.value)} placeholder={tr("checkout.complementPh")} className={inputCls} />
+              </div>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-[1fr_1fr_80px]">
+                <div>
+                  <label htmlFor="f-neighborhood" className={labelCls}>{tr("checkout.neighborhood")}</label>
+                  <input {...FIELDS.createOrder.neighborhood} id="f-neighborhood" value={neighborhood} onChange={(e) => setNeighborhood(e.target.value)} className={inputCls} />
+                </div>
+                <div>
+                  <label htmlFor="f-city" className={labelCls}>{tr("checkout.city")}</label>
+                  <input {...FIELDS.createOrder.city} id="f-city" value={city} onChange={(e) => setCity(e.target.value)} autoComplete="address-level2" className={inputCls} />
+                </div>
+                <div>
+                  <label htmlFor="f-uf" className={labelCls}>{tr("checkout.uf")}</label>
+                  <input {...FIELDS.createOrder.uf} id="f-uf" value={uf} onChange={(e) => setUf(e.target.value.toUpperCase().slice(0, 2))} placeholder="SP" className={inputCls} />
+                </div>
+              </div>
+            </div>
+
+            <fieldset className="mt-6">
+              <legend className="font-display flex items-center gap-2 font-extrabold">
+                <Truck size={18} className="text-[var(--accent)]" /> {tr("checkout.shippingOptions")}
+              </legend>
+              <div className="mt-3 space-y-2">
+                {settings.shippingOptions.map((o) => (
+                  <label
+                    key={o.id}
+                    className={`flex cursor-pointer items-center gap-3 rounded-xl border-2 px-4 py-3 ${shippingId === o.id ? "border-[var(--accent)] bg-[var(--accent)]/5" : "border-[var(--border)]"}`}
+                  >
+                    <input
+                      type="radio"
+                      name="shipping"
+                      value={o.id}
+                      checked={shippingId === o.id}
+                      onChange={() => setShippingId(o.id)}
+                      className="h-5 w-5 accent-[#0b7ab8]"
+                    />
+                    <span className="flex-1">
+                      <span className="block font-bold">{o.name}</span>
+                      <span className="block text-sm text-[var(--dim)]">{tr("checkout.arrivesIn", { eta: o.eta })}</span>
+                    </span>
+                    <span className="font-display font-black">
+                      {o.priceCents === 0 ? tr("checkout.free") : money(o.priceCents)}
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+
+            <div className="mt-6 flex gap-2.5">
+              <button
+                type="button"
+                onClick={() => setStep(1)}
+                className="font-display flex min-h-13 items-center justify-center rounded-full border-2 border-[var(--border)] px-5 py-3 font-extrabold"
+              >
+                {tr("checkout.back")}
+              </button>
+              <button
+                type="button"
+                disabled={!step2Valid}
+                onClick={() => setStep(3)}
+                className="font-display flex min-h-13 flex-1 items-center justify-center rounded-full bg-[var(--orange)] py-3.5 text-lg font-black uppercase text-white disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                {tr("checkout.continuePayment")}
+              </button>
+            </div>
+            {!step2Valid && (
+              <p className="mt-2 text-center text-sm text-[var(--dim)]">
+                {tr("checkout.step2Hint")}
+              </p>
+            )}
+          </section>
+        )}
+
+        {/* STEP 3 */}
+        {step === 3 && (
+          <section className="mt-4 rounded-2xl bg-[var(--surface)] p-5 shadow-sm" aria-label={tr("checkout.step3")}>
+            <h2 className="font-display flex items-center gap-2 text-lg font-extrabold">
+              <Lock size={19} className="text-[var(--accent)]" /> {tr("checkout.payment")}
+            </h2>
+            <p className="mt-1 flex items-center gap-1.5 text-sm text-[var(--dim)]">
+              <ShieldCheck size={15} className="text-emerald-600" />
+              {tr("checkout.secureNote")} {tr("checkout.mpNote")}
+              {!settings.mpConfigured && !settings.paypalConfigured && ` ${tr("checkout.demoNote")}`}
+            </p>
+            <div className="mt-4 space-y-2" role="radiogroup" aria-label={tr("checkout.methodsAria")}>
+              {availableMethods.map((id) => {
+                const meta = {
+                  pix: {
+                    icon: QrCode,
+                    title: tr("checkout.methodPix"),
+                    sub: settings.pixDiscountPercent > 0
+                      ? tr("checkout.methodPixSubDiscount", { p: settings.pixDiscountPercent })
+                      : tr("checkout.methodPixSub"),
+                  },
+                  cartao: { icon: CreditCard, title: tr("checkout.methodCard"), sub: tr("checkout.methodCardSub") },
+                  boleto: { icon: Barcode, title: tr("checkout.methodBoleto"), sub: tr("checkout.methodBoletoSub") },
+                  paypal: { icon: Wallet, title: tr("checkout.methodPaypal"), sub: tr("checkout.methodPaypalSub") },
+                }[id];
+                const Icon = meta.icon;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    role="radio"
+                    aria-checked={effMethod === id}
+                    onClick={() => setMethod(id)}
+                    className={`flex w-full items-center gap-3 rounded-xl border-2 px-4 py-3.5 text-left ${effMethod === id ? "border-[var(--accent)] bg-[var(--accent)]/5" : "border-[var(--border)]"}`}
+                  >
+                    <Icon size={24} className="shrink-0 text-[var(--accent)]" />
+                    <span className="flex-1">
+                      <span className="block font-display font-extrabold">{meta.title}</span>
+                      <span className="block text-sm text-[var(--dim)]">{meta.sub}</span>
+                    </span>
+                    {effMethod === id && <Check size={20} className="text-[var(--accent)]" />}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* One payment or split in two */}
+            <div className="mt-4 grid grid-cols-2 gap-2" role="group" aria-label={tr("checkout.howToPayAria")}>
+              <button
+                type="button"
+                aria-pressed={!split}
+                onClick={() => setSplit(false)}
+                className={`min-h-11 rounded-xl border-2 px-3 font-display text-sm font-extrabold ${!split ? "border-[var(--accent)] bg-[var(--accent)]/5 text-[var(--accent)]" : "border-[var(--border)] text-[var(--dim)]"}`}
+              >
+                {tr("checkout.oneMethod")}
+              </button>
+              <button
+                type="button"
+                aria-pressed={split}
+                onClick={() => setSplit(true)}
+                className={`min-h-11 rounded-xl border-2 px-3 font-display text-sm font-extrabold ${split ? "border-[var(--accent)] bg-[var(--accent)]/5 text-[var(--accent)]" : "border-[var(--border)] text-[var(--dim)]"}`}
+              >
+                {tr("checkout.splitMethod")}
+              </button>
+            </div>
+            <p className="mt-2 text-sm text-[var(--dim)]">
+              {split ? tr("checkout.splitExplain") : tr("checkout.splitHint")}
+            </p>
+
+            {split && (
+              <div className="mt-4 space-y-3">
+                {(
+                  [
+                    {
+                      n: 1,
+                      m: effPart1Method,
+                      setM: setPart1Method,
+                      cents: effPart1,
+                      charge: part1Charge,
+                      onAmount: (v: number) => setPart1Cents(v),
+                    },
+                    {
+                      n: 2,
+                      m: effPart2Method,
+                      setM: setPart2Method,
+                      cents: effPart2,
+                      charge: part2Charge,
+                      onAmount: (v: number) => setPart1Cents(totalBeforePix - v),
+                    },
+                  ] as const
+                ).map((part) => (
+                  <div key={part.n} className="rounded-xl border-2 border-[var(--border)] p-3.5">
+                    <p className="font-display text-sm font-extrabold">
+                      {tr("checkout.partOf", { n: part.n })}
+                    </p>
+                    <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label={tr("checkout.partMethodAria", { n: part.n })}>
+                      {availableMethods.map((id) => {
+                        const label = {
+                          pix: tr("checkout.methodPix"),
+                          cartao: tr("checkout.methodCard"),
+                          boleto: tr("checkout.methodBoleto"),
+                          paypal: tr("checkout.methodPaypal"),
+                        }[id];
+                        return (
+                          <button
+                            key={id}
+                            type="button"
+                            aria-pressed={part.m === id}
+                            aria-label={tr("checkout.partMethodBtnAria", { n: part.n, label })}
+                            onClick={() => part.setM(id)}
+                            className={`min-h-10 rounded-full border-2 px-3.5 text-sm font-bold ${part.m === id ? "border-[var(--accent)] bg-[var(--accent)]/5 text-[var(--accent)]" : "border-[var(--border)] text-[var(--dim)]"}`}
+                          >
+                            {label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div className="mt-3 flex items-end gap-3">
+                      <div className="flex-1">
+                        <label htmlFor={`part-amount-${part.n}`} className={labelCls}>
+                          {isEN ? tr("checkout.partAmountUsd") : tr("checkout.partAmount")}
+                        </label>
+                        <input {...FIELDS.createOrder.paymentParts.amountCents}
+                          id={`part-amount-${part.n}`}
+                          type="number"
+                          step="0.01"
+                          value={isEN ? part.cents / 100 / settings.usdRate : part.cents / 100}
+                          onChange={(e) => {
+                            const typed = Number(e.target.value);
+                            const v = Math.round(typed * 100 * (isEN ? settings.usdRate : 1));
+                            part.onAmount(Number.isFinite(v) ? v : 0);
+                          }}
+                          className={inputCls}
+                        />
+                      </div>
+                      <p className="pb-2.5 text-sm text-[var(--dim)]">
+                        {tr("checkout.chargeLabel")} <strong className="text-[var(--text)]">{money(part.charge)}</strong>
+                        {part.m === "pix" && settings.pixDiscountPercent > 0 && (
+                          <span className="block text-xs font-semibold text-emerald-600">
+                            {tr("checkout.pixOffNote", { p: settings.pixDiscountPercent })}
+                          </span>
+                        )}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+                <p
+                  role="status"
+                  className={`rounded-xl px-4 py-3 text-sm font-semibold ${splitValid ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-700"}`}
+                >
+                  {splitValid
+                    ? tr("checkout.splitOk", { a: money(effPart1), b: money(effPart2), total: money(totalBeforePix) })
+                    : tr("checkout.splitBad", { min: money(100), total: money(totalBeforePix) })}
+                </p>
+              </div>
+            )}
+
+            {!split && (
+            <div className="mt-4 rounded-xl bg-[var(--space-surface-alt)] p-4 text-sm leading-relaxed">
+              {effMethod === "pix" && <p>{tr("checkout.guidePix")}</p>}
+              {effMethod === "cartao" && <p>{tr("checkout.guideCard")}</p>}
+              {effMethod === "boleto" && <p>{tr("checkout.guideBoleto")}</p>}
+              {effMethod === "paypal" && <p>{tr("checkout.guidePaypal")}</p>}
+            </div>
+            )}
+
+            {error && (
+              <p role="alert" className="mt-4 rounded-xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">
+                {error}
+              </p>
+            )}
+
+            <div className="mt-6 flex gap-2.5">
+              <button
+                type="button"
+                onClick={() => setStep(2)}
+                className="font-display flex min-h-13 items-center justify-center rounded-full border-2 border-[var(--border)] px-5 py-3 font-extrabold"
+              >
+                {tr("checkout.back")}
+              </button>
+              <button
+                type="button"
+                disabled={createOrder.isPending || (split && !splitValid)}
+                onClick={() => createOrder.mutate()}
+                className="font-display flex min-h-13 flex-1 items-center justify-center gap-2 rounded-full bg-emerald-600 py-3.5 text-lg font-black uppercase text-white disabled:opacity-60"
+              >
+                <Banknote size={20} />
+                {createOrder.isPending
+                  ? tr("checkout.processing")
+                  : split
+                    ? tr("checkout.paySplit", { v: money(finalTotal) })
+                    : tr("checkout.payNow", { v: money(finalTotal) })}
+              </button>
+            </div>
+          </section>
+        )}
+
+        {/* Trust cards */}
+        <section className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2" aria-label={tr("checkout.trustAria")}>
+          {[
+            { title: tr("checkout.trust1Title"), text: tr("checkout.trust1Text") },
+            { title: tr("checkout.trust2Title"), text: tr("checkout.trust2Text") },
+            { title: tr("checkout.trust3Title"), text: tr("checkout.trust3Text") },
+            { title: tr("checkout.trust4Title"), text: tr("checkout.trust4Text") },
+          ].map((c) => (
+            <div key={c.title} className="rounded-2xl bg-[var(--surface)] p-4 shadow-sm">
+              <span className="flex gap-0.5" aria-hidden="true">
+                {[1, 2, 3, 4, 5].map((i) => (
+                  <Star key={i} size={14} className="fill-amber-400 text-amber-400" />
+                ))}
+              </span>
+              <p className="font-display mt-1.5 font-extrabold">{c.title}</p>
+              <p className="text-sm text-[var(--dim)]">{c.text}</p>
+            </div>
+          ))}
+        </section>
+
+        <button
+          type="button"
+          onClick={() => go("#/")}
+          className="mx-auto mt-6 flex min-h-11 items-center gap-2 px-4 text-sm font-semibold text-[var(--accent)]"
+        >
+          <RotateCcw size={15} /> {tr("common.backToStore")}
+        </button>
+      </main>
+
+      <Footer settings={settings} />
+      <WhatsAppSupport />
+    </div>
+  );
+}

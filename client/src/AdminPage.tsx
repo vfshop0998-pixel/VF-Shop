@@ -1,0 +1,2131 @@
+import { useEffect, useRef, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+ArrowDown,
+ArrowLeft,
+ArrowRight,
+ArrowUp,
+BadgeCheck,
+BadgePercent,
+BarChart3,
+CalendarDays,
+Check,
+Copy,
+Download,
+KeyRound,
+LayoutGrid,
+Link2,
+LogOut,
+MessageCircle,
+MousePointerClick,
+PackageCheck,
+PackagePlus,
+PiggyBank,
+Plus,
+Rocket,
+Save,
+Settings2,
+Trash2,
+Truck,
+Upload,
+Users,
+Wallet,
+X,
+} from "lucide-react";
+import { api, type ApiResponse } from "./api";
+import { fileToBase64 } from "@hatch/space-sdk/client";
+import { actionFields } from "@hatch/space-sdk/fields" with { type: "macro" };
+import type { Actions } from "../../server/src/actions";
+import {
+DEFAULT_AFTER,
+DEFAULT_BEFORE,
+DEFAULT_GALLERY_ASSETS,
+Logo,
+Stars,
+fmtBRL,
+fmtDateTime,
+photoList,
+resolveMedia,
+reviewVideoOf,
+type OrderT,
+} from "./lib";
+import { OrderTimeline } from "./Tracking";
+import { useLocale } from "./i18n";
+
+const FIELDS = actionFields<typeof Actions>();
+
+type AdminSettings = ApiResponse<typeof api, "adminLogin">["settings"];
+type DescBlock = AdminSettings["descriptionBlocks"][number];
+
+const inputCls =
+  "w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-[15px] outline-none focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent)]/25";
+const labelCls = "mb-1 block text-sm font-semibold";
+const sectionCls = "rounded-2xl bg-[var(--surface)] p-5 shadow-sm";
+const h2Cls = "font-display text-lg font-extrabold";
+
+function go(hash: string) {
+  window.location.hash = hash;
+}
+
+const STATUS_LABEL: Record<string, string> = {
+  confirmado: "Pedido Confirmado",
+  preparacao: "Em Preparação",
+  enviado: "Pedido Enviado",
+  entregue: "Pedido Entregue",
+};
+
+function OrderAdminCard({
+  order,
+  pin,
+  storeWhatsapp,
+}: {
+  order: OrderT;
+  pin: string;
+  storeWhatsapp: string;
+}) {
+  const queryClient = useQueryClient();
+  const [tracking, setTracking] = useState(order.trackingCode);
+  const [msg, setMsg] = useState("");
+  const update = useMutation({
+    mutationFn: (args: { status: "confirmado" | "preparacao" | "enviado" | "entregue"; trackingCode?: string }) =>
+      api.updateOrderStatus({
+        pin,
+        orderId: order.id,
+        status: args.status,
+        trackingCode: args.trackingCode ?? "",
+      }),
+    onSuccess: (_r, args) => {
+      setMsg(`Status atualizado para ${STATUS_LABEL[args.status]}.`);
+      void queryClient.invalidateQueries({ queryKey: ["admin-orders"] });
+      void queryClient.invalidateQueries({ queryKey: ["order"] });
+    },
+    onError: (e) => setMsg(e instanceof Error ? e.message : "Erro ao atualizar o pedido."),
+  });
+
+  const phoneDigits = order.phone.replace(/\D/g, "");
+  const waNumber = phoneDigits.startsWith("55") ? phoneDigits : `55${phoneDigits}`;
+  const waText = encodeURIComponent(
+    `Olá, ${order.customerName.split(" ")[0]}! Aqui é da VF Shop. Atualização do seu pedido ${order.code}: ${STATUS_LABEL[order.status]}.${order.trackingCode ? ` Código de rastreio: ${order.trackingCode}.` : ""} Qualquer dúvida é só responder por aqui.`,
+  );
+  void storeWhatsapp;
+
+  return (
+    <article className="rounded-2xl bg-[var(--surface)] p-5 shadow-sm">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <p className="font-display text-lg font-black">{order.code}</p>
+          <p className="text-sm text-[var(--dim)]">
+            {fmtDateTime(order.createdAt)} · {order.customerName} · {order.email}
+          </p>
+          <p className="text-sm text-[var(--dim)]">
+            CPF {order.cpf} · WhatsApp {order.phone}
+          </p>
+        </div>
+        <div className="text-right">
+          <p className="font-display text-lg font-black">{fmtBRL(order.totalCents)}</p>
+          <p className="text-sm text-[var(--dim)]">
+            {order.quantity} × produto ·{" "}
+            {order.paymentMethod === "pix"
+              ? "Pix"
+              : order.paymentMethod === "boleto"
+                ? "Boleto"
+                : order.paymentMethod === "paypal"
+                  ? "PayPal"
+                  : order.paymentMethod === "dividido"
+                    ? "Dividido em 2 formas"
+                    : "Cartão"}
+          </p>
+          {order.affiliateCode && (
+            <span className="mt-1 inline-block rounded-full bg-violet-100 px-2.5 py-0.5 text-xs font-bold text-violet-700">
+              Venda de afiliado: {order.affiliateCode}
+            </span>
+          )}
+          <span className="mt-1 inline-block rounded-full bg-[var(--accent)]/10 px-2.5 py-0.5 text-xs font-bold text-[var(--accent)]">
+            {STATUS_LABEL[order.status]}
+          </span>
+        </div>
+      </div>
+      <p className="mt-2 text-sm text-[var(--dim)]">
+        Entrega: {order.street}, {order.number}
+        {order.complement ? ` — ${order.complement}` : ""} · {order.neighborhood} · {order.city}/{order.uf} · CEP {order.cep} · {order.shippingName}
+      </p>
+
+      <div className="mt-4">
+        <OrderTimeline order={order} />
+      </div>
+
+      <div className="mt-5 flex flex-wrap gap-2">
+        <button
+          type="button"
+          disabled={update.isPending || order.status === "preparacao"}
+          onClick={() => update.mutate({ status: "preparacao" })}
+          className="flex min-h-11 items-center gap-2 rounded-full bg-amber-500 px-4 font-display text-sm font-extrabold text-white disabled:opacity-40"
+        >
+          <PackagePlus size={17} /> Marcar como Processando / Em Preparação
+        </button>
+        <button
+          type="button"
+          disabled={update.isPending || order.status === "entregue"}
+          onClick={() => update.mutate({ status: "entregue" })}
+          className="flex min-h-11 items-center gap-2 rounded-full bg-emerald-600 px-4 font-display text-sm font-extrabold text-white disabled:opacity-40"
+        >
+          <PackageCheck size={17} /> Marcar como Entregue
+        </button>
+        <a
+          href={`https://wa.me/${waNumber}?text=${waText}`}
+          target="_blank"
+          rel="noreferrer"
+          className="flex min-h-11 items-center gap-2 rounded-full bg-[#25d366] px-4 font-display text-sm font-extrabold text-white"
+        >
+          <MessageCircle size={17} /> Avisar no WhatsApp
+        </a>
+      </div>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <label htmlFor={`track-${order.id}`} className="sr-only">
+          Código de rastreio do pedido {order.code}
+        </label>
+        <input {...FIELDS.updateOrderStatus.trackingCode}
+          id={`track-${order.id}`}
+          value={tracking}
+          onChange={(e) => setTracking(e.target.value)}
+          placeholder="Cole o código de rastreio (Correios/transportadora)"
+          className={`${inputCls} min-w-[220px] flex-1`}
+        />
+        <button
+          type="button"
+          disabled={update.isPending || order.status === "enviado"}
+          onClick={() => update.mutate({ status: "enviado", trackingCode: tracking })}
+          className="flex min-h-11 items-center gap-2 rounded-full bg-[var(--accent)] px-4 font-display text-sm font-extrabold text-white disabled:opacity-40"
+        >
+          <Truck size={17} /> Despachar Pedido
+        </button>
+      </div>
+      {msg && <p className="mt-2 text-sm font-semibold text-emerald-700">{msg}</p>}
+    </article>
+  );
+}
+
+/**
+ * Prepara um arquivo de imagem escolhido da galeria/aparelho para envio:
+ * GIFs vão como estão (para não perder a animação); as demais fotos são
+ * reduzidas para no máximo 1600px e convertidas para JPEG, para o envio
+ * ficar leve mesmo com fotos grandes de celular.
+ */
+async function prepareImageFile(
+  file: File,
+): Promise<{ dataBase64: string; mimeType: "image/jpeg" | "image/png" | "image/webp" | "image/gif" }> {
+  if (file.type === "image/gif") {
+    const r = await fileToBase64(file);
+    return { dataBase64: r.dataBase64, mimeType: "image/gif" };
+  }
+  try {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error("load"));
+        el.src = url;
+      });
+      const maxSide = 1600;
+      const scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+      if (scale < 1 || file.size > 1_500_000) {
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+        canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+        const cx = canvas.getContext("2d");
+        if (cx) {
+          cx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          const blob = await new Promise<Blob | null>((resolve) =>
+            canvas.toBlob(resolve, "image/jpeg", 0.87),
+          );
+          if (blob) {
+            const r = await fileToBase64(blob);
+            return { dataBase64: r.dataBase64, mimeType: "image/jpeg" };
+          }
+        }
+      }
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  } catch {
+    /* cai para o envio do arquivo original abaixo */
+  }
+  const r = await fileToBase64(file);
+  const mime = ["image/jpeg", "image/png", "image/webp", "image/gif"].includes(r.mimeType)
+    ? (r.mimeType as "image/jpeg" | "image/png" | "image/webp" | "image/gif")
+    : "image/jpeg";
+  return { dataBase64: r.dataBase64, mimeType: mime };
+}
+
+/**
+ * Controles para adicionar imagens de duas formas: enviando arquivos da
+ * galeria/aparelho (upload pela mídia do aparelho) ou colando o link (URL)
+ * de uma imagem. Usado nas fotos do produto, no Antes/Depois, nos blocos
+ * da descrição e nas fotos das avaliações.
+ */
+function ImagePicker({
+  pin,
+  onAdd,
+  multiple = true,
+  idPrefix,
+}: {
+  pin: string;
+  onAdd: (urls: string[]) => void;
+  multiple?: boolean;
+  idPrefix: string;
+}) {
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [link, setLink] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+
+  const handleFiles = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    setErr("");
+    setBusy(true);
+    try {
+      const urls: string[] = [];
+      for (const file of Array.from(files)) {
+        if (!file.type.startsWith("image/")) {
+          throw new Error(`“${file.name}” não é uma imagem.`);
+        }
+        const prepared = await prepareImageFile(file);
+        const r = await api.uploadAdminImage({
+          pin,
+          dataBase64: prepared.dataBase64,
+          mimeType: prepared.mimeType,
+        });
+        urls.push(r.url);
+        if (!multiple) break;
+      }
+      if (urls.length > 0) onAdd(urls);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Não foi possível enviar a imagem.");
+    } finally {
+      setBusy(false);
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  };
+
+  const addByLink = () => {
+    const v = link.trim();
+    if (!v) return;
+    onAdd([v]);
+    setLink("");
+    setErr("");
+  };
+
+  return (
+    <div className="mt-2 space-y-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <label
+          htmlFor={`${idPrefix}-file`}
+          className={`font-display flex min-h-11 cursor-pointer items-center gap-2 rounded-full bg-[var(--accent)] px-4 text-sm font-extrabold text-white ${busy ? "pointer-events-none opacity-60" : ""}`}
+        >
+          <Upload size={16} /> {busy ? "Enviando…" : "Enviar da galeria / aparelho"}
+        </label>
+        <input
+          ref={fileRef}
+          id={`${idPrefix}-file`}
+          type="file"
+          accept="image/*"
+          multiple={multiple}
+          className="sr-only"
+          aria-label="Escolher imagem da galeria ou do aparelho"
+          onChange={(e) => void handleFiles(e.target.files)}
+        />
+        <span className="text-xs text-[var(--dim)]">JPG, PNG, WebP ou GIF (até 10 MB)</span>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <label htmlFor={`${idPrefix}-link`} className="sr-only">
+          Colar link (URL) da imagem
+        </label>
+        <input
+          id={`${idPrefix}-link`}
+          value={link}
+          onChange={(e) => setLink(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              addByLink();
+            }
+          }}
+          placeholder="Ou cole o link da imagem: https://…/foto.jpg"
+          maxLength={2000}
+          className={`${inputCls} min-w-[220px] flex-1`}
+        />
+        <button
+          type="button"
+          onClick={addByLink}
+          disabled={!link.trim()}
+          className="font-display flex min-h-11 items-center gap-1.5 rounded-full border-2 border-[var(--accent)] px-4 text-sm font-extrabold text-[var(--accent)] disabled:opacity-40"
+        >
+          <Link2 size={15} /> Adicionar por link
+        </button>
+      </div>
+      {err && (
+        <p role="alert" className="text-sm font-semibold text-red-600">
+          {err}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Lista de imagens com pré-visualização, reordenação (setas) e remoção,
+ * mais os controles de upload/link para adicionar novas sem apagar as
+ * que já existem.
+ */
+function ImageListEditor({
+  pin,
+  values,
+  onChange,
+  idPrefix,
+}: {
+  pin: string;
+  values: string[];
+  onChange: (next: string[]) => void;
+  idPrefix: string;
+}) {
+  const move = (i: number, dir: -1 | 1) => {
+    const j = i + dir;
+    if (j < 0 || j >= values.length) return;
+    const arr = [...values];
+    const a = arr[i];
+    const b = arr[j];
+    if (a === undefined || b === undefined) return;
+    arr[i] = b;
+    arr[j] = a;
+    onChange(arr);
+  };
+  return (
+    <div>
+      {values.length === 0 ? (
+        <p className="text-sm text-[var(--dim)]">Nenhuma imagem ainda — envie da galeria ou cole um link abaixo.</p>
+      ) : (
+        <div className="flex flex-wrap gap-3">
+          {values.map((v, i) => (
+            <div key={`${v}-${i}`} className="w-[104px]">
+              <div className="relative h-[104px] w-[104px] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--space-surface-alt)]">
+                <img
+                  src={resolveMedia(v)}
+                  alt={`Imagem ${i + 1}`}
+                  className="h-full w-full object-cover"
+                  loading="lazy"
+                />
+                <button
+                  type="button"
+                  aria-label={`Remover imagem ${i + 1}`}
+                  onClick={() => onChange(values.filter((_, j) => j !== i))}
+                  className="absolute right-1 top-1 flex h-7 w-7 items-center justify-center rounded-full bg-black/60 text-white"
+                >
+                  <X size={14} />
+                </button>
+                <span className="absolute bottom-1 left-1 rounded-full bg-black/60 px-2 py-0.5 text-[11px] font-bold text-white">
+                  {i + 1}
+                </span>
+              </div>
+              <div className="mt-1 flex justify-center gap-1">
+                <button
+                  type="button"
+                  aria-label={`Mover imagem ${i + 1} para trás`}
+                  disabled={i === 0}
+                  onClick={() => move(i, -1)}
+                  className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border)] disabled:opacity-30"
+                >
+                  <ArrowLeft size={14} />
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Mover imagem ${i + 1} para frente`}
+                  disabled={i === values.length - 1}
+                  onClick={() => move(i, 1)}
+                  className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border)] disabled:opacity-30"
+                >
+                  <ArrowRight size={14} />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      <ImagePicker
+        pin={pin}
+        idPrefix={idPrefix}
+        onAdd={(urls) => onChange([...values, ...urls])}
+      />
+    </div>
+  );
+}
+
+/**
+ * Campo de imagem única (Antes/Depois): pré-visualização da imagem atual
+ * (ou da padrão), upload da galeria, colar link ou digitar a URL, e botão
+ * para voltar à imagem padrão.
+ */
+function SingleImageEditor({
+  pin,
+  value,
+  onChange,
+  idPrefix,
+  label,
+  defaultPreview,
+  fieldProps,
+}: {
+  pin: string;
+  value: string;
+  onChange: (v: string) => void;
+  idPrefix: string;
+  label: string;
+  defaultPreview: string;
+  fieldProps?: Record<string, unknown>;
+}) {
+  return (
+    <div>
+      <span className={labelCls}>{label}</span>
+      <div className="flex items-start gap-3">
+        <img
+          src={value.trim() ? resolveMedia(value.trim()) : defaultPreview}
+          alt={`Pré-visualização: ${label}`}
+          className="h-24 w-24 shrink-0 rounded-xl border border-[var(--border)] object-cover"
+          loading="lazy"
+        />
+        <div className="min-w-0 flex-1">
+          <label htmlFor={idPrefix} className="sr-only">
+            {label} — URL da imagem
+          </label>
+          <input
+            {...fieldProps}
+            id={idPrefix}
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            placeholder="https://…/imagem.jpg"
+            className={inputCls}
+          />
+          <p className="mt-1 text-xs text-[var(--dim)]">
+            {value.trim() ? "Imagem personalizada em uso." : "Vazio = imagem padrão da loja."}
+          </p>
+          {value.trim() && (
+            <button
+              type="button"
+              onClick={() => onChange("")}
+              className="mt-1 min-h-9 rounded-full border-2 border-[var(--border)] px-3 text-xs font-bold text-[var(--dim)]"
+            >
+              Voltar à imagem padrão
+            </button>
+          )}
+        </div>
+      </div>
+      <ImagePicker
+        pin={pin}
+        idPrefix={`${idPrefix}-picker`}
+        multiple={false}
+        onAdd={(urls) => {
+          const first = urls[0];
+          if (first) onChange(first);
+        }}
+      />
+    </div>
+  );
+}
+
+function SettingsForm({ pin, initial }: { pin: string; initial: AdminSettings }) {
+  const { t } = useLocale();
+  const queryClient = useQueryClient();
+  const [s, setS] = useState<AdminSettings>(initial);
+  // Fotos do produto: quando a loja ainda usa a galeria padrão (photos
+  // vazio), o editor começa com as fotos padrão já existentes, para o
+  // dono poder ver, reordenar e manter todas ao adicionar novas imagens
+  // por upload ou por link — nada que já existe é removido.
+  const [photosList, setPhotosList] = useState<string[]>(
+    initial.photos.length > 0 ? [...initial.photos] : [...DEFAULT_GALLERY_ASSETS],
+  );
+  const [newPin, setNewPin] = useState("");
+  const [msg, setMsg] = useState("");
+  const set = <K extends keyof AdminSettings>(k: K, v: AdminSettings[K]) =>
+    setS((prev) => ({ ...prev, [k]: v }));
+
+  const save = useMutation({
+    mutationFn: () =>
+      api.updateSettings({
+        pin,
+        settings: {
+          ...s,
+          photos: photosList.map((x) => x.trim()).filter(Boolean),
+          newPin,
+        },
+      }),
+    onSuccess: () => {
+      setMsg("Configurações salvas com sucesso.");
+      void queryClient.invalidateQueries({ queryKey: ["store"] });
+    },
+    onError: (e) => setMsg(e instanceof Error ? e.message : "Erro ao salvar."),
+  });
+
+  const setBlock = (i: number, block: DescBlock) =>
+    set("descriptionBlocks", s.descriptionBlocks.map((b, j) => (j === i ? block : b)));
+  const moveBlock = (i: number, dir: -1 | 1) => {
+    const arr = [...s.descriptionBlocks];
+    const j = i + dir;
+    if (j < 0 || j >= arr.length) return;
+    const tmp = arr[i];
+    const other = arr[j];
+    if (!tmp || !other) return;
+    arr[i] = other;
+    arr[j] = tmp;
+    set("descriptionBlocks", arr);
+  };
+
+  return (
+    <div className="space-y-4">
+      <section className={sectionCls}>
+        <h2 className={h2Cls}>Produto e preços</h2>
+        <div className="mt-4 space-y-4">
+          <div>
+            <label htmlFor="s-title" className={labelCls}>Título do produto</label>
+            <input {...FIELDS.updateSettings.settings.productTitle} id="s-title" value={s.productTitle} onChange={(e) => set("productTitle", e.target.value)} className={inputCls} />
+          </div>
+          <div>
+            <label htmlFor="s-subtitle" className={labelCls}>Subtítulo</label>
+            <input {...FIELDS.updateSettings.settings.productSubtitle} id="s-subtitle" value={s.productSubtitle} onChange={(e) => set("productSubtitle", e.target.value)} className={inputCls} />
+          </div>
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+            <div>
+              <label htmlFor="s-price" className={labelCls}>Preço (R$)</label>
+              <input {...FIELDS.updateSettings.settings.priceCents} id="s-price" type="number" value={s.priceCents / 100} onChange={(e) => set("priceCents", Math.round(Number(e.target.value) * 100))} className={inputCls} />
+            </div>
+            <div>
+              <label htmlFor="s-compare" className={labelCls}>Preço “de” (R$)</label>
+              <input {...FIELDS.updateSettings.settings.compareAtCents} id="s-compare" type="number" value={s.compareAtCents / 100} onChange={(e) => set("compareAtCents", Math.round(Number(e.target.value) * 100))} className={inputCls} />
+            </div>
+            <div>
+              <label htmlFor="s-pix" className={labelCls}>Desconto Pix (%)</label>
+              <input {...FIELDS.updateSettings.settings.pixDiscountPercent} id="s-pix" type="number" value={s.pixDiscountPercent} onChange={(e) => set("pixDiscountPercent", Number(e.target.value))} className={inputCls} />
+            </div>
+            <div>
+              <label htmlFor="s-stock" className={labelCls}>Estoque exibido</label>
+              <input {...FIELDS.updateSettings.settings.stockLeft} id="s-stock" type="number" value={s.stockLeft} onChange={(e) => set("stockLeft", Number(e.target.value))} className={inputCls} />
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label htmlFor="s-countdown" className={labelCls}>Cronômetro da oferta (min)</label>
+              <input {...FIELDS.updateSettings.settings.countdownMinutes} id="s-countdown" type="number" value={s.countdownMinutes} onChange={(e) => set("countdownMinutes", Number(e.target.value))} className={inputCls} />
+            </div>
+            <div>
+              <label htmlFor="s-whats" className={labelCls}>WhatsApp da loja (opcional)</label>
+              <input {...FIELDS.updateSettings.settings.whatsapp} id="s-whats" value={s.whatsapp} onChange={(e) => set("whatsapp", e.target.value)} placeholder="5511999999999" className={inputCls} />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className={sectionCls}>
+        <h2 className={h2Cls}>Fotos e Antes/Depois</h2>
+        <div className="mt-4 space-y-5">
+          <div>
+            <span className={labelCls}>Fotos do produto (na ordem da galeria da página de vendas)</span>
+            <p className="mb-2 text-sm text-[var(--dim)]">
+              Envie imagens da sua galeria ou do aparelho, ou cole o link de uma imagem.
+              Use as setas para mudar a ordem. As fotos que já existem continuam — nada é apagado sozinho.
+            </p>
+            <ImageListEditor
+              pin={pin}
+              idPrefix="s-photos"
+              values={photosList}
+              onChange={setPhotosList}
+            />
+          </div>
+          <div className="grid grid-cols-1 gap-5 border-t border-[var(--border)] pt-4 lg:grid-cols-2">
+            <SingleImageEditor
+              pin={pin}
+              idPrefix="s-before"
+              label="Imagem “Antes”"
+              value={s.beforeUrl}
+              onChange={(v) => set("beforeUrl", v)}
+              defaultPreview={DEFAULT_BEFORE}
+              fieldProps={FIELDS.updateSettings.settings.beforeUrl}
+            />
+            <SingleImageEditor
+              pin={pin}
+              idPrefix="s-after"
+              label="Imagem “Depois”"
+              value={s.afterUrl}
+              onChange={(v) => set("afterUrl", v)}
+              defaultPreview={DEFAULT_AFTER}
+              fieldProps={FIELDS.updateSettings.settings.afterUrl}
+            />
+          </div>
+          <p className="text-xs text-[var(--dim)]">
+            Ao salvar uma imagem personalizada de Antes/Depois, ela passa a ser a comparação exibida
+            na página de vendas; voltando à padrão, as comparações atuais (fogão, cerâmica, vidro, piso,
+            rodas, banco, motor e sofá) voltam a aparecer.
+          </p>
+        </div>
+      </section>
+
+      <section className={sectionCls}>
+        <h2 className={h2Cls}>Descrição do produto (textos e mídias)</h2>
+        <p className="mt-1 text-sm text-[var(--dim)]">
+          Blocos de imagem aceitam URLs .gif, .png, .jpg e .webp — GIFs animados são exibidos animados.
+          Em cada bloco de imagem você pode enviar uma foto da galeria/aparelho ou colar o link dela.
+          Você também pode usar os atalhos asset:hero, asset:speeds, asset:battery, asset:heads,
+          asset:rotation, asset:sizes, asset:uses, asset:specs e asset:vs-clean para as fotos enviadas.
+        </p>
+        <div className="mt-4 space-y-3">
+          {s.descriptionBlocks.map((b, i) => (
+            <div key={i} className="rounded-xl border border-[var(--border)] p-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <label htmlFor={`block-type-${i}`} className="sr-only">Tipo do bloco {i + 1}</label>
+                <select
+                  id={`block-type-${i}`}
+                  value={b.type}
+                  onChange={(e) => setBlock(i, { ...b, type: e.target.value as DescBlock["type"] })}
+                  className="rounded-lg border border-[var(--border)] px-2.5 py-2 text-sm font-semibold"
+                >
+                  <option value="heading">Título</option>
+                  <option value="text">Texto</option>
+                  <option value="image">Imagem / GIF</option>
+                </select>
+                <span className="ml-auto flex gap-1">
+                  <button type="button" aria-label={`Mover bloco ${i + 1} para cima`} onClick={() => moveBlock(i, -1)} className="flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border)]">
+                    <ArrowUp size={16} />
+                  </button>
+                  <button type="button" aria-label={`Mover bloco ${i + 1} para baixo`} onClick={() => moveBlock(i, 1)} className="flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border)]">
+                    <ArrowDown size={16} />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Excluir bloco ${i + 1}`}
+                    onClick={() => set("descriptionBlocks", s.descriptionBlocks.filter((_, j) => j !== i))}
+                    className="flex h-9 w-9 items-center justify-center rounded-lg border border-red-200 text-red-600"
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                </span>
+              </div>
+              <label htmlFor={`block-content-${i}`} className="sr-only">Conteúdo do bloco {i + 1}</label>
+              <textarea {...FIELDS.updateSettings.settings.descriptionBlocks.content}
+                id={`block-content-${i}`}
+                value={b.content}
+                onChange={(e) => setBlock(i, { ...b, content: e.target.value })}
+                rows={b.type === "text" ? 3 : 1}
+                placeholder={b.type === "image" ? "https://…/midia.gif ou asset:hero" : "Texto do bloco"}
+                className={`${inputCls} mt-2`}
+              />
+              {b.type === "image" && (
+                <div className="mt-2">
+                  {b.content.trim() && (
+                    <img
+                      src={resolveMedia(b.content.trim())}
+                      alt={`Pré-visualização do bloco de imagem ${i + 1}`}
+                      className="mb-1 max-h-44 rounded-xl border border-[var(--border)] object-contain"
+                      loading="lazy"
+                    />
+                  )}
+                  <ImagePicker
+                    pin={pin}
+                    idPrefix={`block-${i}`}
+                    multiple={false}
+                    onAdd={(urls) => {
+                      const first = urls[0];
+                      if (first) setBlock(i, { ...b, content: first });
+                    }}
+                  />
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {(["heading", "text", "image"] as const).map((t) => (
+            <button
+              key={t}
+              type="button"
+              onClick={() => set("descriptionBlocks", [...s.descriptionBlocks, { type: t, content: "" }])}
+              className="flex min-h-10 items-center gap-1.5 rounded-full border-2 border-[var(--accent)] px-3.5 text-sm font-bold text-[var(--accent)]"
+            >
+              <Plus size={15} /> {t === "heading" ? "Título" : t === "text" ? "Texto" : "Imagem/GIF"}
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <section className={sectionCls}>
+        <h2 className={h2Cls}>Cupons, desconto progressivo e frete</h2>
+        <div className="mt-4 space-y-3">
+          <p className={labelCls}>Desconto progressivo por quantidade (1 / 2 / 3 unidades)</p>
+          <p className="text-sm text-[var(--dim)]">
+            O maior desconto cuja quantidade mínima o cliente atingiu é aplicado sobre o subtotal,
+            antes do cupom. Ex.: 1 un. = 0%, 2 un. = 10%, 3 un. = 20%.
+          </p>
+          {s.quantityTiers.map((t, i) => (
+            <div key={i} className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-semibold">A partir de</span>
+              <label htmlFor={`tier-qty-${i}`} className="sr-only">Quantidade mínima da faixa {i + 1}</label>
+              <input {...FIELDS.updateSettings.settings.quantityTiers.minQty}
+                id={`tier-qty-${i}`}
+                type="number"
+                value={t.minQty}
+                onChange={(e) => set("quantityTiers", s.quantityTiers.map((x, j) => (j === i ? { ...x, minQty: Number(e.target.value) } : x)))}
+                className={`${inputCls} max-w-[80px]`}
+              />
+              <span className="text-sm font-semibold">{t.minQty === 1 ? "unidade" : "unidades"}:</span>
+              <label htmlFor={`tier-pct-${i}`} className="sr-only">Percentual da faixa {i + 1}</label>
+              <input {...FIELDS.updateSettings.settings.quantityTiers.percent}
+                id={`tier-pct-${i}`}
+                type="number"
+                value={t.percent}
+                onChange={(e) => set("quantityTiers", s.quantityTiers.map((x, j) => (j === i ? { ...x, percent: Number(e.target.value) } : x)))}
+                className={`${inputCls} max-w-[100px]`}
+              />
+              <span className="text-sm font-semibold">% OFF</span>
+              <button
+                type="button"
+                aria-label={`Excluir faixa de ${t.minQty} unidades`}
+                onClick={() => set("quantityTiers", s.quantityTiers.filter((_, j) => j !== i))}
+                className="flex h-10 w-10 items-center justify-center rounded-lg border border-red-200 text-red-600"
+              >
+                <Trash2 size={16} />
+              </button>
+            </div>
+          ))}
+          <button
+            type="button"
+            onClick={() => set("quantityTiers", [...s.quantityTiers, { minQty: s.quantityTiers.length + 1, percent: 0 }])}
+            className="flex min-h-10 items-center gap-1.5 rounded-full border-2 border-[var(--accent)] px-3.5 text-sm font-bold text-[var(--accent)]"
+          >
+            <Plus size={15} /> Nova faixa de quantidade
+          </button>
+
+          <p className={`${labelCls} pt-3`}>Cupons de desconto</p>
+          {s.coupons.map((c, i) => (
+            <div key={i} className="flex flex-wrap items-center gap-2">
+              <label htmlFor={`coupon-code-${i}`} className="sr-only">Código do cupom {i + 1}</label>
+              <input {...FIELDS.updateSettings.settings.coupons.code}
+                id={`coupon-code-${i}`}
+                value={c.code}
+                onChange={(e) => set("coupons", s.coupons.map((x, j) => (j === i ? { ...x, code: e.target.value.toUpperCase() } : x)))}
+                className={`${inputCls} max-w-[200px]`}
+                placeholder="CUPOM10"
+              />
+              <label htmlFor={`coupon-pct-${i}`} className="sr-only">Percentual do cupom {i + 1}</label>
+              <input {...FIELDS.updateSettings.settings.coupons.percent}
+                id={`coupon-pct-${i}`}
+                type="number"
+                value={c.percent}
+                onChange={(e) => set("coupons", s.coupons.map((x, j) => (j === i ? { ...x, percent: Number(e.target.value) } : x)))}
+                className={`${inputCls} max-w-[100px]`}
+              />
+              <span className="text-sm font-semibold">% OFF</span>
+              <button
+                type="button"
+                aria-label={`Excluir cupom ${c.code}`}
+                onClick={() => set("coupons", s.coupons.filter((_, j) => j !== i))}
+                className="flex h-10 w-10 items-center justify-center rounded-lg border border-red-200 text-red-600"
+              >
+                <Trash2 size={16} />
+              </button>
+            </div>
+          ))}
+          <button
+            type="button"
+            onClick={() => set("coupons", [...s.coupons, { code: "", percent: 10 }])}
+            className="flex min-h-10 items-center gap-1.5 rounded-full border-2 border-[var(--accent)] px-3.5 text-sm font-bold text-[var(--accent)]"
+          >
+            <Plus size={15} /> Novo cupom
+          </button>
+
+          <p className={`${labelCls} pt-3`}>Opções de frete</p>
+          {s.shippingOptions.map((o, i) => (
+            <div key={o.id} className="flex flex-wrap items-center gap-2">
+              <label htmlFor={`ship-name-${i}`} className="sr-only">Nome do frete {i + 1}</label>
+              <input {...FIELDS.updateSettings.settings.shippingOptions.name}
+                id={`ship-name-${i}`}
+                value={o.name}
+                onChange={(e) => set("shippingOptions", s.shippingOptions.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))}
+                className={`${inputCls} max-w-[200px]`}
+              />
+              <label htmlFor={`ship-price-${i}`} className="sr-only">Preço do frete {i + 1} em reais</label>
+              <input {...FIELDS.updateSettings.settings.shippingOptions.priceCents}
+                id={`ship-price-${i}`}
+                type="number"
+                value={o.priceCents / 100}
+                onChange={(e) => set("shippingOptions", s.shippingOptions.map((x, j) => (j === i ? { ...x, priceCents: Math.round(Number(e.target.value) * 100) } : x)))}
+                className={`${inputCls} max-w-[110px]`}
+              />
+              <label htmlFor={`ship-eta-${i}`} className="sr-only">Prazo do frete {i + 1}</label>
+              <input {...FIELDS.updateSettings.settings.shippingOptions.eta}
+                id={`ship-eta-${i}`}
+                value={o.eta}
+                onChange={(e) => set("shippingOptions", s.shippingOptions.map((x, j) => (j === i ? { ...x, eta: e.target.value } : x)))}
+                className={`${inputCls} max-w-[180px]`}
+                placeholder="5 a 8 dias úteis"
+              />
+              {s.shippingOptions.length > 1 && (
+                <button
+                  type="button"
+                  aria-label={`Excluir frete ${o.name}`}
+                  onClick={() => set("shippingOptions", s.shippingOptions.filter((_, j) => j !== i))}
+                  className="flex h-10 w-10 items-center justify-center rounded-lg border border-red-200 text-red-600"
+                >
+                  <Trash2 size={16} />
+                </button>
+              )}
+            </div>
+          ))}
+          <button
+            type="button"
+            onClick={() =>
+              set("shippingOptions", [
+                ...s.shippingOptions,
+                { id: `frete-${Date.now().toString(36)}`, name: "Nova opção", priceCents: 0, eta: "3 a 5 dias úteis" },
+              ])
+            }
+            className="flex min-h-10 items-center gap-1.5 rounded-full border-2 border-[var(--accent)] px-3.5 text-sm font-bold text-[var(--accent)]"
+          >
+            <Plus size={15} /> Nova opção de frete
+          </button>
+        </div>
+      </section>
+
+      <section className={sectionCls}>
+        <h2 className={h2Cls}>{t("admin.supTitle")}</h2>
+        <p className="mt-1 text-sm text-[var(--dim)]">
+          {t("admin.supSub")}
+        </p>
+        <div className="mt-4 space-y-5">
+          {(
+            [
+              {
+                key: "aliexpress",
+                name: "AliExpress",
+                scope: "Internacional — Estados Unidos, Europa e mundo",
+                keyLabel: "App Key (chave do aplicativo)",
+                secretLabel: "App Secret",
+                storeLabel: "ID da loja / afiliado (opcional)",
+              },
+              {
+                key: "cj",
+                name: "CJ Dropshipping",
+                scope: "Nacional e internacional — Estados Unidos, Europa e mundo",
+                keyLabel: "Chave de API (API Key)",
+                secretLabel: "Senha da API / Secret",
+                storeLabel: "E-mail da conta CJ (opcional)",
+              },
+              {
+                key: "dropi",
+                name: "Dropi",
+                scope: "Brasil e internacional",
+                keyLabel: "Token de acesso (API Token)",
+                secretLabel: "Chave secreta",
+                storeLabel: "ID da loja (opcional)",
+              },
+            ] as const
+          ).map((sup) => {
+            const cred = s.suppliers[sup.key];
+            const setCred = (patch: Partial<typeof cred>) =>
+              set("suppliers", {
+                ...s.suppliers,
+                [sup.key]: { ...cred, ...patch },
+              });
+            return (
+              <div key={sup.key} className="rounded-xl border border-[var(--border)] p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-display font-extrabold">{sup.name}</p>
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${cred.enabled ? "bg-emerald-50 text-emerald-700" : "bg-gray-100 text-gray-500"}`}
+                  >
+                    {cred.enabled ? t("admin.supOn") : t("admin.supOff")}
+                  </span>
+                </div>
+                <p className="mt-0.5 text-sm text-[var(--dim)]">{sup.scope}</p>
+                <label className="mt-3 flex min-h-11 cursor-pointer items-center gap-2.5 text-sm font-semibold">
+                  <input
+                    type="checkbox"
+                    checked={cred.enabled}
+                    onChange={(e) => setCred({ enabled: e.target.checked })}
+                    className="h-5 w-5 accent-[#0b7ab8]"
+                  />
+                  {t("admin.supActivate", { name: sup.name })}
+                </label>
+                <div className="mt-2 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div>
+                    <label htmlFor={`sup-${sup.key}-key`} className={labelCls}>{sup.keyLabel}</label>
+                    <input id={`sup-${sup.key}-key`} value={cred.apiKey} onChange={(e) => setCred({ apiKey: e.target.value })} className={inputCls} autoComplete="off" />
+                  </div>
+                  <div>
+                    <label htmlFor={`sup-${sup.key}-secret`} className={labelCls}>{sup.secretLabel}</label>
+                    <input id={`sup-${sup.key}-secret`} type="password" value={cred.apiSecret} onChange={(e) => setCred({ apiSecret: e.target.value })} placeholder="Deixe vazio para manter o atual" className={inputCls} autoComplete="off" />
+                  </div>
+                </div>
+                <div className="mt-4">
+                  <label htmlFor={`sup-${sup.key}-store`} className={labelCls}>{sup.storeLabel}</label>
+                  <input id={`sup-${sup.key}-store`} value={cred.storeId} onChange={(e) => setCred({ storeId: e.target.value })} className={inputCls} autoComplete="off" />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        <div className="mt-5 max-w-[260px]">
+          <label htmlFor="s-commission" className={labelCls}>
+            {t("admin.defaultCommission")}
+          </label>
+          <input {...FIELDS.updateSettings.settings.defaultCommissionPercent} id="s-commission" type="number" value={s.defaultCommissionPercent} onChange={(e) => set("defaultCommissionPercent", Number(e.target.value))} className={inputCls} />
+          <p className="mt-1 text-xs text-[var(--dim)]">
+            {t("admin.defaultCommissionNote")}
+          </p>
+        </div>
+        <div className="mt-5 max-w-[260px]">
+          <label htmlFor="s-fee" className={labelCls}>
+            Taxa descontada das vendas de afiliados (%)
+          </label>
+          <input {...FIELDS.updateSettings.settings.feePercent} id="s-fee" type="number" value={s.feePercent} onChange={(e) => set("feePercent", Number(e.target.value))} className={inputCls} />
+          <p className="mt-1 text-xs text-[var(--dim)]">
+            Em cada venda de afiliado: ele ganha o adicional de preço dele +
+            a comissão dele − esta taxa. O seu lucro (preço base − comissão)
+            aparece no painel Visão geral, em “Lucro do dono (afiliados)”, e
+            a conta completa de cada produto aparece no painel do afiliado.
+          </p>
+        </div>
+      </section>
+
+      <section className={sectionCls}>
+        <h2 className={h2Cls}>{t("admin.footerTitle")}</h2>
+        <p className="mt-1 text-sm text-[var(--dim)]">{t("admin.footerSub")}</p>
+        <div className="mt-4 space-y-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label htmlFor="s-footercnpj" className={labelCls}>{t("admin.footerCnpj")}</label>
+              <input {...FIELDS.updateSettings.settings.footerCnpj} id="s-footercnpj" value={s.footerCnpj} onChange={(e) => set("footerCnpj", e.target.value)} placeholder="00.000.000/0000-00" className={inputCls} />
+            </div>
+            <div>
+              <label htmlFor="s-footeraddress" className={labelCls}>{t("admin.footerAddress")}</label>
+              <input {...FIELDS.updateSettings.settings.footerAddress} id="s-footeraddress" value={s.footerAddress} onChange={(e) => set("footerAddress", e.target.value)} placeholder="Ex.: Endereço: Curitiba - PR" className={inputCls} />
+            </div>
+          </div>
+          <div className="space-y-1">
+            <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm font-semibold">
+              <input type="checkbox" checked={s.footerShowReclameAqui} onChange={(e) => set("footerShowReclameAqui", e.target.checked)} className="h-5 w-5 accent-[#0b7ab8]" />
+              {t("admin.footerReclame")}
+            </label>
+            <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm font-semibold">
+              <input type="checkbox" checked={s.footerShowGoogleSafe} onChange={(e) => set("footerShowGoogleSafe", e.target.checked)} className="h-5 w-5 accent-[#0b7ab8]" />
+              {t("admin.footerGoogle")}
+            </label>
+            <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm font-semibold">
+              <input type="checkbox" checked={s.footerShowNorton} onChange={(e) => set("footerShowNorton", e.target.checked)} className="h-5 w-5 accent-[#0b7ab8]" />
+              {t("admin.footerNorton")}
+            </label>
+            <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm font-semibold">
+              <input type="checkbox" checked={s.showStoryBubble} onChange={(e) => set("showStoryBubble", e.target.checked)} className="h-5 w-5 accent-[#0b7ab8]" />
+              {t("admin.storyToggle")}
+            </label>
+          </div>
+        </div>
+      </section>
+
+      <section className={sectionCls}>
+        <h2 className={h2Cls}>{t("admin.mpTitle")}</h2>
+        <div className="mt-4 space-y-4">
+          <div>
+            <label htmlFor="s-usdrate" className={labelCls}>{t("admin.usdRate")}</label>
+            <input {...FIELDS.updateSettings.settings.usdRate} id="s-usdrate" type="number" step="0.01" value={s.usdRate} onChange={(e) => set("usdRate", Number(e.target.value))} className={`${inputCls} max-w-[220px]`} />
+            <p className="mt-1 text-xs text-[var(--dim)]">{t("admin.usdRateNote")}</p>
+          </div>
+          <div>
+            <label htmlFor="s-ppid" className={labelCls}>{t("admin.ppClientId")}</label>
+            <input {...FIELDS.updateSettings.settings.paypalClientId} id="s-ppid" value={s.paypalClientId} onChange={(e) => set("paypalClientId", e.target.value)} placeholder="Ex.: Axxxxxxxxxxxxxxxxx" className={inputCls} />
+          </div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label htmlFor="s-ppsecret" className={labelCls}>{t("admin.ppSecret")}</label>
+              <input {...FIELDS.updateSettings.settings.paypalSecret} id="s-ppsecret" type="password" value={s.paypalSecret} onChange={(e) => set("paypalSecret", e.target.value)} placeholder="Deixe vazio para manter o atual" className={inputCls} />
+            </div>
+            <div>
+              <label htmlFor="s-ppenv" className={labelCls}>{t("admin.ppEnv")}</label>
+              <select id="s-ppenv" value={s.paypalEnv} onChange={(e) => set("paypalEnv", e.target.value as "sandbox" | "live")} className={inputCls}>
+                <option value="sandbox">{t("admin.ppSandbox")}</option>
+                <option value="live">{t("admin.ppLive")}</option>
+              </select>
+            </div>
+          </div>
+          <p className="text-xs text-[var(--dim)]">{t("admin.ppNote")}</p>
+          <div>
+            <label htmlFor="s-mppub" className={labelCls}>Public Key do Mercado Pago</label>
+            <input {...FIELDS.updateSettings.settings.mpPublicKey} id="s-mppub" value={s.mpPublicKey} onChange={(e) => set("mpPublicKey", e.target.value)} placeholder="APP_USR-…" className={inputCls} />
+          </div>
+          <div>
+            <label htmlFor="s-mptoken" className={labelCls}>Access Token do Mercado Pago</label>
+            <input {...FIELDS.updateSettings.settings.mpAccessToken} id="s-mptoken" type="password" value={s.mpAccessToken} onChange={(e) => set("mpAccessToken", e.target.value)} placeholder="Deixe vazio para manter o token atual" className={inputCls} />
+            <p className="mt-1 text-xs text-[var(--dim)]">
+              Com o Access Token salvo, o serviço de pagamento passa a operar via Mercado Pago (Pix, cartão e boleto) sem mudar nada no checkout.
+            </p>
+          </div>
+          <div>
+            <label htmlFor="s-newpin" className={labelCls}>Novo PIN do Admin (opcional)</label>
+            <input {...FIELDS.updateSettings.settings.newPin} id="s-newpin" type="password" value={newPin} onChange={(e) => setNewPin(e.target.value)} placeholder="Deixe vazio para manter o PIN atual" className={inputCls} />
+          </div>
+        </div>
+      </section>
+
+      {msg && (
+        <p className="rounded-xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-700">{msg}</p>
+      )}
+      <button
+        type="button"
+        disabled={save.isPending}
+        onClick={() => save.mutate()}
+        className="font-display flex min-h-13 w-full items-center justify-center gap-2 rounded-full bg-[var(--accent)] py-3.5 text-lg font-black uppercase text-white disabled:opacity-60"
+      >
+        <Save size={20} /> {save.isPending ? "Salvando…" : "Salvar configurações"}
+      </button>
+    </div>
+  );
+}
+
+function ReviewsManager({ pin }: { pin: string }) {
+  const queryClient = useQueryClient();
+  const store = useQuery({ queryKey: ["store"], queryFn: () => api.getStore({}) });
+  const reviews = store.data?.reviews ?? [];
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [name, setName] = useState("");
+  const [rating, setRating] = useState(5);
+  const [title, setTitle] = useState("");
+  const [body, setBody] = useState("");
+  const [photoUrl, setPhotoUrl] = useState("");
+  const [videoUrl, setVideoUrl] = useState("");
+  const [verified, setVerified] = useState(true);
+  const [msg, setMsg] = useState("");
+
+  const reset = () => {
+    setEditingId(null);
+    setName("");
+    setRating(5);
+    setTitle("");
+    setBody("");
+    setPhotoUrl("");
+    setVideoUrl("");
+    setVerified(true);
+  };
+
+  const upsert = useMutation({
+    mutationFn: async () =>
+      editingId
+        ? await api.upsertReview({ pin, id: editingId, name, rating, title, body, photoUrl, videoUrl, verified })
+        : await api.upsertReview({ pin, name, rating, title, body, photoUrl, videoUrl, verified }),
+    onSuccess: () => {
+      setMsg("Avaliação salva.");
+      reset();
+      void queryClient.invalidateQueries({ queryKey: ["store"] });
+    },
+    onError: (e) => setMsg(e instanceof Error ? e.message : "Erro ao salvar avaliação."),
+  });
+  const del = useMutation({
+    mutationFn: (id: number) => api.deleteReview({ pin, id }),
+    onSuccess: () => {
+      setMsg("Avaliação excluída.");
+      void queryClient.invalidateQueries({ queryKey: ["store"] });
+    },
+    onError: (e) => setMsg(e instanceof Error ? e.message : "Erro ao excluir."),
+  });
+
+  return (
+    <section className={sectionCls}>
+      <h2 className={h2Cls}>Avaliações dos clientes</h2>
+      <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div>
+          <label htmlFor="r-name" className={labelCls}>Nome do cliente</label>
+          <input {...FIELDS.upsertReview.name} id="r-name" value={name} onChange={(e) => setName(e.target.value)} className={inputCls} />
+        </div>
+        <div>
+          <label htmlFor="r-rating" className={labelCls}>Nota</label>
+          <select id="r-rating" value={rating} onChange={(e) => setRating(Number(e.target.value))} className={inputCls}>
+            {[5, 4, 3, 2, 1].map((n) => (
+              <option key={n} value={n}>{n} estrela{n > 1 ? "s" : ""}</option>
+            ))}
+          </select>
+        </div>
+      </div>
+      <div className="mt-4">
+        <label htmlFor="r-title" className={labelCls}>Título (opcional)</label>
+        <input {...FIELDS.upsertReview.title} id="r-title" value={title} onChange={(e) => setTitle(e.target.value)} className={inputCls} />
+      </div>
+      <div className="mt-4">
+        <label htmlFor="r-body" className={labelCls}>Texto da avaliação</label>
+        <textarea {...FIELDS.upsertReview.body} id="r-body" value={body} onChange={(e) => setBody(e.target.value)} rows={3} className={inputCls} />
+      </div>
+      <div className="mt-4">
+        <span className={labelCls}>Fotos da avaliação (opcional — envie da galeria ou cole o link; várias fotos do mesmo lugar ficam juntas nesta avaliação)</span>
+        <ImageListEditor
+          pin={pin}
+          idPrefix="r-photos"
+          values={photoList(photoUrl)}
+          onChange={(next) => setPhotoUrl(next.join("|"))}
+        />
+        <label htmlFor="r-photo" className={`${labelCls} mt-3`}>Referências das fotos (edição manual, separadas por | )</label>
+        <input {...FIELDS.upsertReview.photoUrl} id="r-photo" value={photoUrl} onChange={(e) => setPhotoUrl(e.target.value)} placeholder="asset:review-10|asset:review-11 ou https://…" className={inputCls} />
+      </div>
+      <div className="mt-4">
+        <label htmlFor="r-video" className={labelCls}>Vídeo da avaliação (opcional — aparece com botão de play e abre em tela cheia)</label>
+        <input {...FIELDS.upsertReview.videoUrl} id="r-video" value={videoUrl} onChange={(e) => setVideoUrl(e.target.value)} placeholder="asset:review-video-1 ou https://…/video.mp4" className={inputCls} />
+      </div>
+      <label className="mt-4 flex min-h-11 cursor-pointer items-center gap-2.5 text-sm font-semibold">
+        <input type="checkbox" checked={verified} onChange={(e) => setVerified(e.target.checked)} className="h-5 w-5 accent-[#0b7ab8]" />
+        Compra verificada <BadgeCheck size={16} className="text-emerald-600" />
+      </label>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button
+          type="button"
+          disabled={!name.trim() || !body.trim() || upsert.isPending}
+          onClick={() => upsert.mutate()}
+          className="font-display flex min-h-11 items-center gap-2 rounded-full bg-[var(--accent)] px-5 font-extrabold text-white disabled:opacity-50"
+        >
+          <Check size={17} /> {editingId ? "Salvar alterações" : "Adicionar avaliação"}
+        </button>
+        {editingId && (
+          <button type="button" onClick={reset} className="flex min-h-11 items-center rounded-full border-2 border-[var(--border)] px-5 font-display font-extrabold">
+            Cancelar edição
+          </button>
+        )}
+      </div>
+      {msg && <p className="mt-2 text-sm font-semibold text-emerald-700">{msg}</p>}
+
+      <div className="mt-6 space-y-3 border-t border-[var(--border)] pt-4">
+        {reviews.length === 0 && (
+          <p className="text-sm text-[var(--dim)]">Nenhuma avaliação cadastrada ainda.</p>
+        )}
+        {reviews.map((r) => (
+          <div key={r.id} className="flex items-start gap-3 rounded-xl border border-[var(--border)] p-3">
+            {(photoList(r.photoUrl).length > 0 || reviewVideoOf(r.videoUrl)) && (
+              <span className="flex shrink-0 gap-1">
+                {(() => {
+                  const vid = reviewVideoOf(r.videoUrl);
+                  if (!vid) return null;
+                  return vid.poster ? (
+                    <img
+                      src={vid.poster}
+                      alt={`Vídeo da avaliação de ${r.name}`}
+                      className="h-14 w-14 rounded-lg object-cover"
+                      loading="lazy"
+                    />
+                  ) : (
+                    <span className="flex h-14 w-14 items-center justify-center rounded-lg bg-black text-[10px] font-bold text-white">
+                      VÍDEO
+                    </span>
+                  );
+                })()}
+                {photoList(r.photoUrl).map((p, pi) => (
+                  <img
+                    key={pi}
+                    src={resolveMedia(p)}
+                    alt={`Foto ${pi + 1} da avaliação de ${r.name}`}
+                    className="h-14 w-14 rounded-lg object-cover"
+                    loading="lazy"
+                  />
+                ))}
+              </span>
+            )}
+            <div className="min-w-0 flex-1">
+              <p className="flex flex-wrap items-center gap-2 font-semibold">
+                {r.name} <Stars value={r.rating} size={13} />
+                {r.verified && <span className="text-xs font-bold text-emerald-600">verificada</span>}
+              </p>
+              {r.title && <p className="text-sm font-bold">{r.title}</p>}
+              <p className="line-clamp-2 text-sm text-[var(--dim)]">{r.body}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setEditingId(r.id);
+                setName(r.name);
+                setRating(r.rating);
+                setTitle(r.title);
+                setBody(r.body);
+                setPhotoUrl(r.photoUrl);
+                setVideoUrl(r.videoUrl);
+                setVerified(r.verified);
+              }}
+              className="min-h-10 shrink-0 rounded-full border-2 border-[var(--accent)] px-3.5 text-sm font-bold text-[var(--accent)]"
+            >
+              Editar
+            </button>
+            <button
+              type="button"
+              aria-label={`Excluir avaliação de ${r.name}`}
+              onClick={() => del.mutate(r.id)}
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-red-200 text-red-600"
+            >
+              <Trash2 size={16} />
+            </button>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function dayStr(offsetDays = 0): string {
+  const d = new Date();
+  d.setDate(d.getDate() - offsetDays);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+function DashboardPanel({ pin }: { pin: string }) {
+  const { t: tr, locale } = useLocale();
+  const [preset, setPreset] = useState<"hoje" | "7d" | "30d" | "tudo" | "custom">("30d");
+  const [customFrom, setCustomFrom] = useState(dayStr(6));
+  const [customTo, setCustomTo] = useState(dayStr(0));
+  const range =
+    preset === "hoje"
+      ? { from: dayStr(0), to: dayStr(0) }
+      : preset === "7d"
+        ? { from: dayStr(6), to: dayStr(0) }
+        : preset === "30d"
+          ? { from: dayStr(29), to: dayStr(0) }
+          : preset === "custom"
+            ? { from: customFrom, to: customTo }
+            : { from: "", to: "" };
+  const dash = useQuery({
+    queryKey: ["admin-dashboard", pin, range.from, range.to],
+    queryFn: () => api.getDashboard({ pin, from: range.from, to: range.to }),
+    refetchInterval: 30_000,
+  });
+  const t = dash.data?.totals;
+  const presets = [
+    { id: "hoje", label: tr("admin.presetToday") },
+    { id: "7d", label: tr("admin.preset7") },
+    { id: "30d", label: tr("admin.preset30") },
+    { id: "tudo", label: tr("admin.presetAll") },
+    { id: "custom", label: tr("admin.presetCustom") },
+  ] as const;
+
+  return (
+    <div className="space-y-4">
+      <section className={sectionCls}>
+        <h2 className={`${h2Cls} flex items-center gap-2`}>
+          <BarChart3 size={20} className="text-[var(--accent)]" /> {tr("admin.dashTitle")}
+        </h2>
+        <p className="mt-1 text-sm text-[var(--dim)]">
+          {tr("admin.dashSub")}
+        </p>
+        <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label={tr("admin.filterAria")}>
+          {presets.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              aria-pressed={preset === p.id}
+              onClick={() => setPreset(p.id)}
+              className={`min-h-10 rounded-full border-2 px-3.5 font-display text-sm font-bold ${preset === p.id ? "border-[var(--accent)] bg-[var(--accent)] text-white" : "border-[var(--border)] text-[var(--dim)]"}`}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
+        {preset === "custom" && (
+          <div className="mt-3 flex flex-wrap items-end gap-3">
+            <div>
+              <label htmlFor="dash-from" className={labelCls}>{tr("admin.from")}</label>
+              <input id="dash-from" type="date" value={customFrom} max={customTo} onChange={(e) => setCustomFrom(e.target.value)} className={inputCls} />
+            </div>
+            <div>
+              <label htmlFor="dash-to" className={labelCls}>{tr("admin.to")}</label>
+              <input id="dash-to" type="date" value={customTo} min={customFrom} onChange={(e) => setCustomTo(e.target.value)} className={inputCls} />
+            </div>
+          </div>
+        )}
+        {dash.isPending && <p className="py-6 text-center text-[var(--dim)]">{tr("admin.loadingEarnings")}</p>}
+        {dash.isError && (
+          <p role="alert" className="mt-3 rounded-xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">
+            {tr("admin.earningsError")}
+          </p>
+        )}
+        {t && (
+          <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+            {[
+              { icon: Wallet, label: tr("admin.statRevenue"), value: fmtBRL(t.revenueCents) },
+              { icon: PackageCheck, label: tr("admin.statOrders"), value: String(t.ordersCount) },
+              { icon: PackagePlus, label: tr("admin.statItems"), value: String(t.itemsSold) },
+              { icon: BarChart3, label: tr("admin.statTicket"), value: fmtBRL(t.avgTicketCents) },
+              { icon: PiggyBank, label: tr("admin.statCommissions"), value: fmtBRL(t.commissionsCents) },
+              { icon: BadgePercent, label: "Taxas descontadas (afiliados)", value: fmtBRL(t.feesCents) },
+              { icon: Wallet, label: "Lucro do dono (afiliados)", value: fmtBRL(t.ownerProfitCents) },
+            ].map((c) => (
+              <div key={c.label} className="rounded-xl bg-[var(--space-surface-alt)] p-4 text-center">
+                <c.icon size={22} className="mx-auto text-[var(--accent)]" />
+                <p className="font-display mt-1.5 text-lg font-black leading-tight">{c.value}</p>
+                <p className="text-xs font-semibold text-[var(--dim)]">{c.label}</p>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {dash.data && (
+        <section className={sectionCls}>
+          <h2 className={`${h2Cls} flex items-center gap-2`}>
+            <CalendarDays size={20} className="text-[var(--accent)]" /> {tr("admin.byDay")}
+          </h2>
+          {dash.data.days.length === 0 ? (
+            <p className="mt-2 text-sm text-[var(--dim)]">
+              {tr("admin.noSalesPeriod")}
+            </p>
+          ) : (
+            <ul className="mt-3 divide-y divide-[var(--border)]">
+              {dash.data.days.map((d) => (
+                <li key={d.date} className="flex items-center justify-between gap-3 py-2.5">
+                  <span className="font-semibold">
+                    {new Date(`${d.date}T12:00:00`).toLocaleDateString(locale === "en" ? "en-US" : "pt-BR", {
+                      weekday: "short",
+                      day: "2-digit",
+                      month: "2-digit",
+                      year: "numeric",
+                    })}
+                  </span>
+                  <span className="text-sm text-[var(--dim)]">
+                    {d.ordersCount} {d.ordersCount === 1 ? tr("admin.orderOne") : tr("admin.orderMany")}
+                  </span>
+                  <span className="font-display font-black">{fmtBRL(d.revenueCents)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+
+      {dash.data && dash.data.affiliates.length > 0 && (
+        <section className={sectionCls}>
+          <h2 className={`${h2Cls} flex items-center gap-2`}>
+            <Users size={20} className="text-[var(--accent)]" /> {tr("admin.byAffiliate")}
+          </h2>
+          <ul className="mt-3 divide-y divide-[var(--border)]">
+            {dash.data.affiliates.map((a) => (
+              <li key={a.code} className="flex flex-wrap items-center gap-2 py-2.5">
+                <span className="min-w-0 flex-1 font-semibold">
+                  {a.name} <span className="text-xs font-bold text-[var(--dim)]">({a.code})</span>
+                </span>
+                <span className="text-sm text-[var(--dim)]">
+                  {a.salesCount} {a.salesCount === 1 ? tr("admin.saleOne") : tr("admin.saleMany")} · {fmtBRL(a.revenueCents)}
+                </span>
+                <span className="rounded-full bg-violet-100 px-2.5 py-1 text-sm font-bold text-violet-700">
+                  {tr("admin.commissionWord")} {fmtBRL(a.commissionCents)}
+                </span>
+                <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-sm font-bold text-emerald-700">
+                  Seu lucro {fmtBRL(a.ownerProfitCents)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
+  );
+}
+
+function CopyTextButton({ text, label }: { text: string; label: string }) {
+  const { t } = useLocale();
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      onClick={() => {
+        void navigator.clipboard?.writeText(text).then(() => {
+          setCopied(true);
+          setTimeout(() => setCopied(false), 2000);
+        });
+      }}
+      className="flex min-h-10 items-center gap-1.5 rounded-full bg-[var(--accent)] px-3.5 text-sm font-bold text-white"
+    >
+      {copied ? <Check size={15} /> : <Copy size={15} />}
+      {copied ? t("admin.copied") : t("admin.copyLink")}
+    </button>
+  );
+}
+
+type AffiliateAdmin = ApiResponse<typeof api, "listAffiliates">["affiliates"][number];
+
+function AffiliatesPanel({ pin }: { pin: string }) {
+  const { t } = useLocale();
+  const queryClient = useQueryClient();
+  const list = useQuery({
+    queryKey: ["admin-affiliates", pin],
+    queryFn: () => api.listAffiliates({ pin }),
+  });
+  const [editing, setEditing] = useState<AffiliateAdmin | null>(null);
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [whatsapp, setWhatsapp] = useState("");
+  const [commission, setCommission] = useState(10);
+  const [active, setActive] = useState(true);
+  const [msg, setMsg] = useState("");
+
+  const reset = () => {
+    setEditing(null);
+    setName("");
+    setEmail("");
+    setWhatsapp("");
+    setCommission(10);
+    setActive(true);
+  };
+  const save = useMutation({
+    mutationFn: async () =>
+      editing
+        ? await api.upsertAffiliate({ pin, id: editing.id, name, email, whatsapp, commissionPercent: commission, active })
+        : await api.upsertAffiliate({ pin, name, email, whatsapp, commissionPercent: commission, active }),
+    onSuccess: (r) => {
+      setMsg(
+        editing
+          ? "Afiliado atualizado."
+          : `Afiliado criado! Link dele: endereço da loja + #/?ref=${r.code} (código ${r.code}).`,
+      );
+      reset();
+      void queryClient.invalidateQueries({ queryKey: ["admin-affiliates"] });
+    },
+    onError: (e) => setMsg(e instanceof Error ? e.message : "Erro ao salvar afiliado."),
+  });
+  const del = useMutation({
+    mutationFn: (id: number) => api.deleteAffiliate({ pin, id }),
+    onSuccess: () => {
+      setMsg("Afiliado excluído.");
+      void queryClient.invalidateQueries({ queryKey: ["admin-affiliates"] });
+    },
+    onError: (e) => setMsg(e instanceof Error ? e.message : "Erro ao excluir."),
+  });
+
+  return (
+    <div className="space-y-4">
+      <section className={sectionCls}>
+        <h2 className={`${h2Cls} flex items-center gap-2`}>
+          <Users size={20} className="text-[var(--accent)]" /> {t("admin.affFormTitle")}
+        </h2>
+        <p className="mt-1 text-sm text-[var(--dim)]">
+          {t("admin.affFormSub")}
+        </p>
+        <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div>
+            <label htmlFor="af-name" className={labelCls}>{t("admin.affName")}</label>
+            <input {...FIELDS.upsertAffiliate.name} id="af-name" value={name} onChange={(e) => setName(e.target.value)} placeholder={t("admin.affNamePh")} className={inputCls} />
+          </div>
+          <div>
+            <label htmlFor="af-commission" className={labelCls}>{t("admin.affCommission")}</label>
+            <input {...FIELDS.upsertAffiliate.commissionPercent} id="af-commission" type="number" value={commission} onChange={(e) => setCommission(Number(e.target.value))} className={inputCls} />
+          </div>
+          <div>
+            <label htmlFor="af-email" className={labelCls}>{t("admin.affEmail")}</label>
+            <input {...FIELDS.upsertAffiliate.email} id="af-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} className={inputCls} />
+          </div>
+          <div>
+            <label htmlFor="af-whats" className={labelCls}>{t("admin.affWhatsapp")}</label>
+            <input {...FIELDS.upsertAffiliate.whatsapp} id="af-whats" value={whatsapp} onChange={(e) => setWhatsapp(e.target.value)} placeholder="+55 (11) 99999-9999" className={inputCls} />
+          </div>
+        </div>
+        <label className="mt-4 flex min-h-11 cursor-pointer items-center gap-2.5 text-sm font-semibold">
+          <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} className="h-5 w-5 accent-[#0b7ab8]" />
+          {t("admin.affActive")}
+        </label>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button
+            type="button"
+            disabled={name.trim().length < 2 || save.isPending}
+            onClick={() => save.mutate()}
+            className="font-display flex min-h-11 items-center gap-2 rounded-full bg-[var(--accent)] px-5 font-extrabold text-white disabled:opacity-50"
+          >
+            <Check size={17} /> {editing ? t("admin.affSaveEdit") : t("admin.affCreate")}
+          </button>
+          {editing && (
+            <button type="button" onClick={reset} className="flex min-h-11 items-center rounded-full border-2 border-[var(--border)] px-5 font-display font-extrabold">
+              {t("admin.cancelEdit")}
+            </button>
+          )}
+        </div>
+        {msg && <p className="mt-2 text-sm font-semibold text-emerald-700">{msg}</p>}
+      </section>
+
+      <section className={sectionCls}>
+        <h2 className={h2Cls}>{t("admin.affListTitle")}</h2>
+        {list.isPending && <p className="py-4 text-[var(--dim)]">{t("admin.affLoading")}</p>}
+        {list.isError && (
+          <p role="alert" className="mt-3 rounded-xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">
+            {t("admin.affError")}
+          </p>
+        )}
+        {list.data && list.data.affiliates.length === 0 && (
+          <p className="mt-2 text-sm text-[var(--dim)]">
+            {t("admin.affEmpty")}
+          </p>
+        )}
+        <div className="mt-4 space-y-3">
+          {list.data?.affiliates.map((a) => (
+            <article key={a.id} className="rounded-xl border border-[var(--border)] p-4">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="font-display font-extrabold">
+                    {a.name}{" "}
+                    <span className={`ml-1 rounded-full px-2 py-0.5 text-xs font-bold ${a.active ? "bg-emerald-50 text-emerald-700" : "bg-gray-100 text-gray-500"}`}>
+                      {a.active ? t("admin.affActiveTag") : t("admin.affPausedTag")}
+                    </span>
+                  </p>
+                  <p className="text-sm text-[var(--dim)]">
+                    Comissão {a.commissionPercent}%{a.email ? ` · ${a.email}` : ""}{a.whatsapp ? ` · ${a.whatsapp}` : ""}
+                  </p>
+                </div>
+                <div className="flex gap-3 text-center">
+                  <span>
+                    <span className="font-display block font-black">{a.clicks}</span>
+                    <span className="flex items-center gap-1 text-[11px] font-semibold text-[var(--dim)]">
+                      <MousePointerClick size={11} /> {t("admin.affClicks")}
+                    </span>
+                  </span>
+                  <span>
+                    <span className="font-display block font-black">{a.salesCount}</span>
+                    <span className="text-[11px] font-semibold text-[var(--dim)]">{t("admin.affSales")}</span>
+                  </span>
+                  <span>
+                    <span className="font-display block font-black text-emerald-600">{fmtBRL(a.commissionCents)}</span>
+                    <span className="text-[11px] font-semibold text-[var(--dim)]">{t("admin.affCommissionLabel")}</span>
+                  </span>
+                </div>
+              </div>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <span className="flex min-w-0 flex-1 items-center gap-2 rounded-lg bg-[var(--space-surface-alt)] px-3 py-2">
+                  <Link2 size={15} className="shrink-0 text-[var(--accent)]" />
+                  <code className="truncate text-sm font-bold">#/?ref={a.code}</code>
+                </span>
+                <CopyTextButton text={`#/?ref=${a.code}`} label={`Copiar link do afiliado ${a.name}`} />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditing(a);
+                    setName(a.name);
+                    setEmail(a.email);
+                    setWhatsapp(a.whatsapp);
+                    setCommission(a.commissionPercent);
+                    setActive(a.active);
+                  }}
+                  className="min-h-10 rounded-full border-2 border-[var(--accent)] px-3.5 text-sm font-bold text-[var(--accent)]"
+                >
+                  {t("admin.edit")}
+                </button>
+                <button
+                  type="button"
+                  aria-label={t("admin.deleteAffiliateAria", { name: a.name })}
+                  onClick={() => del.mutate(a.id)}
+                  className="flex h-10 w-10 items-center justify-center rounded-lg border border-red-200 text-red-600"
+                >
+                  <Trash2 size={16} />
+                </button>
+              </div>
+              <p className="mt-2 text-xs text-[var(--dim)]">
+                Link completo do afiliado: o endereço da loja VF Shop +{" "}
+                <strong>#/?ref={a.code}</strong> — funciona em posts, stories, anúncios e
+                tráfego pago. Painel do afiliado: endereço da loja + <strong>#/afiliado/{a.code}</strong>.
+              </p>
+            </article>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+type ImportedAdmin = ApiResponse<typeof api, "listImported">["products"][number];
+
+function ImportsPanel({ pin }: { pin: string }) {
+  const { t } = useLocale();
+  const queryClient = useQueryClient();
+  const [url, setUrl] = useState("");
+  const [msg, setMsg] = useState("");
+  const list = useQuery({
+    queryKey: ["admin-imported", pin],
+    queryFn: () => api.listImported({ pin }),
+  });
+  const imp = useMutation({
+    mutationFn: (u: string) => api.importProduct({ pin, url: u }),
+    onSuccess: (r) => {
+      setMsg(
+        `Produto importado de ${r.product.supplier === "aliexpress" ? "AliExpress" : r.product.supplier === "cj" ? "CJ Dropshipping" : r.product.supplier === "dropi" ? "Dropi" : "link"}: “${r.product.title}”. ${r.product.note}`,
+      );
+      setUrl("");
+      void queryClient.invalidateQueries({ queryKey: ["admin-imported"] });
+    },
+    onError: (e) => setMsg(e instanceof Error ? e.message : "Erro ao importar o produto."),
+  });
+  const publish = useMutation({
+    mutationFn: (id: number) => api.publishImported({ pin, id }),
+    onSuccess: (r) => {
+      setMsg(
+        `Produto publicado na vitrine com página própria: endereço da loja + #/produto/${r.slug}. A página da escova não foi alterada.`,
+      );
+      void queryClient.invalidateQueries({ queryKey: ["admin-imported"] });
+      void queryClient.invalidateQueries({ queryKey: ["admin-catalog"] });
+      void queryClient.invalidateQueries({ queryKey: ["store"] });
+    },
+    onError: (e) => setMsg(e instanceof Error ? e.message : "Erro ao publicar."),
+  });
+  const del = useMutation({
+    mutationFn: (id: number) => api.deleteImported({ pin, id }),
+    onSuccess: () => {
+      setMsg("Produto importado excluído.");
+      void queryClient.invalidateQueries({ queryKey: ["admin-imported"] });
+    },
+    onError: (e) => setMsg(e instanceof Error ? e.message : "Erro ao excluir."),
+  });
+  const supplierLabel = (p: ImportedAdmin) =>
+    p.supplier === "aliexpress"
+      ? "AliExpress"
+      : p.supplier === "cj"
+        ? "CJ Dropshipping"
+        : p.supplier === "dropi"
+          ? "Dropi"
+          : "Link externo";
+
+  return (
+    <div className="space-y-4">
+      <section className={sectionCls}>
+        <h2 className={`${h2Cls} flex items-center gap-2`}>
+          <Download size={20} className="text-[var(--accent)]" /> {t("admin.impTitle")}
+        </h2>
+        <p className="mt-1 text-sm text-[var(--dim)]">
+          {t("admin.impSub")}
+        </p>
+        <div className="mt-4 flex flex-col gap-2 sm:flex-row">
+          <label htmlFor="imp-url" className="sr-only">{t("admin.impUrlLabel")}</label>
+          <input {...FIELDS.importProduct.url}
+            id="imp-url"
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            placeholder={t("admin.impUrlPh")}
+            className={`${inputCls} flex-1`}
+          />
+          <button
+            type="button"
+            disabled={!url.trim() || imp.isPending}
+            onClick={() => imp.mutate(url.trim())}
+            className="font-display flex min-h-12 shrink-0 items-center justify-center gap-2 rounded-full bg-[var(--accent)] px-6 font-extrabold text-white disabled:opacity-50"
+          >
+            <Download size={18} /> {imp.isPending ? t("admin.impImporting") : t("admin.impImport")}
+          </button>
+        </div>
+        {msg && (
+          <p className="mt-3 rounded-xl bg-[var(--space-surface-alt)] px-4 py-3 text-sm font-semibold">
+            {msg}
+          </p>
+        )}
+        <p className="mt-3 text-xs leading-relaxed text-[var(--dim)]">
+          {t("admin.impNote")}
+        </p>
+      </section>
+
+      <section className={sectionCls}>
+        <h2 className={h2Cls}>{t("admin.impListTitle")}</h2>
+        {list.isPending && <p className="py-4 text-[var(--dim)]">{t("admin.impLoading")}</p>}
+        {list.isError && (
+          <p role="alert" className="mt-3 rounded-xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">
+            {t("admin.impError")}
+          </p>
+        )}
+        {list.data && list.data.products.length === 0 && (
+          <p className="mt-2 text-sm text-[var(--dim)]">
+            {t("admin.impEmpty")}
+          </p>
+        )}
+        <div className="mt-4 space-y-3">
+          {list.data?.products.map((p) => (
+            <article key={p.id} className="rounded-xl border border-[var(--border)] p-4">
+              <div className="flex gap-3">
+                {p.photos[0] ? (
+                  <img src={p.photos[0]} alt="" className="h-16 w-16 shrink-0 rounded-lg object-cover" loading="lazy" />
+                ) : (
+                  <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-lg bg-[var(--space-surface-alt)] text-[var(--dim)]">
+                    <Download size={22} />
+                  </span>
+                )}
+                <div className="min-w-0 flex-1">
+                  <p className="line-clamp-2 font-display font-extrabold leading-snug">{p.title}</p>
+                  <p className="mt-0.5 text-sm text-[var(--dim)]">
+                    {supplierLabel(p)} ·{" "}
+                    {p.priceCents > 0 ? fmtBRL(p.priceCents) : t("admin.impPriceMissing")} ·{" "}
+                    {t("admin.impPhotos", { n: p.photos.length })}
+                    {p.reviewsCount > 0 ? ` · ${t("admin.impReviews", { n: p.reviewsCount, r: p.rating || "—" })}` : ""}
+                    {" "}·{" "}
+                    <span className={p.status === "publicado" ? "font-bold text-emerald-600" : ""}>
+                      {p.status === "publicado" ? t("admin.impPublishedTag") : t("admin.impWaitingTag")}
+                    </span>
+                  </p>
+                  {p.description && (
+                    <p className="mt-1 line-clamp-2 text-sm text-[var(--dim)]">{p.description}</p>
+                  )}
+                  {p.note && <p className="mt-1 text-xs text-[var(--dim)]">{p.note}</p>}
+                  <a href={p.sourceUrl} target="_blank" rel="noreferrer" className="mt-1 block truncate text-xs font-semibold text-[var(--accent)]">
+                    {p.sourceUrl}
+                  </a>
+                </div>
+              </div>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={publish.isPending}
+                  onClick={() => publish.mutate(p.id)}
+                  className="font-display flex min-h-11 items-center gap-2 rounded-full bg-emerald-600 px-4 text-sm font-extrabold text-white disabled:opacity-50"
+                >
+                  <Rocket size={16} /> {t("admin.impPublish")}
+                </button>
+                <button
+                  type="button"
+                  aria-label={t("admin.impDeleteAria", { title: p.title })}
+                  onClick={() => del.mutate(p.id)}
+                  className="flex h-11 w-11 items-center justify-center rounded-lg border border-red-200 text-red-600"
+                >
+                  <Trash2 size={16} />
+                </button>
+              </div>
+              <p className="mt-2 text-xs text-[var(--dim)]">
+                {t("admin.impPublishNote")}
+              </p>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <CatalogPanel pin={pin} />
+    </div>
+  );
+}
+
+type CatalogAdmin = ApiResponse<typeof api, "listCatalogAdmin">["products"][number];
+
+function CatalogRowEditor({ pin, product }: { pin: string; product: CatalogAdmin }) {
+  const queryClient = useQueryClient();
+  const [title, setTitle] = useState(product.title);
+  const [price, setPrice] = useState(String(product.priceCents / 100));
+  const [compareAt, setCompareAt] = useState(String(product.compareAtCents / 100));
+  const [active, setActive] = useState(product.active);
+  const [msg, setMsg] = useState("");
+  const save = useMutation({
+    mutationFn: () =>
+      api.updateCatalogProduct({
+        pin,
+        id: product.id,
+        title: title.trim(),
+        priceCents: Math.round(Number(price.replace(",", ".")) * 100) || 0,
+        compareAtCents: Math.round(Number(compareAt.replace(",", ".")) * 100) || 0,
+        active,
+      }),
+    onSuccess: () => {
+      setMsg("Produto da vitrine atualizado.");
+      void queryClient.invalidateQueries({ queryKey: ["admin-catalog"] });
+    },
+    onError: (e) => setMsg(e instanceof Error ? e.message : "Erro ao salvar."),
+  });
+  const del = useMutation({
+    mutationFn: () => api.deleteCatalogProduct({ pin, id: product.id }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["admin-catalog"] });
+    },
+    onError: (e) => setMsg(e instanceof Error ? e.message : "Erro ao excluir."),
+  });
+  return (
+    <article className="rounded-xl border border-[var(--border)] p-4">
+      <div className="flex gap-3">
+        {product.photos[0] ? (
+          <img src={product.photos[0]} alt="" className="h-16 w-16 shrink-0 rounded-lg object-cover" loading="lazy" />
+        ) : null}
+        <div className="min-w-0 flex-1">
+          <label htmlFor={`cat-title-${product.id}`} className="sr-only">Título do produto {product.title}</label>
+          <input {...FIELDS.updateCatalogProduct.title} id={`cat-title-${product.id}`} value={title} onChange={(e) => setTitle(e.target.value)} className={`${inputCls} font-display font-extrabold`} />
+          <p className="mt-1 text-xs text-[var(--dim)]">
+            Página própria: <strong>#/produto/{product.slug}</strong>
+            {product.supplier ? ` · ${product.supplier}` : ""}
+            {product.reviewsCount > 0 ? ` · ${product.reviewsCount} avaliações no fornecedor (nota ${product.rating || "—"})` : ""}
+            {" "}· {product.photos.length} foto(s)
+          </p>
+        </div>
+      </div>
+      <div className="mt-3 flex flex-wrap items-end gap-3">
+        <div>
+          <label htmlFor={`cat-price-${product.id}`} className={labelCls}>Preço base (R$)</label>
+          <input id={`cat-price-${product.id}`} value={price} onChange={(e) => setPrice(e.target.value)} inputMode="decimal" className={`${inputCls} max-w-[130px]`} />
+        </div>
+        <div>
+          <label htmlFor={`cat-compare-${product.id}`} className={labelCls}>Preço “de” (R$)</label>
+          <input id={`cat-compare-${product.id}`} value={compareAt} onChange={(e) => setCompareAt(e.target.value)} inputMode="decimal" className={`${inputCls} max-w-[130px]`} />
+        </div>
+        <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm font-semibold">
+          <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} className="h-5 w-5 accent-[#0b7ab8]" />
+          Ativo na vitrine
+        </label>
+        <button
+          type="button"
+          disabled={!title.trim() || save.isPending}
+          onClick={() => save.mutate()}
+          className="font-display flex min-h-11 items-center gap-2 rounded-full bg-[var(--accent)] px-4 text-sm font-extrabold text-white disabled:opacity-50"
+        >
+          <Save size={15} /> Salvar
+        </button>
+        <button
+          type="button"
+          onClick={() => go(`#/produto/${product.slug}`)}
+          className="flex min-h-11 items-center rounded-full border-2 border-[var(--accent)] px-4 font-display text-sm font-extrabold text-[var(--accent)]"
+        >
+          Ver página
+        </button>
+        <button
+          type="button"
+          aria-label={`Excluir ${product.title} da vitrine`}
+          onClick={() => del.mutate()}
+          className="flex h-11 w-11 items-center justify-center rounded-lg border border-red-200 text-red-600"
+        >
+          <Trash2 size={16} />
+        </button>
+      </div>
+      {msg && <p className="mt-2 text-sm font-semibold text-emerald-700">{msg}</p>}
+    </article>
+  );
+}
+
+function CatalogPanel({ pin }: { pin: string }) {
+  const list = useQuery({
+    queryKey: ["admin-catalog", pin],
+    queryFn: () => api.listCatalogAdmin({ pin }),
+  });
+  return (
+    <section className={sectionCls}>
+      <h2 className={`${h2Cls} flex items-center gap-2`}>
+        <Rocket size={20} className="text-[var(--accent)]" /> Vitrine — produtos com página própria
+      </h2>
+      <p className="mt-1 text-sm text-[var(--dim)]">
+        Cada produto aqui tem a sua própria página de venda e o seu próprio
+        checkout — nada se mistura, e a página da escova nunca é alterada por
+        eles. A vitrine completa (#/vitrine) só abre para você (PIN) e para
+        os afiliados, pelos botões no topo deste painel e do painel do
+        afiliado — a página pública de vendas não tem nenhuma entrada para
+        ela.
+      </p>
+      {list.isPending && <p className="py-4 text-[var(--dim)]">Carregando a vitrine…</p>}
+      {list.isError && (
+        <p role="alert" className="mt-3 rounded-xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">
+          Não foi possível carregar a vitrine.
+        </p>
+      )}
+      {list.data && list.data.products.length === 0 && (
+        <p className="mt-2 text-sm text-[var(--dim)]">
+          Nenhum produto na vitrine ainda. Importe um produto acima e clique
+          em “Publicar na vitrine”.
+        </p>
+      )}
+      <div className="mt-4 space-y-3">
+        {list.data?.products.map((p) => (
+          <CatalogRowEditor key={p.id} pin={pin} product={p} />
+        ))}
+      </div>
+    </section>
+  );
+}
+
+export function AdminPage() {
+  const { t } = useLocale();
+  const [pin, setPin] = useState(() => sessionStorage.getItem("vf-admin-pin") ?? "");
+  const [pinInput, setPinInput] = useState("");
+  const [loginError, setLoginError] = useState("");
+  const [tab, setTab] = useState<"dashboard" | "orders" | "affiliates" | "imports" | "settings" | "reviews">("dashboard");
+
+  const login = useMutation({
+    mutationFn: (p: string) => api.adminLogin({ pin: p }),
+    onSuccess: (_r, p) => {
+      sessionStorage.setItem("vf-admin-pin", p);
+      setPin(p);
+      setLoginError("");
+    },
+    onError: () => {
+      sessionStorage.removeItem("vf-admin-pin");
+      setLoginError(t("admin.pinWrong"));
+    },
+  });
+
+  // Auto-login with a stored PIN.
+  useEffect(() => {
+    const stored = sessionStorage.getItem("vf-admin-pin");
+    if (stored && !login.data && !login.isPending && !login.isError) {
+      login.mutate(stored);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const orders = useQuery({
+    queryKey: ["admin-orders", pin],
+    queryFn: () => api.listOrders({ pin }),
+    enabled: !!pin && !!login.data,
+  });
+
+  if (!login.data) {
+    return (
+      <div className="flex min-h-screen flex-col">
+        <header className="border-b border-[var(--border)] bg-[var(--surface)] pt-safe">
+          <div className="mx-auto flex max-w-3xl items-center justify-between px-4 py-3">
+            <button type="button" onClick={() => go("#/")} aria-label={t("common.backToStoreAria")}>
+              <Logo height={42} />
+            </button>
+            <button type="button" onClick={() => go("#/")} className="min-h-11 rounded-full px-3 text-sm font-semibold text-[var(--accent)]">
+              {t("common.backToStore")}
+            </button>
+          </div>
+        </header>
+        <main className="mx-auto w-full max-w-md flex-1 px-4 py-10">
+          <form
+            className="rounded-2xl bg-[var(--surface)] p-6 shadow-sm"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!pinInput.trim()) {
+                setLoginError(t("admin.pinEmpty"));
+                return;
+              }
+              login.mutate(pinInput.trim());
+            }}
+          >
+            <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-[var(--accent)]/10 text-[var(--accent)]">
+              <KeyRound size={26} />
+            </span>
+            <h1 className="font-display mt-3 text-center text-xl font-black">{t("admin.loginTitle")}</h1>
+            <p className="mt-1 text-center text-sm text-[var(--dim)]">
+              {t("admin.loginSub")}
+            </p>
+            <div className="mt-5">
+              <label htmlFor="admin-pin" className={labelCls}>{t("admin.pinLabel")}</label>
+              <input {...FIELDS.adminLogin.pin}
+                id="admin-pin"
+                type="password"
+                inputMode="numeric"
+                value={pinInput}
+                onChange={(e) => setPinInput(e.target.value)}
+                placeholder="••••"
+                className={`${inputCls} text-center text-lg tracking-widest`}
+              />
+            </div>
+            {loginError && (
+              <p role="alert" className="mt-3 rounded-xl bg-red-50 px-4 py-2.5 text-center text-sm font-semibold text-red-700">
+                {loginError}
+              </p>
+            )}
+            <button
+              type="submit"
+              disabled={login.isPending}
+              className="font-display mt-5 flex min-h-12 w-full items-center justify-center rounded-full bg-[var(--accent)] font-black uppercase text-white disabled:opacity-60"
+            >
+              {login.isPending ? t("admin.entering") : t("admin.enter")}
+            </button>
+            <p className="mt-3 text-center text-xs text-[var(--dim)]">
+              {t("admin.loginNote")}
+            </p>
+          </form>
+        </main>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen">
+      <header className="border-b border-[var(--border)] bg-[var(--surface)] pt-safe">
+        <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-3">
+          <button type="button" onClick={() => go("#/")} aria-label={t("common.backToStoreAria")}>
+            <Logo height={42} />
+          </button>
+          <div className="flex items-center gap-1.5">
+            {/* Entradas que NÃO aparecem na página pública: vivem só aqui,
+                no painel do administrador — Vitrine, painel do Afiliado e
+                Ajustes (aba Produto & Loja). */}
+            <button
+              type="button"
+              onClick={() => go("#/vitrine")}
+              className="flex min-h-11 items-center gap-1.5 rounded-full px-3 text-sm font-semibold text-[var(--accent)] hover:bg-[var(--space-surface-alt)]"
+            >
+              <LayoutGrid size={17} /> <span className="hidden sm:inline">{t("common.vitrine")}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => go("#/afiliado")}
+              className="flex min-h-11 items-center gap-1.5 rounded-full px-3 text-sm font-semibold text-[var(--accent)] hover:bg-[var(--space-surface-alt)]"
+            >
+              <Users size={17} /> <span className="hidden sm:inline">{t("common.affiliates")}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab("settings")}
+              aria-label={t("common.admin")}
+              className="flex min-h-11 items-center gap-1.5 rounded-full px-3 text-sm font-semibold text-[var(--dim)] hover:bg-[var(--space-surface-alt)]"
+            >
+              <Settings2 size={17} /> <span className="hidden sm:inline">{t("common.admin")}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                sessionStorage.removeItem("vf-admin-pin");
+                setPin("");
+                login.reset();
+              }}
+              className="flex min-h-11 items-center gap-1.5 rounded-full px-3 text-sm font-semibold text-red-600"
+            >
+              <LogOut size={16} /> {t("admin.logout")}
+            </button>
+          </div>
+        </div>
+        <nav className="mx-auto flex max-w-5xl flex-wrap items-center gap-1.5 px-4 pb-3" aria-label={t("admin.navAria")}>
+          {(
+            [
+              { id: "dashboard", label: t("admin.tabDashboard") },
+              { id: "orders", label: t("admin.tabOrders") },
+              { id: "affiliates", label: t("admin.tabAffiliates") },
+              { id: "imports", label: t("admin.tabImports") },
+              { id: "settings", label: t("admin.tabSettings") },
+              { id: "reviews", label: t("admin.tabReviews") },
+            ] as const
+          ).map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setTab(t.id)}
+              aria-pressed={tab === t.id}
+              className={`min-h-11 flex-1 rounded-full font-display text-sm font-extrabold sm:flex-none sm:px-5 ${
+                tab === t.id ? "bg-[var(--accent)] text-white" : "bg-[var(--space-surface-alt)] text-[var(--dim)]"
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </nav>
+      </header>
+
+      <main className="mx-auto max-w-5xl px-4 pb-12 pt-5">
+        {tab === "dashboard" && <DashboardPanel pin={pin} />}
+        {tab === "affiliates" && <AffiliatesPanel pin={pin} />}
+        {tab === "imports" && <ImportsPanel pin={pin} />}
+        {tab === "orders" && (
+          <div className="space-y-4">
+            {orders.isPending && <p className="py-8 text-center text-[var(--dim)]">Carregando pedidos…</p>}
+            {orders.isError && (
+              <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">
+                Não foi possível carregar os pedidos.
+              </p>
+            )}
+            {orders.data && orders.data.orders.length === 0 && (
+              <div className="rounded-2xl bg-[var(--surface)] p-8 text-center shadow-sm">
+                <p className="font-display text-lg font-extrabold">Nenhum pedido ainda</p>
+                <p className="mt-1 text-sm text-[var(--dim)]">
+                  Os pedidos feitos no checkout aparecem aqui para você gerenciar o envio.
+                </p>
+              </div>
+            )}
+            {orders.data?.orders.map((o) => (
+              <OrderAdminCard key={o.id} order={o} pin={pin} storeWhatsapp={login.data.settings.whatsapp} />
+            ))}
+          </div>
+        )}
+        {tab === "settings" && <SettingsForm pin={pin} initial={login.data.settings} />}
+        {tab === "reviews" && <ReviewsManager pin={pin} />}
+      </main>
+    </div>
+  );
+}

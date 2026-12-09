@@ -1,0 +1,9 @@
+{
+  "description": "A conversion-focused online store for VF Shop selling the 9-in-1 electric cleaning brush, with product page, checkout, order tracking and admin panel.",
+  "entry": "client/dist/index.html",
+  "managedCronJobs": [],
+  "name": "VF Shop",
+  "platformVersion": 33,
+  "runtime": "typescript",
+  "slug": "vf-shop"
+}

@@ -1,0 +1,1486 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+BadgeCheck,
+BatteryCharging,
+CheckCircle2,
+ChevronLeft,
+ChevronRight,
+Clock3,
+Flame,
+Gauge,
+MoveHorizontal,
+Package,
+Play,
+Ruler,
+Search,
+ShieldCheck,
+ShoppingBag,
+Sparkles,
+Timer,
+Truck,
+X,
+Zap,
+} from "lucide-react";
+import {
+Footer,
+InstallmentBrands,
+Logo,
+WhatsAppSupport,
+PRODUCT_VIDEO,
+PRODUCT_VIDEO_POSTER,
+Stars,
+beforeAfterPairs,
+galleryOf,
+photoList,
+resolveMedia,
+reviewVideoOf,
+tierPercentFor,
+useCountdown,
+type Review,
+type Settings,
+} from "./lib";
+import { translate, useLocale } from "./i18n";
+
+function go(hash: string) {
+  window.location.hash = hash;
+}
+
+function Marquee() {
+  const { t } = useLocale();
+  const items = [t("mq.1"), t("mq.2"), t("mq.3"), t("mq.4"), t("mq.5")];
+  const row = (ariaHidden: boolean) => (
+    <div aria-hidden={ariaHidden} className="flex shrink-0 items-center">
+      {items.concat(items).map((t, i) => (
+        <span key={i} className="flex items-center whitespace-nowrap">
+          <span className="px-3">{t}</span>
+          <Zap size={11} className="shrink-0 text-[#ffd34d]" />
+        </span>
+      ))}
+    </div>
+  );
+  return (
+    <div
+      className="overflow-hidden bg-[#7a0d0d] pt-safe text-white"
+      role="note"
+      aria-label={t("store.marqueeAria")}
+    >
+      <div className="vf-marquee-track py-[3px] font-display text-[11px] font-extrabold uppercase leading-[14px] tracking-wider">
+        {row(false)}
+        {row(true)}
+      </div>
+    </div>
+  );
+}
+
+function BeforeAfter({ settings }: { settings: Settings }) {
+  const { t } = useLocale();
+  const [pos, setPos] = useState(50);
+  const [pairIndex, setPairIndex] = useState(0);
+  const ref = useRef<HTMLDivElement>(null);
+  const dragging = useRef(false);
+  const pairs = beforeAfterPairs(settings);
+  const pair = pairs[Math.min(pairIndex, pairs.length - 1)] ?? pairs[0];
+
+  const setFromClientX = (clientX: number) => {
+    const el = ref.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const pct = ((clientX - rect.left) / rect.width) * 100;
+    setPos(Math.min(98, Math.max(2, pct)));
+  };
+
+  useEffect(() => {
+    const move = (e: PointerEvent) => {
+      if (dragging.current) setFromClientX(e.clientX);
+    };
+    const up = () => {
+      dragging.current = false;
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    return () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+    };
+  }, []);
+
+  return (
+    <section aria-label={t("store.beforeAfterTitle")} className="mx-auto max-w-3xl px-4">
+      <h2 className="font-display text-center text-2xl font-extrabold text-[var(--text)]">
+        {t("store.beforeAfterTitleA")} <span className="text-[var(--accent)]">{t("store.beforeAfterTitleB")}</span>
+      </h2>
+      <p className="mb-4 mt-1 text-center text-sm text-[var(--dim)]">
+        {t("store.beforeAfterSub")}
+      </p>
+      {pairs.length > 1 && pair ? (
+        <div
+          role="group"
+          aria-label={t("store.baSwitchAria")}
+          className="mb-3 flex flex-wrap justify-center gap-2"
+        >
+          {pairs.map((p, i) => (
+            <button
+              key={p.id}
+              type="button"
+              aria-pressed={i === pairIndex}
+              onClick={() => {
+                setPairIndex(i);
+                setPos(50);
+              }}
+              className={`font-display min-h-11 rounded-full px-5 text-sm font-bold ${
+                i === pairIndex
+                  ? "bg-[var(--accent)] text-white"
+                  : "bg-[var(--surface)] text-[var(--dim)] shadow-sm ring-1 ring-[var(--border)]"
+              }`}
+            >
+              {t(
+                p.id === "tile"
+                  ? "store.baTile"
+                  : p.id === "glass"
+                    ? "store.baGlass"
+                    : p.id === "floor"
+                      ? "store.baFloor"
+                      : p.id === "wheel"
+                        ? "store.baWheel"
+                        : p.id === "seat"
+                          ? "store.baSeat"
+                          : p.id === "engine"
+                            ? "store.baEngine"
+                            : p.id === "sofa"
+                              ? "store.baSofa"
+                              : "store.baStove",
+              )}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      <div
+        ref={ref}
+        className={`relative w-full touch-none select-none overflow-hidden rounded-2xl bg-[var(--space-surface-alt)] shadow-sm ${
+          pair?.id === "custom" ? "aspect-[4/3]" : "mx-auto aspect-[3/4] max-w-[520px]"
+        }`}
+        onPointerDown={(e) => {
+          dragging.current = true;
+          setFromClientX(e.clientX);
+        }}
+      >
+        {/* Before and after share the exact same box (absolute inset-0,
+            h-full w-full) and the same object-cover framing, so both sides
+            render at identical size, proportion and crop. The before image
+            is revealed with clip-path instead of a shrinking wrapper —
+            a wrapper changed the before image's own box (and the old
+            landscape 3/2 frame cropped the portrait 960×1280 halves),
+            which is why the after side looked zoomed-in and cut off. */}
+        <img
+          src={pair?.after}
+          alt={t("store.afterAlt")}
+          className="absolute inset-0 h-full w-full object-cover"
+          draggable={false}
+        />
+        <img
+          src={pair?.before}
+          alt={t("store.beforeAlt")}
+          className="absolute inset-0 h-full w-full object-cover"
+          style={{ clipPath: `inset(0 ${100 - pos}% 0 0)` }}
+          draggable={false}
+        />
+        <span className="absolute left-3 top-3 rounded-full bg-black/60 px-3 py-1 text-xs font-bold uppercase tracking-wide text-white">
+          {t("store.before")}
+        </span>
+        <span className="absolute right-3 top-3 rounded-full bg-[var(--accent)] px-3 py-1 text-xs font-bold uppercase tracking-wide text-white">
+          {t("store.after")}
+        </span>
+        <div
+          className="absolute inset-y-0 z-10"
+          style={{ left: `calc(${pos}% - 2px)` }}
+        >
+          <div className="h-full w-1 bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.15)]" />
+          <button
+            type="button"
+            aria-label={t("store.dragCompareAria")}
+            className="absolute top-1/2 flex h-11 w-11 -translate-x-1/2 -translate-y-1/2 cursor-ew-resize items-center justify-center rounded-full bg-white text-[var(--accent)] shadow-lg"
+          >
+            <MoveHorizontal size={22} />
+          </button>
+        </div>
+        <input
+          type="range"
+          min={2}
+          max={98}
+          value={Math.round(pos)}
+          onChange={(e) => setPos(Number(e.target.value))}
+          aria-label={t("store.dividerAria")}
+          className="absolute inset-x-0 bottom-1 z-20 mx-auto h-6 w-2/3 accent-[#0b7ab8] opacity-70"
+        />
+      </div>
+    </section>
+  );
+}
+
+/**
+ * Bolinha flutuante tipo Stories / status de WhatsApp: de verdade
+ * flutuante (position: fixed), acompanha a rolagem da página, some
+ * automaticamente quando o cliente passa da metade da página e
+ * reaparece automaticamente quando ele volta para cima da metade.
+ * Um círculo com anel em degradê mostrando a foto do cliente, ao lado
+ * um cartãozinho com nome, estrelas e o começo do feedback. Troca
+ * sozinha a cada 5 segundos entre as avaliações com foto/vídeo mais
+ * recentes, tem botão de fechar e, ao tocar, abre o feedback em tela
+ * cheia tipo status, com vídeo quando a avaliação tem vídeo.
+ */
+function StoryBubble({ reviews, settings }: { reviews: Review[]; settings: Settings }) {
+  const { t } = useLocale();
+  const candidates = useMemo(
+    () =>
+      reviews
+        .filter((r) => photoList(r.photoUrl).length > 0 || reviewVideoOf(r.videoUrl) !== null)
+        .slice(0, 10),
+    [reviews],
+  );
+  const [idx, setIdx] = useState(0);
+  const [userClosed, setUserClosed] = useState(false);
+  const [forceOpen, setForceOpen] = useState(false);
+  const [offset, setOffset] = useState({ x: 0, y: 0 });
+  const dragRef = useRef<{
+    startX: number;
+    startY: number;
+    baseX: number;
+    baseY: number;
+    moved: boolean;
+  } | null>(null);
+  const movedRef = useRef(false);
+  const tabDragX = useRef<number | null>(null);
+  const [open, setOpen] = useState(false);
+  const [scrollDown, setScrollDown] = useState(false);
+  const [ioDown, setIoDown] = useState(false);
+  const topRef = useRef<HTMLSpanElement>(null);
+  const current = candidates[Math.min(idx, Math.max(0, candidates.length - 1))];
+  const down = scrollDown || ioDown;
+
+  // Flutuante de verdade: acompanha a viewport (fixed). Rolou um
+  // pouquinho para baixo → a bolinha some e vira a gavetinha (só a
+  // setinha na lateral). Voltou para o topo → a bolinha reaparece
+  // automaticamente, mesmo se antes foi fechada no X.
+  useEffect(() => {
+    const onScroll = () => {
+      setScrollDown(window.scrollY > 80);
+    };
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll);
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+    };
+  }, []);
+
+  // Sentinela do topo da página: o IntersectionObserver percebe a
+  // rolagem mesmo quando quem rola é um contêiner externo (a janela
+  // da loja), caso em que o scroll da janela não dispara.
+  useEffect(() => {
+    const el = topRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const obs = new IntersectionObserver(
+      (entries) => {
+        const e = entries[0];
+        if (e) setIoDown(!e.isIntersecting && e.boundingClientRect.top < 0);
+      },
+      { threshold: 0 },
+    );
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, []);
+
+  // Transições da gavetinha: ao descer, qualquer "puxada" anterior
+  // perde o efeito (a bolinha recolhe); ao voltar ao topo, a bolinha
+  // reaparece automaticamente.
+  useEffect(() => {
+    if (down) {
+      setForceOpen(false);
+    } else {
+      setUserClosed(false);
+      setForceOpen(false);
+    }
+  }, [down]);
+
+  // Arrastar a bolinha: o cliente move ela para onde quiser na tela.
+  // Um toque sem mover continua abrindo o story; se arrastou, o clique
+  // que vem depois do arrasto é ignorado (movedRef).
+  useEffect(() => {
+    const move = (e: PointerEvent) => {
+      const d = dragRef.current;
+      if (!d) return;
+      const dx = e.clientX - d.startX;
+      const dy = e.clientY - d.startY;
+      if (Math.abs(dx) > 6 || Math.abs(dy) > 6) {
+        d.moved = true;
+        movedRef.current = true;
+      }
+      if (!d.moved) return;
+      const maxX = Math.max(0, window.innerWidth - 250);
+      const maxY = Math.max(0, window.innerHeight - 240);
+      setOffset({
+        x: Math.min(maxX, Math.max(-8, d.baseX + dx)),
+        y: Math.min(maxY, Math.max(-130, d.baseY + dy)),
+      });
+    };
+    const up = () => {
+      dragRef.current = null;
+    };
+    window.addEventListener("pointermove", move, { passive: true });
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+    return () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+    };
+  }, []);
+
+  const onBubblePointerDown = (e: { clientX: number; clientY: number }) => {
+    movedRef.current = false;
+    dragRef.current = {
+      startX: e.clientX,
+      startY: e.clientY,
+      baseX: offset.x,
+      baseY: offset.y,
+      moved: false,
+    };
+  };
+
+  useEffect(() => {
+    if (((userClosed || down) && !forceOpen) || candidates.length <= 1) return;
+    if (typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const id = setInterval(() => {
+      // No modo tela cheia, um story com vídeo não avança sozinho — o
+      // cliente está assistindo; fotos avançam normalmente.
+      if (open) {
+        const c = candidates[idx];
+        if (c && reviewVideoOf(c.videoUrl)) return;
+      }
+      setIdx((i) => (i + 1) % candidates.length);
+    }, 5000);
+    return () => clearInterval(id);
+  }, [userClosed, down, forceOpen, open, idx, candidates]);
+
+  if (!settings.showStoryBubble || !current) return null;
+
+  const thumbOf = (r: Review): string => {
+    const photo = photoList(r.photoUrl)[0];
+    if (photo) return resolveMedia(photo);
+    return reviewVideoOf(r.videoUrl)?.poster ?? "";
+  };
+  const thumb = thumbOf(current);
+
+  // Gavetinha aparece quando: fechou no X OU rolou um pouquinho para
+  // baixo — a menos que o cliente tenha puxado a gavetinha de volta.
+  const showTab = !forceOpen && (userClosed || down);
+  const bubbleVisible = !showTab && !open;
+  const reopen = () => {
+    setUserClosed(false);
+    setForceOpen(true);
+  };
+  return (
+    <>
+      <span
+        ref={topRef}
+        aria-hidden="true"
+        className="pointer-events-none absolute left-0 top-0 h-20 w-px"
+      />
+      {showTab ? (
+        <button
+          type="button"
+          aria-label={t("store.storyReopen")}
+          title={t("store.storyReopen")}
+          onClick={reopen}
+          onPointerDown={(e) => {
+            tabDragX.current = e.clientX;
+          }}
+          onPointerMove={(e) => {
+            if (tabDragX.current !== null && e.clientX - tabDragX.current > 36) {
+              tabDragX.current = null;
+              reopen();
+            }
+          }}
+          onPointerUp={() => {
+            tabDragX.current = null;
+          }}
+          className="fixed left-0 z-40 flex h-11 w-[20px] touch-none items-center justify-center rounded-r-lg bg-white/95 shadow-md ring-1 ring-black/10"
+          style={{ top: `${176 + offset.y}px` }}
+        >
+          <ChevronRight size={14} className="shrink-0 text-[var(--accent)]" />
+        </button>
+      ) : (
+      <div
+        aria-hidden={!bubbleVisible}
+        title={t("store.storyDrag")}
+        onPointerDown={onBubblePointerDown}
+        style={{ transform: `translate(${offset.x}px, ${offset.y}px)` }}
+        className={`fixed left-3 top-[148px] z-40 flex max-w-[calc(100%-24px)] cursor-grab touch-none items-start gap-2 transition-opacity duration-300 active:cursor-grabbing ${
+          bubbleVisible ? "opacity-100" : "pointer-events-none opacity-0"
+        }`}
+      >
+        <div className="relative shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              if (!movedRef.current) setOpen(true);
+            }}
+            aria-label={t("store.storyOpen", { name: current.name })}
+            className="block h-[76px] w-[76px] rounded-full bg-gradient-to-tr from-amber-400 via-rose-500 to-orange-500 p-[3px] shadow-lg"
+          >
+            {thumb ? (
+              <img
+                src={thumb}
+                alt=""
+                className="h-full w-full rounded-full border-2 border-white object-cover"
+                loading="lazy"
+              />
+            ) : (
+              <span className="flex h-full w-full items-center justify-center rounded-full border-2 border-white bg-[var(--accent)] font-display text-2xl font-black text-white">
+                {current.name.charAt(0).toUpperCase()}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (!movedRef.current) {
+                setUserClosed(true);
+                setForceOpen(false);
+              }
+            }}
+            aria-label={t("store.storyClose")}
+            className="absolute -right-1 -top-1 flex h-6 w-6 items-center justify-center rounded-full bg-white text-gray-600 shadow-md"
+          >
+            <X size={14} />
+          </button>
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            if (!movedRef.current) setOpen(true);
+          }}
+          aria-label={t("store.storyOpen", { name: current.name })}
+          className="min-w-0 max-w-[212px] rounded-2xl bg-white/95 px-3 py-2 text-left shadow-lg backdrop-blur"
+        >
+          <span className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wide text-emerald-600">
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+            {t("store.storyNew")}
+          </span>
+          <span className="mt-0.5 flex items-center gap-1.5">
+            <span className="truncate text-[13px] font-bold leading-tight">{current.name}</span>
+            <Stars value={current.rating} size={11} />
+          </span>
+          <span className="mt-0.5 line-clamp-2 block text-xs leading-snug text-[var(--dim)]">
+            {current.title || current.body}
+          </span>
+        </button>
+      </div>
+      )}
+
+      {open && (
+        <div
+          className="fixed inset-0 z-50 flex flex-col bg-black/95"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t("store.storyDialogAria")}
+        >
+          <div className="flex gap-1 px-3 pt-safe" aria-hidden="true">
+            {candidates.map((c, i) => (
+              <span
+                key={c.id}
+                className={`h-1 flex-1 rounded-full ${i <= idx ? "bg-white" : "bg-white/30"}`}
+              />
+            ))}
+          </div>
+          <div className="flex items-center gap-3 px-4 py-3">
+            {thumb ? (
+              <img src={thumb} alt="" className="h-10 w-10 rounded-full border border-white/40 object-cover" />
+            ) : (
+              <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--accent)] font-display font-black text-white">
+                {current.name.charAt(0).toUpperCase()}
+              </span>
+            )}
+            <div className="min-w-0 flex-1">
+              <p className="truncate font-display font-bold text-white">{current.name}</p>
+              <p className="flex items-center gap-1 text-xs text-emerald-400">
+                <BadgeCheck size={13} /> {t("store.storyVerified")}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setOpen(false)}
+              aria-label={t("store.storyClose")}
+              className="flex h-11 w-11 items-center justify-center rounded-full bg-white/15 text-white"
+            >
+              <X size={22} />
+            </button>
+          </div>
+          <div className="relative flex min-h-0 flex-1 items-center justify-center px-4">
+            {(() => {
+              const vid = reviewVideoOf(current.videoUrl);
+              if (vid) {
+                return (
+                  <video
+                    key={vid.src}
+                    src={vid.src}
+                    poster={vid.poster || undefined}
+                    controls
+                    autoPlay
+                    playsInline
+                    aria-label={t("reviews.videoAlt", { name: current.name })}
+                    className="max-h-full w-auto max-w-full bg-black object-contain"
+                  />
+                );
+              }
+              const photo = photoList(current.photoUrl)[0];
+              return photo ? (
+                <img
+                  src={resolveMedia(photo)}
+                  alt={t("reviews.photoAlt", { n: 1, name: current.name })}
+                  className="max-h-full w-auto max-w-full object-contain"
+                />
+              ) : null;
+            })()}
+            {candidates.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  aria-label={t("store.storyPrev")}
+                  onClick={() => setIdx((idx - 1 + candidates.length) % candidates.length)}
+                  className="absolute left-2 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-white/15 text-white"
+                >
+                  <ChevronLeft size={20} />
+                </button>
+                <button
+                  type="button"
+                  aria-label={t("store.storyNext")}
+                  onClick={() => setIdx((idx + 1) % candidates.length)}
+                  className="absolute right-2 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-white/15 text-white"
+                >
+                  <ChevronRight size={20} />
+                </button>
+              </>
+            )}
+          </div>
+          <div className="px-5 pb-safe pt-3">
+            <Stars value={current.rating} size={16} />
+            {current.title && (
+              <p className="mt-1.5 font-display text-lg font-bold leading-snug text-white">{current.title}</p>
+            )}
+            <p className="mt-1 max-h-32 overflow-y-auto whitespace-pre-wrap text-[15px] leading-relaxed text-white/85">
+              {current.body}
+            </p>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+type ReviewFilter = "all" | "media" | 5 | 4 | 3 | 2 | 1;
+
+function ReviewsSection({ reviews }: { reviews: Review[] }) {
+  const { t, dateOnly } = useLocale();
+  const [preview, setPreview] = useState<{ kind: "photo" | "video"; src: string } | null>(null);
+  const [visibleCount, setVisibleCount] = useState(30);
+  const [filter, setFilter] = useState<ReviewFilter>("all");
+  const total = reviews.length;
+  const avg = total ? reviews.reduce((a, r) => a + r.rating, 0) / total : 0;
+  const dist = [5, 4, 3, 2, 1].map((star) => ({
+    star,
+    count: reviews.filter((r) => r.rating === star).length,
+  }));
+  const hasMedia = (r: Review) =>
+    photoList(r.photoUrl).length > 0 || reviewVideoOf(r.videoUrl) !== null;
+  const mediaCount = reviews.filter(hasMedia).length;
+  // Shopee-style default order: reviews with photos/media first, then the
+  // text-only ones. Array.prototype.sort is stable, so the original
+  // (newest-first) order is preserved inside each group — nothing is
+  // removed, only reordered.
+  const sorted = [...reviews].sort(
+    (a, b) => Number(hasMedia(b)) - Number(hasMedia(a)),
+  );
+  const filtered =
+    filter === "all"
+      ? sorted
+      : filter === "media"
+        ? sorted.filter(hasMedia)
+        : sorted.filter((r) => r.rating === filter);
+  const filteredTotal = filtered.length;
+  const selectFilter = (f: ReviewFilter) => {
+    setFilter(f);
+    setVisibleCount(30);
+  };
+  const filterChips: { key: ReviewFilter; label: string; count: number }[] = [
+    { key: "all", label: t("reviews.filterAll"), count: total },
+    { key: "media", label: t("reviews.filterMedia"), count: mediaCount },
+    { key: 5, label: t("reviews.filterStars", { n: 5 }), count: dist.find((d) => d.star === 5)?.count ?? 0 },
+    { key: 4, label: t("reviews.filterStars", { n: 4 }), count: dist.find((d) => d.star === 4)?.count ?? 0 },
+    { key: 3, label: t("reviews.filterStars", { n: 3 }), count: dist.find((d) => d.star === 3)?.count ?? 0 },
+    { key: 2, label: t("reviews.filterStars", { n: 2 }), count: dist.find((d) => d.star === 2)?.count ?? 0 },
+    { key: 1, label: t("reviews.filterStar1"), count: dist.find((d) => d.star === 1)?.count ?? 0 },
+  ];
+  return (
+    <section aria-label={t("reviews.sectionAria")} className="mx-auto max-w-3xl px-4">
+      <h2 className="font-display text-2xl font-extrabold">{t("reviews.title")}</h2>
+      {total === 0 ? (
+        <div className="mt-4 rounded-2xl bg-[var(--surface)] p-6 text-center shadow-sm">
+          <Stars value={0} size={22} />
+          <p className="mt-2 font-semibold">{t("reviews.emptyTitle")}</p>
+          <p className="mt-1 text-sm text-[var(--dim)]">
+            {t("reviews.emptyText")}
+          </p>
+        </div>
+      ) : (
+        <>
+          <div className="mt-4 flex flex-col gap-5 rounded-2xl bg-[var(--surface)] p-5 shadow-sm sm:flex-row sm:items-center">
+            <div className="text-center sm:w-40">
+              <p className="font-display text-5xl font-black">{avg.toFixed(1).replace(".", ",")}</p>
+              <div className="mt-1 flex justify-center">
+                <Stars value={avg} size={18} />
+              </div>
+              <p className="mt-1 text-sm text-[var(--dim)]">
+                {total} {total === 1 ? t("reviews.one") : t("reviews.many")}
+              </p>
+            </div>
+            <div className="flex-1 space-y-1.5">
+              {dist.map((d) => (
+                <div key={d.star} className="flex items-center gap-2 text-sm">
+                  <span className="w-8 shrink-0">{d.star} ★</span>
+                  <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-gray-200">
+                    <div
+                      className="h-full rounded-full bg-amber-400"
+                      style={{ width: `${total ? (d.count / total) * 100 : 0}%` }}
+                    />
+                  </div>
+                  <span className="w-8 shrink-0 text-right text-[var(--dim)]">{d.count}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+          {/* Shopee-style filters: Todas / Com mídia / por nota */}
+          <div
+            className="mt-4 flex flex-wrap gap-2"
+            role="group"
+            aria-label={t("reviews.filtersAria")}
+          >
+            {filterChips.map((chip) => {
+              const active = filter === chip.key;
+              return (
+                <button
+                  key={String(chip.key)}
+                  type="button"
+                  onClick={() => selectFilter(chip.key)}
+                  aria-pressed={active}
+                  aria-label={t("reviews.filterAria", { label: chip.label, count: chip.count })}
+                  className={`font-display min-h-10 rounded-full border-2 px-3.5 py-1.5 text-sm font-bold transition-colors ${
+                    active
+                      ? "border-[var(--orange)] bg-[var(--orange)] text-white"
+                      : "border-[var(--border)] bg-[var(--surface)] text-[var(--text)]"
+                  }`}
+                >
+                  {chip.label}
+                  <span className={active ? "text-white/85" : "text-[var(--dim)]"}>
+                    {" "}
+                    ({chip.count})
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          <p className="mt-3 text-sm text-[var(--dim)]" aria-live="polite">
+            {filter === "all"
+              ? t("reviews.mediaFirst")
+              : t("reviews.found", {
+                  n: filteredTotal,
+                  w: filteredTotal === 1 ? t("reviews.foundOne") : t("reviews.foundMany"),
+                })}
+          </p>
+          {filteredTotal === 0 ? (
+            <div className="mt-4 rounded-2xl bg-[var(--surface)] p-6 text-center shadow-sm">
+              <p className="font-semibold">{t("reviews.noneTitle")}</p>
+              <p className="mt-1 text-sm text-[var(--dim)]">
+                {t("reviews.noneText")}
+              </p>
+              <button
+                type="button"
+                onClick={() => selectFilter("all")}
+                className="font-display mt-4 min-h-11 rounded-full bg-[var(--accent)] px-6 font-bold text-white"
+              >
+                {t("reviews.seeAll")}
+              </button>
+            </div>
+          ) : (
+          <div className="mt-4 space-y-3">
+            {filtered.slice(0, visibleCount).map((r) => (
+              <article key={r.id} className="rounded-2xl bg-[var(--surface)] p-5 shadow-sm">
+                <div className="flex items-center gap-3">
+                  <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--accent)] font-display text-base font-bold text-white">
+                    {r.name.charAt(0).toUpperCase()}
+                  </span>
+                  <div>
+                    <p className="flex items-center gap-2 font-semibold leading-tight">
+                      {r.name}
+                      {r.verified && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700">
+                          <BadgeCheck size={12} /> {t("reviews.verified")}
+                        </span>
+                      )}
+                    </p>
+                    <span className="text-xs text-[var(--dim)]">
+                      {dateOnly(r.createdAt)}
+                    </span>
+                  </div>
+                  <span className="ml-auto">
+                    <Stars value={r.rating} size={14} />
+                  </span>
+                </div>
+                {r.title && <p className="mt-3 font-display font-bold">{r.title}</p>}
+                <p className="mt-1 whitespace-pre-wrap text-[15px] leading-relaxed">{r.body}</p>
+                {(reviewVideoOf(r.videoUrl) || photoList(r.photoUrl).length > 0) && (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {(() => {
+                      const vid = reviewVideoOf(r.videoUrl);
+                      if (!vid) return null;
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => setPreview({ kind: "video", src: vid.src })}
+                          aria-label={t("reviews.watchVideo", { name: r.name })}
+                          className="relative block h-28 overflow-hidden sm:h-36"
+                        >
+                          {vid.poster ? (
+                            <img
+                              src={vid.poster}
+                              alt={t("reviews.videoAlt", { name: r.name })}
+                              className="h-full w-auto object-cover"
+                              loading="lazy"
+                            />
+                          ) : (
+                            <video
+                              src={vid.src}
+                              preload="metadata"
+                              muted
+                              playsInline
+                              aria-label={t("reviews.videoAlt", { name: r.name })}
+                              className="h-full w-auto object-cover"
+                            />
+                          )}
+                          <span className="absolute inset-0 flex items-center justify-center bg-black/30 text-white">
+                            <span className="flex h-11 w-11 items-center justify-center rounded-full bg-black/55">
+                              <Play size={20} className="fill-white" />
+                            </span>
+                          </span>
+                        </button>
+                      );
+                    })()}
+                    {photoList(r.photoUrl).map((p, pi) => (
+                      <button
+                        key={pi}
+                        type="button"
+                        onClick={() => setPreview({ kind: "photo", src: resolveMedia(p) })}
+                        aria-label={t("reviews.enlargePhoto", { n: pi + 1, name: r.name })}
+                        className="block overflow-hidden"
+                      >
+                        <img
+                          src={resolveMedia(p)}
+                          alt={t("reviews.photoAlt", { n: pi + 1, name: r.name })}
+                          className="h-28 w-auto object-cover sm:h-36"
+                          loading="lazy"
+                        />
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </article>
+            ))}
+          </div>
+          )}
+          {visibleCount < filteredTotal && (
+            <button
+              type="button"
+              onClick={() => setVisibleCount((c) => c + 30)}
+              className="font-display mt-4 min-h-11 w-full rounded-full border-2 border-[var(--accent)] font-extrabold text-[var(--accent)]"
+            >
+              {t("reviews.showMore", { n: filteredTotal - visibleCount })}
+            </button>
+          )}
+        </>
+      )}
+      {preview && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label={preview.kind === "video" ? t("reviews.enlargedVideoAlt") : t("reviews.enlargedAlt")}
+          onClick={() => setPreview(null)}
+        >
+          {preview.kind === "video" ? (
+            <video
+              src={preview.src}
+              controls
+              autoPlay
+              playsInline
+              aria-label={t("reviews.enlargedVideoAlt")}
+              className="max-h-[85vh] w-auto max-w-full bg-black object-contain"
+              onClick={(e) => e.stopPropagation()}
+            />
+          ) : (
+            <img
+              src={preview.src}
+              alt={t("reviews.enlargedAlt")}
+              className="max-h-[85vh] w-auto max-w-full object-contain"
+            />
+          )}
+          <button
+            type="button"
+            onClick={() => setPreview(null)}
+            aria-label={preview.kind === "video" ? t("reviews.closeVideo") : t("reviews.closePhoto")}
+            className="absolute right-4 top-4 flex h-11 w-11 items-center justify-center rounded-full bg-white text-black"
+          >
+            <X size={22} />
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+export function StorePage({ settings, reviews }: { settings: Settings; reviews: Review[] }) {
+  const { t, money, locale } = useLocale();
+  const gallery = galleryOf(settings);
+  // Inline carousel (owner's choice): the product video is the first media
+  // and every gallery photo follows it, switchable through the thumbnail
+  // strip right below the main viewer — no separate gallery page.
+  const mediaCount = gallery.length + 1;
+  const [photoIdx, setPhotoIdx] = useState(0);
+  const [qty, setQty] = useState(1);
+  const [reachedBA, setReachedBA] = useState(false);
+  const [ioReachedBA, setIoReachedBA] = useState(false);
+  const topRef = useRef<HTMLDivElement>(null);
+  const beforeAfterRef = useRef<HTMLDivElement>(null);
+  const [bagOpen, setBagOpen] = useState(false);
+  const [inBag, setInBag] = useState(false);
+  const countdown = useCountdown(settings.countdownMinutes);
+
+  const discount = settings.compareAtCents > settings.priceCents
+    ? Math.round((1 - settings.priceCents / settings.compareAtCents) * 100)
+    : 0;
+  const pixPrice = settings.pixDiscountPercent > 0
+    ? Math.round(settings.priceCents * (1 - settings.pixDiscountPercent / 100))
+    : settings.priceCents;
+  const tiers = [...settings.quantityTiers].sort((a, b) => a.minQty - b.minQty);
+  const tierPct = tierPercentFor(settings.quantityTiers, qty);
+  const qtySubtotal = settings.priceCents * qty;
+  const qtyTotal = qtySubtotal - Math.round((qtySubtotal * tierPct) / 100);
+  const qtySavings = qtySubtotal - qtyTotal;
+  const effUnit = qty > 0 ? Math.round(qtyTotal / qty) : settings.priceCents;
+  const pixTotal = settings.pixDiscountPercent > 0
+    ? Math.round(qtyTotal * (1 - settings.pixDiscountPercent / 100))
+    : qtyTotal;
+  const activeTier = tiers.reduce(
+    (acc, t) => (qty >= t.minQty && t.minQty >= acc.minQty ? t : acc),
+    tiers[0] ?? { minQty: 1, percent: 0 },
+  );
+  const avg = reviews.length ? reviews.reduce((a, r) => a + r.rating, 0) / reviews.length : 0;
+
+  // A barra inferior (Comprar Agora + sacolinha) aparece
+  // automaticamente assim que o cliente CHEGA na seção "Antes e
+  // Depois" (quando ela entra na tela ao rolar) e continua aparecendo
+  // ao rolar para baixo depois disso. Ao voltar para cima, antes dessa
+  // seção, ela some de novo — sem precisar voltar ao topo.
+  useEffect(() => {
+    const check = () => {
+      const el = beforeAfterRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      setReachedBA(rect.top <= window.innerHeight * 0.9);
+    };
+    check();
+    window.addEventListener("scroll", check, { passive: true });
+    window.addEventListener("resize", check);
+    return () => {
+      window.removeEventListener("scroll", check);
+      window.removeEventListener("resize", check);
+    };
+  }, []);
+
+  // Observador da seção Antes e Depois: percebe a chegada mesmo
+  // quando quem rola é um contêiner externo (a janela da loja),
+  // caso em que o scroll da janela não dispara.
+  useEffect(() => {
+    const el = beforeAfterRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const obs = new IntersectionObserver(
+      (entries) => {
+        const e = entries[0];
+        if (e) {
+          setIoReachedBA(
+            e.isIntersecting ||
+              e.boundingClientRect.top <= window.innerHeight * 0.9,
+          );
+        }
+      },
+      { threshold: 0 },
+    );
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, []);
+
+  const barVisible = (reachedBA || ioReachedBA) && !bagOpen;
+
+  // Gavetinha da sacola: fecha com Esc e trava a rolagem do fundo.
+  useEffect(() => {
+    if (!bagOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setBagOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [bagOpen]);
+
+  // Comprar Agora: vai direto para o checkout de pagamento, sem
+  // rolar a página de volta ao topo antes. Comprando pela página da
+  // escova, qualquer produto da vitrine selecionado antes é limpo —
+  // o checkout é sempre DESTE produto, sem misturar.
+  const startCheckout = () => {
+    sessionStorage.setItem("vf-qty", String(qty));
+    sessionStorage.removeItem("vf-product-slug");
+    go("#/checkout");
+  };
+
+  // Adicionar à Sacola: guarda a quantidade e abre a gavetinha
+  // mostrando o produto adicionado.
+  const addToBag = () => {
+    sessionStorage.setItem("vf-qty", String(qty));
+    sessionStorage.removeItem("vf-product-slug");
+    setInBag(true);
+    setBagOpen(true);
+  };
+
+  const highlights = [
+    { icon: Sparkles, label: t("store.hl1"), sub: t("store.hl1sub") },
+    { icon: Gauge, label: t("store.hl2"), sub: t("store.hl2sub") },
+    { icon: BatteryCharging, label: t("store.hl3"), sub: t("store.hl3sub") },
+    { icon: Ruler, label: t("store.hl4"), sub: "51.2\" · 40.6\" · 11.4\"" },
+  ];
+
+  return (
+    <div className="relative min-h-screen pb-24">
+      <div ref={topRef} aria-hidden="true" className="absolute left-0 top-0 h-6 w-px" />
+      <Marquee />
+      {/* Bolinha Stories flutuante (fixed): acompanha a rolagem */}
+      <StoryBubble reviews={reviews} settings={settings} />
+      {/* Offer countdown bar */}
+      <div className="sticky top-0 z-40 bg-[#0e1b2c] pt-safe text-white">
+        <p className="flex items-center justify-center gap-2 px-3 py-2 text-center text-sm font-semibold">
+          <Flame size={16} className="vf-pulse text-[var(--orange)]" />
+          {t("store.flashEnds")}
+          <span className="font-display rounded bg-[var(--orange)] px-2 py-0.5 text-base font-black tabular-nums" aria-live="off">
+            {countdown}
+          </span>
+        </p>
+      </div>
+
+      {/* Header */}
+      <header className="border-b border-[var(--border)] bg-[var(--surface)]">
+        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3">
+          <a href="#/" aria-label={t("common.homeAria")} className="flex items-center">
+            <Logo height={46} />
+          </a>
+          {/* Cabeçalho público limpo: só logo e Rastrear. As entradas de
+              Vitrine, Afiliados e Ajustes/Admin ficam SOMENTE dentro do
+              painel do administrador. */}
+          <nav className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => go("#/rastrear")}
+              className="flex min-h-11 items-center gap-1.5 rounded-full px-3 text-sm font-semibold text-[var(--accent)] hover:bg-[var(--space-surface-alt)]"
+            >
+              <Search size={17} /> <span className="hidden sm:inline">{t("common.track")}</span>
+              <span className="sm:hidden">{t("common.trackShort")}</span>
+            </button>
+          </nav>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-5xl">
+        {/* Gallery + buy box */}
+        <div className="grid min-w-0 gap-0 md:grid-cols-2 md:gap-6 md:px-4 md:pt-5">
+          <div className="min-w-0 bg-[var(--surface)] md:rounded-2xl md:shadow-sm">
+            <div className="relative">
+              {photoIdx === 0 ? (
+                <video
+                  src={PRODUCT_VIDEO}
+                  poster={PRODUCT_VIDEO_POSTER}
+                  controls
+                  playsInline
+                  preload="metadata"
+                  aria-label={t("store.videoAria")}
+                  className="aspect-square w-full bg-black object-cover md:rounded-t-2xl"
+                />
+              ) : (
+                <img
+                  src={gallery[photoIdx - 1] ?? gallery[0]}
+                  alt={settings.productTitle}
+                  className="aspect-square w-full object-cover md:rounded-t-2xl"
+                />
+              )}
+              {discount > 0 && (
+                <span className="absolute right-3 top-3 rounded-full bg-[var(--orange)] px-3 py-1 font-display text-sm font-black text-white">
+                  -{discount}%
+                </span>
+              )}
+              <button
+                type="button"
+                aria-label={t("store.prevMedia")}
+                onClick={() => setPhotoIdx((photoIdx - 1 + mediaCount) % mediaCount)}
+                className="absolute left-2 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 shadow"
+              >
+                <ChevronLeft size={20} />
+              </button>
+              <button
+                type="button"
+                aria-label={t("store.nextMedia")}
+                onClick={() => setPhotoIdx((photoIdx + 1) % mediaCount)}
+                className="absolute right-2 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 shadow"
+              >
+                <ChevronRight size={20} />
+              </button>
+            </div>
+            <div className="flex gap-2 overflow-x-auto px-3 py-3">
+              <button
+                type="button"
+                onClick={() => setPhotoIdx(0)}
+                aria-label={t("store.seeVideo")}
+                aria-pressed={photoIdx === 0}
+                className={`relative h-16 w-16 shrink-0 overflow-hidden rounded-lg border-2 ${photoIdx === 0 ? "border-[var(--accent)]" : "border-transparent opacity-70"}`}
+              >
+                <img src={PRODUCT_VIDEO_POSTER} alt="" className="h-full w-full object-cover" loading="lazy" />
+                <span className="absolute inset-0 flex items-center justify-center bg-black/35 text-white">
+                  <Play size={22} className="fill-white" />
+                </span>
+              </button>
+              {gallery.map((src, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  onClick={() => setPhotoIdx(i + 1)}
+                  aria-label={t("store.seePhoto", { n: i + 1 })}
+                  aria-pressed={photoIdx === i + 1}
+                  className={`h-16 w-16 shrink-0 overflow-hidden rounded-lg border-2 ${photoIdx === i + 1 ? "border-[var(--accent)]" : "border-transparent opacity-70"}`}
+                >
+                  <img src={src} alt="" className="h-full w-full object-cover" loading="lazy" />
+                </button>
+              ))}
+            </div>
+            {/* Offer expiration box — faixa fina: só o foguinho, o nome
+                Black 12/12 · essa oferta expira em e o cronômetro. */}
+            <div className="mx-3 mb-3 flex items-center gap-2 rounded-lg bg-[#b91c1c] px-3 py-1.5 text-white">
+              <Flame size={17} className="vf-pulse shrink-0" />
+              <p className="font-display min-w-0 flex-1 text-[11px] font-black uppercase leading-tight tracking-wide sm:text-xs">
+                {t("store.offerBoxTitle")}
+              </p>
+              <span
+                className="font-display shrink-0 rounded-md bg-black/30 px-2 py-0.5 text-sm font-black tabular-nums"
+                aria-label={t("store.offerTimeAria", { v: countdown })}
+              >
+                {countdown}
+              </span>
+            </div>
+          </div>
+
+          {/* Buy box */}
+          <div className="min-w-0 bg-[var(--surface)] px-4 py-5 md:rounded-2xl md:shadow-sm">
+            <h1 className="font-display text-[22px] font-extrabold leading-snug">
+              {settings.productTitle}
+            </h1>
+            <p className="mt-1 text-[15px] text-[var(--dim)]">{settings.productSubtitle}</p>
+            <button
+              type="button"
+              onClick={() => document.getElementById("avaliacoes")?.scrollIntoView({ behavior: "smooth" })}
+              className="mt-2 flex min-h-9 items-center gap-2 text-sm"
+              aria-label={t("store.seeReviews")}
+            >
+              <Stars value={avg} />
+              <span className="font-semibold text-[var(--accent)]">
+                {reviews.length > 0
+                  ? `${avg.toFixed(1).replace(".", ",")} · ${t("store.reviewsCount", { n: reviews.length })}`
+                  : t("store.beFirstReview")}
+              </span>
+            </button>
+
+            <div className="mt-4 rounded-2xl bg-[var(--space-surface-alt)] p-4">
+              {settings.compareAtCents > settings.priceCents && (
+                <p className="text-sm text-[var(--dim)]">
+                  {t("store.fromPrice")} <s>{money(settings.compareAtCents)}</s>
+                </p>
+              )}
+              <p className="font-display text-4xl font-black text-[var(--text)]">
+                {money(settings.priceCents)}
+              </p>
+              <p className="mt-0.5 text-sm">
+                {t("store.orPixA")} <strong>{money(pixPrice)}</strong> {t("store.orPixB")}
+                {settings.pixDiscountPercent > 0 && (
+                  <span className="font-semibold text-emerald-600"> ({settings.pixDiscountPercent}% OFF)</span>
+                )}
+              </p>
+              <p className="text-sm text-[var(--dim)]">
+                {t("store.installments", { v: money(Math.round(settings.priceCents / 12)) })}
+              </p>
+              {tierPct > 0 && (
+                <p className="mt-2 border-t border-[var(--border)] pt-2 text-sm">
+                  {t("store.takingQty", { qty })}:{" "}
+                  <strong className="text-emerald-600">{t("store.perUnit", { v: money(effUnit) })}</strong>{" "}
+                  · {t("store.totalLabel")} <strong>{money(qtyTotal)}</strong>{" "}
+                  <span className="font-semibold text-emerald-600">
+                    ({t("store.savingsInline", { v: money(qtySavings) })})
+                  </span>
+                </p>
+              )}
+            </div>
+
+            {/* Progressive quantity tiers (1 / 2 / 3 units) */}
+            <div className="mt-4" role="group" aria-label={t("store.qtyGroupAria")}>
+              <p className="text-sm font-semibold">
+                {t("store.tierTitle")}
+              </p>
+              <div className="mt-2 grid grid-cols-3 gap-2">
+                {tiers.slice(0, 3).map((t) => {
+                  const unit = Math.round(
+                    settings.priceCents * (1 - t.percent / 100),
+                  );
+                  const selected = activeTier.minQty === t.minQty;
+                  return (
+                    <button
+                      key={t.minQty}
+                      type="button"
+                      onClick={() => setQty(t.minQty)}
+                      aria-pressed={selected}
+                      aria-label={translate(locale, t.percent > 0 ? "store.tierAriaDiscount" : "store.tierAria", {
+                        n: t.minQty,
+                        u: translate(locale, t.minQty === 1 ? "store.unit" : "store.units"),
+                        p: t.percent,
+                      })}
+                      className={`relative rounded-xl border-2 px-2 py-2.5 text-center ${
+                        selected
+                          ? "border-[var(--accent)] bg-[var(--accent)]/5"
+                          : "border-[var(--border)]"
+                      }`}
+                    >
+                      {t.percent > 0 && (
+                        <span className="absolute -top-2.5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-emerald-600 px-2 py-0.5 text-[11px] font-black text-white">
+                          −{t.percent}%
+                        </span>
+                      )}
+                      <span className="font-display block text-sm font-extrabold">
+                        {t.minQty} {translate(locale, t.minQty === 1 ? "store.unit" : "store.units")}
+                      </span>
+                      <span className="block text-[13px] text-[var(--dim)]">
+                        {translate(locale, "store.perUnit", { v: money(unit) })}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="mt-4 grid grid-cols-2 gap-2.5">
+              {highlights.map((h) => (
+                <div key={h.label} className="flex items-center gap-2.5 rounded-xl border border-[var(--border)] px-3 py-2.5">
+                  <h.icon size={22} className="shrink-0 text-[var(--accent)]" />
+                  <span className="leading-tight">
+                    <span className="block text-sm font-bold">{h.label}</span>
+                    <span className="block text-xs text-[var(--dim)]">{h.sub}</span>
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            <div className="mt-4 flex items-center gap-3">
+              <span className="text-sm font-semibold">{t("store.quantity")}</span>
+              <div className="flex items-center rounded-full border border-[var(--border)]">
+                <button
+                  type="button"
+                  aria-label={t("store.decreaseQty")}
+                  onClick={() => setQty(Math.max(1, qty - 1))}
+                  className="flex h-11 w-11 items-center justify-center text-lg font-bold"
+                >
+                  −
+                </button>
+                <span className="w-8 text-center font-display font-bold" aria-live="polite">{qty}</span>
+                <button
+                  type="button"
+                  aria-label={t("store.increaseQty")}
+                  onClick={() => setQty(Math.min(20, qty + 1))}
+                  className="flex h-11 w-11 items-center justify-center text-lg font-bold"
+                >
+                  +
+                </button>
+              </div>
+              {settings.stockLeft > 0 && settings.stockLeft <= 30 && (
+                <span className="flex items-center gap-1 text-sm font-semibold text-red-600">
+                  <Flame size={15} /> {t("store.onlyLeft", { n: settings.stockLeft })}
+                </span>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={startCheckout}
+              className="font-display mt-5 flex min-h-14 w-full items-center justify-center gap-2 rounded-full bg-[var(--orange)] text-lg font-black uppercase tracking-wide text-white shadow-md active:scale-[0.99]"
+            >
+              <Zap size={22} /> {t("store.buyNow")}
+            </button>
+            <button
+              type="button"
+              onClick={addToBag}
+              className="font-display mt-2.5 flex min-h-14 w-full items-center justify-center gap-2 rounded-full border-2 border-[var(--accent)] text-lg font-extrabold text-[var(--accent)] active:scale-[0.99]"
+            >
+              <ShoppingBag size={21} /> {t("store.addToBag")}
+            </button>
+
+            <ul className="mt-5 space-y-2 text-sm">
+              <li className="flex items-center gap-2">
+                <Truck size={17} className="text-[var(--accent)]" /> {t("store.freeShippingLine")}
+              </li>
+              <li className="flex items-center gap-2">
+                <ShieldCheck size={17} className="text-[var(--accent)]" /> {t("store.protectedLine")}
+              </li>
+              <li className="flex items-center gap-2">
+                <Clock3 size={17} className="text-[var(--accent)]" /> {t("store.postLine")}
+              </li>
+              <li className="flex items-center gap-2">
+                <Package size={17} className="text-[var(--accent)]" /> {t("store.boxLine")}
+              </li>
+            </ul>
+          </div>
+        </div>
+
+        {/* Parcele suas compras nas melhores bandeiras (estilo da referência) */}
+        <div className="mx-auto mt-6 max-w-3xl px-4">
+          <InstallmentBrands />
+        </div>
+
+        {/* Gatilho da barra inferior: ao chegar aqui (Antes e Depois),
+            o Comprar Agora + sacolinha aparecem no rodapé. */}
+        <div ref={beforeAfterRef} className="mt-8">
+          <BeforeAfter settings={settings} />
+        </div>
+
+        {/* Description */}
+        <section id="descricao-produto" aria-label={t("store.description")} className="mx-auto mt-10 max-w-3xl px-4">
+          <h2 className="font-display text-2xl font-extrabold">{t("store.description")}</h2>
+          <div className="mt-3 rounded-2xl bg-[var(--surface)] p-5 shadow-sm">
+            {settings.descriptionBlocks.map((b, i) => {
+              if (b.type === "heading") {
+                return (
+                  <h3 key={i} className="font-display mb-2 mt-5 text-xl font-extrabold first:mt-0">
+                    {b.content}
+                  </h3>
+                );
+              }
+              if (b.type === "image") {
+                const src = resolveMedia(b.content);
+                // Animated GIFs (the product demo) render as a plain <img>
+                // straight from the .gif file — never frozen, converted or
+                // poster-framed — and load eagerly so the loop is already
+                // playing when the description scrolls into view.
+                const isGif = src.toLowerCase().includes(".gif");
+                return (
+                  <img
+                    key={i}
+                    src={src}
+                    alt={t("store.descImageAlt")}
+                    className={
+                      isGif
+                        ? "mx-auto my-4 block w-full max-w-[430px] rounded-none"
+                        : "my-4 w-full rounded-xl"
+                    }
+                    loading={isGif ? "eager" : "lazy"}
+                  />
+                );
+              }
+              return (
+                <p key={i} className="mb-3 whitespace-pre-wrap text-[15px] leading-relaxed">
+                  {b.content}
+                </p>
+              );
+            })}
+          </div>
+        </section>
+
+        <div id="avaliacoes" className="mt-10 scroll-mt-20">
+          <ReviewsSection reviews={reviews} />
+        </div>
+
+        {/* Trust strip */}
+        <section className="mx-auto mt-10 max-w-3xl px-4" aria-label={t("checkout.trustAria")}>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            {[
+              { icon: ShieldCheck, title: t("store.trust1Title"), text: t("store.trust1Text") },
+              { icon: Timer, title: t("store.trust2Title"), text: t("store.trust2Text") },
+              { icon: Truck, title: t("store.trust3Title"), text: t("store.trust3Text") },
+            ].map((c) => (
+              <div key={c.title} className="rounded-2xl bg-[var(--surface)] p-4 text-center shadow-sm">
+                <c.icon size={26} className="mx-auto text-[var(--accent)]" />
+                <p className="font-display mt-2 font-bold">{c.title}</p>
+                <p className="text-sm text-[var(--dim)]">{c.text}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+      </main>
+
+      <Footer settings={settings} />
+
+      {/* Suporte no WhatsApp: sobe quando a barra inferior aparece */}
+      <WhatsAppSupport lifted={barVisible} />
+
+      {/* Barra inferior: aparece só depois de passar da seção de
+          bandeiras — sacolinha do lado + Comprar Agora direto ao checkout */}
+      {barVisible && (
+        <div className="vf-slide-up fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border)] bg-[var(--surface)] px-3 pb-safe pt-2.5 shadow-[0_-4px_20px_rgba(0,0,0,0.12)]">
+          <div className="mx-auto flex max-w-3xl items-center gap-2.5">
+            <button
+              type="button"
+              onClick={addToBag}
+              aria-label={t("store.bagOpenAria")}
+              className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-full border-2 border-[var(--accent)] text-[var(--accent)]"
+            >
+              <ShoppingBag size={21} />
+              {inBag && (
+                <span className="font-display absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--orange)] px-1 text-[11px] font-black text-white">
+                  {qty}
+                </span>
+              )}
+            </button>
+            <div className="hidden min-w-0 flex-1 min-[420px]:block">
+              <p className="truncate text-sm font-bold">
+                {money(qtyTotal)}
+                {qty > 1 && <span className="font-semibold text-[var(--dim)]">{t("store.bottomBarUnits", { qty })}</span>}
+              </p>
+              <p className="truncate text-xs text-[var(--dim)]">{t("store.bottomBarPix", { v: money(pixTotal) })}</p>
+            </div>
+            <button
+              type="button"
+              onClick={startCheckout}
+              className="font-display flex min-h-12 flex-1 items-center justify-center gap-2 rounded-full bg-[var(--orange)] px-3 font-black uppercase text-white sm:flex-[1.4]"
+            >
+              <Zap size={19} className="shrink-0" /> {t("store.buyNow")}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Gavetinha da sacola: abre ao adicionar o produto */}
+      {bagOpen && (
+        <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label={t("store.bagDrawerAria")}>
+          <button
+            type="button"
+            aria-label={t("store.bagClose")}
+            onClick={() => setBagOpen(false)}
+            className="absolute inset-0 h-full w-full cursor-default bg-black/55"
+          />
+          <div className="vf-slide-up absolute inset-x-0 bottom-0 max-h-[88vh] overflow-y-auto rounded-t-3xl bg-[var(--surface)] px-5 pb-safe pt-4 shadow-2xl sm:inset-x-auto sm:bottom-0 sm:right-0 sm:top-0 sm:max-h-none sm:w-[420px] sm:rounded-none">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
+                <CheckCircle2 size={22} />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="font-display text-base font-extrabold leading-tight">{t("store.bagAdded")}</p>
+                <p className="text-sm text-[var(--dim)]">{t("store.bagTitle")}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setBagOpen(false)}
+                aria-label={t("store.bagClose")}
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--space-surface-alt)] text-[var(--dim)]"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <div className="mt-4 flex gap-3 rounded-2xl border border-[var(--border)] p-3">
+              <img
+                src={gallery[0]}
+                alt={settings.productTitle}
+                className="h-20 w-20 shrink-0 rounded-xl object-cover"
+              />
+              <div className="min-w-0 flex-1">
+                <p className="line-clamp-2 text-sm font-bold leading-snug">{settings.productTitle}</p>
+                <p className="mt-0.5 text-sm text-[var(--dim)]">{t("store.perUnit", { v: money(effUnit) })}</p>
+                <div className="mt-2 flex items-center justify-between gap-2">
+                  <div className="flex items-center rounded-full border border-[var(--border)]">
+                    <button
+                      type="button"
+                      aria-label={t("store.decreaseQty")}
+                      onClick={() => setQty(Math.max(1, qty - 1))}
+                      className="flex h-9 w-9 items-center justify-center text-lg font-bold"
+                    >
+                      −
+                    </button>
+                    <span className="w-7 text-center font-display text-sm font-bold" aria-live="polite">{qty}</span>
+                    <button
+                      type="button"
+                      aria-label={t("store.increaseQty")}
+                      onClick={() => setQty(Math.min(20, qty + 1))}
+                      className="flex h-9 w-9 items-center justify-center text-lg font-bold"
+                    >
+                      +
+                    </button>
+                  </div>
+                  <p className="font-display text-base font-black">{money(qtyTotal)}</p>
+                </div>
+              </div>
+            </div>
+
+            <div className="mt-3 space-y-1 text-sm">
+              <p className="flex items-center justify-between">
+                <span className="text-[var(--dim)]">{t("checkout.subtotal")}</span>
+                <span className="font-semibold">{money(qtySubtotal)}</span>
+              </p>
+              {qtySavings > 0 && (
+                <p className="flex items-center justify-between text-emerald-600">
+                  <span>{t("checkout.qtyDiscount", { qty, p: tierPct })}</span>
+                  <span className="font-semibold">−{money(qtySavings)}</span>
+                </p>
+              )}
+              <p className="flex items-center justify-between">
+                <span className="text-[var(--dim)]">{t("store.bottomBarPix", { v: money(pixTotal) })}</span>
+                <span className="font-semibold">{money(pixTotal)}</span>
+              </p>
+              <p className="flex items-center justify-between border-t border-[var(--border)] pt-2 text-base">
+                <span className="font-bold">{t("checkout.total")}</span>
+                <span className="font-display font-black">{money(qtyTotal)}</span>
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={startCheckout}
+              className="font-display mt-4 flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-[var(--orange)] py-3.5 text-base font-black uppercase tracking-wide text-white shadow-md active:scale-[0.99]"
+            >
+              <Zap size={20} /> {t("store.goCheckout")}
+            </button>
+            <button
+              type="button"
+              onClick={() => setBagOpen(false)}
+              className="font-display mt-2.5 flex min-h-12 w-full items-center justify-center rounded-full border-2 border-[var(--border)] font-bold text-[var(--dim)]"
+            >
+              {t("store.continueShopping")}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+

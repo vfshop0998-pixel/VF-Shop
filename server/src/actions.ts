@@ -1,0 +1,3794 @@
+// VF Shop — server actions.
+//
+// Data model:
+// - settings: one JSON document (id=1) with product, prices, media URLs,
+//   description blocks, coupons, shipping options, countdown, WhatsApp,
+//   Mercado Pago credentials and the admin PIN. Seeded once from the
+//   owner's supplied product facts; everything is editable in Admin.
+// - reviews: rows managed in Admin; the owner-supplied delivery photos were
+//   attached to customer reviews once via `seedLaunchContent` at the owner's
+//   explicit request.
+// - orders: placed orders with Shopee-style status + stage timestamps.
+//
+// Payments go through the `createPayment` service below. When a Mercado
+// Pago Access Token is saved in Admin, it creates real charges through the
+// Mercado Pago API (Pix and boleto via POST /v1/payments; credit card via
+// a card-only Checkout Pro preference at POST /checkout/preferences).
+// Without a token it runs in a clearly-labeled demo mode so the whole
+// checkout/tracking flow works end to end.
+
+import { defineAction, z, type ActionsModule, type Ctx } from "@hatch/space-sdk";
+import { desc, eq } from "drizzle-orm";
+import * as schema from "./schema";
+import { REVIEWS_143, REVIEWS_143_SENTINEL } from "./reviews143";
+
+// ---------------------------------------------------------------------------
+// Settings shape
+// ---------------------------------------------------------------------------
+
+const descBlock = z.object({
+  type: z.enum(["heading", "text", "image"]),
+  content: z.string().max(4000),
+});
+const coupon = z.object({
+  code: z.string().min(1).max(30),
+  percent: z.number().int().min(1).max(90),
+});
+const shippingOption = z.object({
+  id: z.string().min(1).max(30),
+  name: z.string().min(1).max(80),
+  priceCents: z.number().int().min(0).max(100000),
+  eta: z.string().min(1).max(80),
+});
+const quantityTier = z.object({
+  minQty: z.number().int().min(1).max(99),
+  percent: z.number().int().min(0).max(90),
+});
+const supplierCred = z.object({
+  enabled: z.boolean(),
+  apiKey: z.string().max(500),
+  apiSecret: z.string().max(500),
+  storeId: z.string().max(200),
+});
+const suppliersSchema = z.object({
+  aliexpress: supplierCred,
+  cj: supplierCred,
+  dropi: supplierCred,
+});
+type Suppliers = z.infer<typeof suppliersSchema>;
+
+const EMPTY_SUPPLIER: Suppliers["aliexpress"] = {
+  enabled: false,
+  apiKey: "",
+  apiSecret: "",
+  storeId: "",
+};
+
+const settingsSchema = z.object({
+  productTitle: z.string().min(1).max(200),
+  productSubtitle: z.string().max(300),
+  priceCents: z.number().int().min(0).max(100000000),
+  compareAtCents: z.number().int().min(0).max(100000000),
+  pixDiscountPercent: z.number().int().min(0).max(90),
+  photos: z.array(z.string().max(2000)).max(20),
+  beforeUrl: z.string().max(2000),
+  afterUrl: z.string().max(2000),
+  descriptionBlocks: z.array(descBlock).max(60),
+  countdownMinutes: z.number().int().min(1).max(240),
+  stockLeft: z.number().int().min(0).max(100000),
+  coupons: z.array(coupon).max(20),
+  quantityTiers: z.array(quantityTier).max(10),
+  shippingOptions: z.array(shippingOption).min(1).max(10),
+  whatsapp: z.string().max(30),
+  locale: z.string().max(10),
+  currency: z.string().max(5),
+  // Rodapé azul + selos de confiança (editáveis no Admin) e bolinha Stories.
+  footerCnpj: z.string().max(30).default(""),
+  footerAddress: z.string().max(160).default(""),
+  footerShowReclameAqui: z.boolean().default(true),
+  footerShowGoogleSafe: z.boolean().default(true),
+  footerShowNorton: z.boolean().default(true),
+  showStoryBubble: z.boolean().default(true),
+  // BRL per 1 USD, used to display prices in USD (EN-US storefront) and to
+  // charge PayPal orders. Editable in Admin.
+  usdRate: z.number().min(0.5).max(100),
+  // Taxa (%) descontada de cada venda feita por afiliado (taxa de
+  // gateway/plataforma), configurável no Admin. É descontada do ganho
+  // do afiliado; o restante do preço base é o lucro do dono.
+  feePercent: z.number().min(0).max(90).default(5),
+});
+
+type StoreSettings = z.infer<typeof settingsSchema> & {
+  adminPin: string;
+  mpPublicKey: string;
+  mpAccessToken: string;
+  paypalClientId: string;
+  paypalSecret: string;
+  paypalEnv: "sandbox" | "live";
+  suppliers: Suppliers;
+  defaultCommissionPercent: number;
+};
+
+const DEFAULT_SETTINGS: StoreSettings = {
+  productTitle:
+    "Escova de Limpeza Elétrica Giratória 9 em 1 — Recarregável, 2 Velocidades, Cabo Ajustável",
+  productSubtitle:
+    "Limpeza pesada sem esforço: banheiro, cozinha, carro, azulejos e vidros com 9 cabeças intercambiáveis.",
+  priceCents: 12990,
+  compareAtCents: 24990,
+  pixDiscountPercent: 5,
+  photos: [],
+  beforeUrl: "",
+  afterUrl: "",
+  descriptionBlocks: [
+    {
+      type: "heading",
+      content: "Fácil e economiza tempo",
+    },
+    {
+      type: "text",
+      content:
+        "Diga adeus aos longos dias de limpeza. A escova elétrica giratória 9 em 1 faz o trabalho pesado por você: é só encaixar a cabeça ideal, ligar e deslizar. Sem esfregar, sem dor nos braços e nas costas.",
+    },
+    { type: "heading", content: "Veja a escova em ação" },
+    {
+      type: "text",
+      content:
+        "A cabeça giratória remove a sujeira incrustada sem esforço — é só encostar e deslizar:",
+    },
+    { type: "image", content: "asset:demo-gif" },
+    { type: "heading", content: "Duas velocidades ajustáveis" },
+    {
+      type: "text",
+      content:
+        "300 RPM para limpezas delicadas e 400 RPM para sujeiras incrustadas — com modos de rotação de 280, 380 e 440 RPM/Min conforme o modelo de uso. Mais compatível com diferentes cenários e materiais.",
+    },
+    { type: "image", content: "asset:speeds" },
+    { type: "heading", content: "Bateria que dura a faxina inteira" },
+    {
+      type: "text",
+      content:
+        "Bateria recarregável de 2000–2500mAh via USB: 3 horas de carga para até 90 minutos de uso contínuo. Carregue totalmente no primeiro uso.",
+    },
+    { type: "image", content: "asset:battery" },
+    { type: "heading", content: "9 cabeças para todas as suas necessidades" },
+    {
+      type: "text",
+      content:
+        "Escova pontiaguda, escova pequena e grande de cabeça plana, escova semicircular, escova macia de polimento, bucha de limpeza, escova de esponja, escova de flanela e escova de fibra grossa — para banheira, rejuntes e cantos, cozinha, carro, azulejo, janela e vidro do box, pia e áreas gordurosas.",
+    },
+    { type: "image", content: "asset:heads" },
+    { type: "heading", content: "Ajustável em três tamanhos" },
+    {
+      type: "text",
+      content:
+        "Cabo extensível em 3 tamanhos — 51.2\", 40.6\" e 11.4\" — adequado para diferentes cenários: do chão ao teto, sem escada e sem se abaixar.",
+    },
+  ],
+  countdownMinutes: 15,
+  stockLeft: 17,
+  coupons: [{ code: "VFSHOP10", percent: 10 }],
+  quantityTiers: [
+    { minQty: 1, percent: 0 },
+    { minQty: 2, percent: 10 },
+    { minQty: 3, percent: 20 },
+  ],
+  shippingOptions: [
+    { id: "padrao", name: "Entrega Padrão", priceCents: 0, eta: "5 a 8 dias úteis" },
+    { id: "expressa", name: "Entrega Expressa", priceCents: 1990, eta: "2 a 3 dias úteis" },
+  ],
+  whatsapp: "",
+  locale: "pt-BR",
+  currency: "BRL",
+  footerCnpj: "",
+  footerAddress: "",
+  footerShowReclameAqui: true,
+  footerShowGoogleSafe: true,
+  footerShowNorton: true,
+  showStoryBubble: true,
+  usdRate: 5.0,
+  feePercent: 5,
+  adminPin: "1234",
+  mpPublicKey: "",
+  mpAccessToken: "",
+  paypalClientId: "",
+  paypalSecret: "",
+  paypalEnv: "sandbox",
+  suppliers: {
+    aliexpress: { ...EMPTY_SUPPLIER },
+    cj: { ...EMPTY_SUPPLIER },
+    dropi: { ...EMPTY_SUPPLIER },
+  },
+  defaultCommissionPercent: 10,
+};
+
+async function loadSettings(ctx: Ctx): Promise<StoreSettings> {
+  const db = ctx.db<typeof schema>();
+  const rows = await db
+    .select()
+    .from(schema.settings)
+    .where(eq(schema.settings.id, 1));
+  const row = rows[0];
+  if (!row) {
+    await db
+      .insert(schema.settings)
+      .values({ id: 1, data: JSON.stringify(DEFAULT_SETTINGS) });
+    return { ...DEFAULT_SETTINGS };
+  }
+  try {
+    const parsed = JSON.parse(row.data) as StoreSettings;
+    const merged: StoreSettings = { ...DEFAULT_SETTINGS, ...parsed };
+    // Deep-merge supplier credentials so older stored settings (saved
+    // before the suppliers module existed) still get every field.
+    merged.suppliers = {
+      aliexpress: { ...EMPTY_SUPPLIER, ...(parsed.suppliers?.aliexpress ?? {}) },
+      cj: { ...EMPTY_SUPPLIER, ...(parsed.suppliers?.cj ?? {}) },
+      dropi: { ...EMPTY_SUPPLIER, ...(parsed.suppliers?.dropi ?? {}) },
+    };
+    if (typeof merged.defaultCommissionPercent !== "number") {
+      merged.defaultCommissionPercent = DEFAULT_SETTINGS.defaultCommissionPercent;
+    }
+    if (merged.paypalEnv !== "live") merged.paypalEnv = "sandbox";
+    if (typeof merged.usdRate !== "number" || merged.usdRate <= 0) {
+      merged.usdRate = DEFAULT_SETTINGS.usdRate;
+    }
+    if (typeof merged.feePercent !== "number" || merged.feePercent < 0) {
+      merged.feePercent = DEFAULT_SETTINGS.feePercent;
+    }
+    return merged;
+  } catch {
+    return { ...DEFAULT_SETTINGS };
+  }
+}
+
+async function saveSettings(ctx: Ctx, s: StoreSettings) {
+  const db = ctx.db<typeof schema>();
+  await db
+    .insert(schema.settings)
+    .values({ id: 1, data: JSON.stringify(s) })
+    .onConflictDoUpdate({
+      target: schema.settings.id,
+      set: { data: JSON.stringify(s) },
+    });
+}
+
+function assertAdmin(s: StoreSettings, pin: string) {
+  if (!pin || pin !== s.adminPin) {
+    throw new Error("PIN de administrador incorreto.");
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Payment service — Mercado Pago
+// ---------------------------------------------------------------------------
+//
+// With an Access Token saved in Admin this creates REAL charges through the
+// Mercado Pago API (https://api.mercadopago.com):
+// - Pix: POST /v1/payments with payment_method_id "pix" — returns the QR
+//   Code image (base64) and the copia-e-cola code.
+// - Boleto: POST /v1/payments with payment_method_id "bolbradesco" —
+//   returns the printable boleto URL (external_resource_url).
+// - Credit card: POST /checkout/preferences creating a card-only Checkout
+//   Pro preference; the buyer pays on Mercado Pago's secure page
+//   (init_point), so card data never touches this server.
+// The order code is the external_reference and the idempotency key, so a
+// retried submit never duplicates a charge. Without a token the service
+// runs in demo mode and says so clearly in the payment note.
+
+type PaymentResult = { status: string; info: string };
+
+type BuyerInfo = {
+  name: string;
+  email: string;
+  cpf: string;
+  cep: string;
+  street: string;
+  number: string;
+  neighborhood: string;
+  city: string;
+  uf: string;
+};
+
+function demoPayment(
+  method: string,
+  orderCode: string,
+  totalCents: number,
+): PaymentResult {
+  if (method === "pix") {
+    return {
+      status: "aguardando",
+      info: JSON.stringify({
+        mode: "demo",
+        method,
+        copyPaste: `00020126demo-vfshop-${orderCode.toLowerCase()}-valor-${totalCents}`,
+        note: "Código Pix de demonstração — conecte o Mercado Pago no Admin para gerar cobranças reais.",
+      }),
+    };
+  }
+  if (method === "boleto") {
+    return {
+      status: "aguardando",
+      info: JSON.stringify({
+        mode: "demo",
+        method,
+        copyPaste: `23793.38128 60007.827136 95000.063305 9 ${orderCode.replace(/\D/g, "").padEnd(4, "0").slice(0, 4)}${String(totalCents).padStart(8, "0")}`,
+        note: "Linha digitável de demonstração — conecte o Mercado Pago no Admin para gerar boletos reais.",
+      }),
+    };
+  }
+  return {
+    status: "aguardando",
+    info: JSON.stringify({
+      mode: "demo",
+      method,
+      copyPaste: "",
+      note: "Cartão em modo de demonstração — conecte o Mercado Pago no Admin para processar pagamentos reais.",
+    }),
+  };
+}
+
+function asRecord(v: unknown): Record<string, unknown> {
+  return typeof v === "object" && v !== null
+    ? (v as Record<string, unknown>)
+    : {};
+}
+function asString(v: unknown): string {
+  return typeof v === "string" ? v : "";
+}
+
+type MpResponse = { ok: boolean; httpStatus: number; data: Record<string, unknown> };
+
+async function mpPostOnce(
+  token: string,
+  path: string,
+  body: unknown,
+  idempotencyKey: string,
+): Promise<MpResponse> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 20_000);
+  try {
+    const res = await fetch(`https://api.mercadopago.com${path}`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+        "X-Idempotency-Key": idempotencyKey,
+      },
+      body: JSON.stringify(body),
+      signal: ctrl.signal,
+    });
+    let data: Record<string, unknown> = {};
+    try {
+      data = asRecord(await res.json());
+    } catch {
+      data = {};
+    }
+    return { ok: res.ok, httpStatus: res.status, data };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * POST to Mercado Pago, token only in the Authorization header
+ * (never in a URL, where it would leak into logs and proxies). A 401
+ * from Mercado Pago means the saved Access Token itself is not
+ * accepted; createPayment surfaces that to the owner with guidance.
+ */
+async function mpPost(
+  token: string,
+  path: string,
+  body: unknown,
+  idempotencyKey: string,
+): Promise<MpResponse> {
+  return mpPostOnce(token, path, body, idempotencyKey);
+}
+
+/** Full Mercado Pago error detail: top-level message + per-cause descriptions. */
+function mpErrorDetail(data: Record<string, unknown>, httpStatus: number): string {
+  const parts: string[] = [];
+  const msg = asString(data.message);
+  if (msg) parts.push(msg);
+  const causes = Array.isArray(data.cause) ? data.cause : [];
+  for (const c of causes) {
+    const d = asString(asRecord(c).description);
+    if (d && !parts.includes(d)) parts.push(d);
+  }
+  return parts.length > 0 ? parts.join(" — ") : `HTTP ${httpStatus}`;
+}
+
+/**
+ * Normalizes a Mercado Pago Access Token pasted into Admin: trims
+ * outer whitespace, drops an accidental "Bearer " prefix, surrounding
+ * quotes and any inner whitespace/newlines from a multi-line paste.
+ */
+function normalizeMpToken(raw: string): string {
+  return raw
+    .trim()
+    .replace(/^Bearer\s+/i, "")
+    .replace(/["'\s]+/g, "");
+}
+
+// ---------------------------------------------------------------------------
+// PayPal — international gateway (USD). With Client ID + Secret saved in
+// Admin it creates a real order through the PayPal Orders API v2 and
+// returns the approval link; the buyer pays on PayPal's page. Without
+// credentials it runs in a clearly-labeled demo mode, like Mercado Pago.
+// ---------------------------------------------------------------------------
+
+async function createPayPalPayment(
+  s: StoreSettings,
+  orderCode: string,
+  totalBrlCents: number,
+  keySuffix = "",
+): Promise<PaymentResult> {
+  const clientId = s.paypalClientId.trim();
+  const secret = s.paypalSecret.trim();
+  const usdValue = (totalBrlCents / 100 / s.usdRate).toFixed(2);
+  if (!clientId || !secret) {
+    return {
+      status: "aguardando",
+      info: JSON.stringify({
+        mode: "demo",
+        method: "paypal",
+        copyPaste: "",
+        payUrl: "",
+        amountUsd: usdValue,
+        note: "PayPal em modo de demonstração — salve o Client ID e o Secret do PayPal no Admin para processar pagamentos reais em dólar. / PayPal is in demo mode until the owner saves the PayPal credentials in Admin.",
+      }),
+    };
+  }
+  const base =
+    s.paypalEnv === "live"
+      ? "https://api-m.paypal.com"
+      : "https://api-m.sandbox.paypal.com";
+  const fail = (detail: string): PaymentResult => ({
+    status: "erro",
+    info: JSON.stringify({
+      mode: "paypal",
+      method: "paypal",
+      copyPaste: "",
+      payUrl: "",
+      amountUsd: usdValue,
+      note: `Não foi possível iniciar o pagamento no PayPal${detail ? ` (${detail})` : ""}. Seu pedido foi registrado, mas o pagamento ficou pendente — fale com a loja para concluir.`,
+    }),
+  });
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 25_000);
+  try {
+    const basic = Buffer.from(`${clientId}:${secret}`).toString("base64");
+    const tokenRes = await fetch(`${base}/v1/oauth2/token`, {
+      method: "POST",
+      headers: {
+        Authorization: `Basic ${basic}`,
+        "Content-Type": "application/x-www-form-urlencoded",
+      },
+      body: "grant_type=client_credentials",
+      signal: ctrl.signal,
+    });
+    const tokenData = asRecord(await tokenRes.json().catch(() => ({})));
+    const accessToken = asString(tokenData.access_token);
+    if (!tokenRes.ok || !accessToken) {
+      return fail(asString(tokenData.error_description) || `HTTP ${tokenRes.status}`);
+    }
+    const orderRes = await fetch(`${base}/v2/checkout/orders`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json",
+        "PayPal-Request-Id": `${orderCode}${keySuffix}`,
+      },
+      body: JSON.stringify({
+        intent: "CAPTURE",
+        purchase_units: [
+          {
+            reference_id: orderCode,
+            description: s.productTitle.slice(0, 127),
+            amount: { currency_code: "USD", value: usdValue },
+          },
+        ],
+      }),
+      signal: ctrl.signal,
+    });
+    const orderData = asRecord(await orderRes.json().catch(() => ({})));
+    if (!orderRes.ok) {
+      return fail(asString(orderData.message) || `HTTP ${orderRes.status}`);
+    }
+    const links = Array.isArray(orderData.links) ? orderData.links : [];
+    let payUrl = "";
+    for (const l of links) {
+      const link = asRecord(l);
+      if (link.rel === "approve" || link.rel === "payer-action") {
+        payUrl = asString(link.href);
+        break;
+      }
+    }
+    if (!payUrl) return fail("link de aprovação não retornado");
+    return {
+      status: "aguardando",
+      info: JSON.stringify({
+        mode: "paypal",
+        method: "paypal",
+        copyPaste: "",
+        payUrl,
+        paymentId: asString(orderData.id),
+        amountUsd: usdValue,
+        note: `Toque no botão abaixo para pagar US$ ${usdValue} com PayPal — você conclui o pagamento na página segura do PayPal. / Tap below to pay US$ ${usdValue} on PayPal's secure page.`,
+      }),
+    };
+  } catch {
+    return fail("sem resposta do PayPal");
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function createPayment(
+  s: StoreSettings,
+  method: string,
+  orderCode: string,
+  totalCents: number,
+  buyer: BuyerInfo,
+  keySuffix = "",
+): Promise<PaymentResult> {
+  if (method === "paypal") {
+    return createPayPalPayment(s, orderCode, totalCents, keySuffix);
+  }
+  const idemKey = `${orderCode}${keySuffix}`;
+  const token = normalizeMpToken(s.mpAccessToken);
+  if (!token) return demoPayment(method, orderCode, totalCents);
+
+  const amount = Number((totalCents / 100).toFixed(2));
+  const fail = (detail: string): PaymentResult => {
+    // Authorization failures mean Mercado Pago did not accept the
+    // Access Token saved in Admin (wrong/expired token, or the Public
+    // Key pasted in its place) — say exactly that so the owner can fix
+    // it in one step instead of guessing.
+    const authHint =
+      /authorization|unauthorized/i.test(detail)
+        ? " O Mercado Pago não aceitou o Access Token salvo no Admin — confira no painel do Mercado Pago (Suas integrações → Credenciais de produção) e salve novamente o Access Token de produção no Admin da loja (não é a Public Key)."
+        : "";
+    return {
+      status: "erro",
+      info: JSON.stringify({
+        mode: "mercadopago",
+        method,
+        copyPaste: "",
+        payUrl: "",
+        note: `Não foi possível gerar a cobrança no Mercado Pago${detail ? ` (${detail})` : ""}. Seu pedido foi registrado, mas o pagamento ficou pendente — fale com a loja para concluir o pagamento.${authHint}`,
+      }),
+    };
+  };
+
+  try {
+    if (method === "cartao") {
+      // Checkout Pro preference restricted to cards: the buyer pays in
+      // Mercado Pago's secure environment and never types card data here.
+      const { ok, httpStatus, data } = await mpPost(
+        token,
+        "/checkout/preferences",
+        {
+          items: [
+            {
+              title: s.productTitle.slice(0, 250),
+              quantity: 1,
+              currency_id: "BRL",
+              unit_price: amount,
+            },
+          ],
+          payer: { email: buyer.email },
+          external_reference: orderCode,
+          payment_methods: {
+            excluded_payment_types: [
+              { id: "ticket" },
+              { id: "bank_transfer" },
+              { id: "atm" },
+            ],
+            installments: 12,
+          },
+        },
+        idemKey,
+      );
+      const payUrl = asString(data.init_point);
+      if (!ok || !payUrl) {
+        return fail(mpErrorDetail(data, httpStatus));
+      }
+      return {
+        status: "aguardando",
+        info: JSON.stringify({
+          mode: "mercadopago",
+          method,
+          copyPaste: "",
+          payUrl,
+          paymentId: asString(data.id),
+          note: "Toque no botão abaixo para pagar com cartão de crédito no ambiente seguro do Mercado Pago, em até 12x.",
+        }),
+      };
+    }
+
+    const nameParts = buyer.name.trim().split(/\s+/).filter(Boolean);
+    const payer: Record<string, unknown> = {
+      email: buyer.email,
+      first_name: nameParts[0] ?? "",
+      last_name: nameParts.slice(1).join(" "),
+      identification: { type: "CPF", number: buyer.cpf.replace(/\D/g, "") },
+    };
+    if (method === "boleto") {
+      payer.address = {
+        zip_code: buyer.cep.replace(/\D/g, ""),
+        street_name: buyer.street,
+        street_number: buyer.number,
+        neighborhood: buyer.neighborhood,
+        city: buyer.city,
+        federal_unit: buyer.uf.toUpperCase(),
+      };
+    }
+    const { ok, httpStatus, data } = await mpPost(
+      token,
+      "/v1/payments",
+      {
+        transaction_amount: amount,
+        description: `Pedido ${orderCode} — VF Shop`,
+        payment_method_id: method === "pix" ? "pix" : "bolbradesco",
+        external_reference: orderCode,
+        payer,
+      },
+      idemKey,
+    );
+    if (!ok) {
+      return fail(mpErrorDetail(data, httpStatus));
+    }
+    const mpStatus = asString(data.status);
+    const status =
+      mpStatus === "approved"
+        ? "aprovado"
+        : mpStatus === "rejected" || mpStatus === "cancelled"
+          ? "recusado"
+          : "aguardando";
+    const paymentId =
+      typeof data.id === "number" || typeof data.id === "string"
+        ? String(data.id)
+        : "";
+    if (method === "pix") {
+      const td = asRecord(asRecord(data.point_of_interaction).transaction_data);
+      return {
+        status,
+        info: JSON.stringify({
+          mode: "mercadopago",
+          method,
+          copyPaste: asString(td.qr_code),
+          qrCodeBase64: asString(td.qr_code_base64),
+          payUrl: asString(td.ticket_url),
+          paymentId,
+          note: "Pague com o QR Code ou com o código Pix copia e cola abaixo. A confirmação do Mercado Pago é automática.",
+        }),
+      };
+    }
+    return {
+      status,
+      info: JSON.stringify({
+        mode: "mercadopago",
+        method,
+        copyPaste: "",
+        payUrl: asString(asRecord(data.transaction_details).external_resource_url),
+        paymentId,
+        note: "Boleto gerado pelo Mercado Pago. Toque no botão abaixo para abrir o boleto e pagar em qualquer banco ou lotérica. Compensação em 1 a 3 dias úteis.",
+      }),
+    };
+  } catch {
+    return fail("sem resposta do Mercado Pago");
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Response shapes
+// ---------------------------------------------------------------------------
+
+const publicSettings = settingsSchema.extend({
+  mpConfigured: z.boolean(),
+  paypalConfigured: z.boolean(),
+});
+
+const reviewShape = z.object({
+  id: z.number(),
+  name: z.string(),
+  rating: z.number(),
+  title: z.string(),
+  body: z.string(),
+  photoUrl: z.string(),
+  videoUrl: z.string(),
+  verified: z.boolean(),
+  createdAt: z.string(),
+});
+
+const orderShape = z.object({
+  id: z.number(),
+  code: z.string(),
+  customerName: z.string(),
+  email: z.string(),
+  cpf: z.string(),
+  phone: z.string(),
+  cep: z.string(),
+  street: z.string(),
+  number: z.string(),
+  complement: z.string(),
+  neighborhood: z.string(),
+  city: z.string(),
+  uf: z.string(),
+  productTitle: z.string(),
+  productImage: z.string(),
+  productSlug: z.string(),
+  baseUnitPriceCents: z.number(),
+  affiliateGainCents: z.number(),
+  feeCents: z.number(),
+  ownerProfitCents: z.number(),
+  quantity: z.number(),
+  unitPriceCents: z.number(),
+  subtotalCents: z.number(),
+  shippingCents: z.number(),
+  discountCents: z.number(),
+  totalCents: z.number(),
+  couponCode: z.string(),
+  shippingName: z.string(),
+  paymentMethod: z.string(),
+  paymentStatus: z.string(),
+  paymentInfo: z.string(),
+  affiliateCode: z.string(),
+  status: z.string(),
+  trackingCode: z.string(),
+  stageTimestamps: z.record(z.string(), z.string()),
+  createdAt: z.string(),
+});
+
+type OrderRow = typeof schema.orders.$inferSelect;
+
+function toOrder(row: OrderRow): z.infer<typeof orderShape> {
+  let stages: Record<string, string> = {};
+  try {
+    stages = JSON.parse(row.stageTimestamps) as Record<string, string>;
+  } catch {
+    stages = {};
+  }
+  return {
+    id: row.id,
+    code: row.code,
+    customerName: row.customerName,
+    email: row.email,
+    cpf: row.cpf,
+    phone: row.phone,
+    cep: row.cep,
+    street: row.street,
+    number: row.number,
+    complement: row.complement,
+    neighborhood: row.neighborhood,
+    city: row.city,
+    uf: row.uf,
+    productTitle: row.productTitle,
+    productImage: row.productImage,
+    productSlug: row.productSlug,
+    baseUnitPriceCents: row.baseUnitPriceCents,
+    affiliateGainCents: row.affiliateGainCents,
+    feeCents: row.feeCents,
+    ownerProfitCents: row.ownerProfitCents,
+    quantity: row.quantity,
+    unitPriceCents: row.unitPriceCents,
+    subtotalCents: row.subtotalCents,
+    shippingCents: row.shippingCents,
+    discountCents: row.discountCents,
+    totalCents: row.totalCents,
+    couponCode: row.couponCode,
+    shippingName: row.shippingName,
+    paymentMethod: row.paymentMethod,
+    paymentStatus: row.paymentStatus,
+    paymentInfo: row.paymentInfo,
+    affiliateCode: row.affiliateCode,
+    status: row.status,
+    trackingCode: row.trackingCode,
+    stageTimestamps: stages,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+/** Progressive quantity discount: best (highest) percent whose minQty the quantity reaches. */
+function tierPercentFor(s: StoreSettings, qty: number): number {
+  let best = 0;
+  for (const t of s.quantityTiers) {
+    if (qty >= t.minQty && t.percent > best) best = t.percent;
+  }
+  return best;
+}
+
+function makeOrderCode(): string {
+  const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
+  return `VF${Date.now().toString(36).toUpperCase()}${rand}`;
+}
+
+const okResponse = z.object({ ok: z.literal(true) });
+
+const affiliateAdminShape = z.object({
+  id: z.number(),
+  code: z.string(),
+  name: z.string(),
+  email: z.string(),
+  whatsapp: z.string(),
+  commissionPercent: z.number(),
+  clicks: z.number(),
+  active: z.boolean(),
+  salesCount: z.number(),
+  revenueCents: z.number(),
+  commissionCents: z.number(),
+  createdAt: z.string(),
+});
+
+const importedShape = z.object({
+  id: z.number(),
+  supplier: z.string(),
+  sourceUrl: z.string(),
+  title: z.string(),
+  priceCents: z.number(),
+  compareAtCents: z.number(),
+  description: z.string(),
+  photos: z.array(z.string()),
+  rating: z.string(),
+  reviewsCount: z.number(),
+  status: z.string(),
+  note: z.string(),
+  createdAt: z.string(),
+});
+
+type AffiliateRow = typeof schema.affiliates.$inferSelect;
+type ImportedRow = typeof schema.importedProducts.$inferSelect;
+
+function toImported(row: ImportedRow): z.infer<typeof importedShape> {
+  let photos: string[] = [];
+  try {
+    const parsed = JSON.parse(row.photos) as unknown;
+    if (Array.isArray(parsed)) {
+      photos = parsed.filter((p): p is string => typeof p === "string");
+    }
+  } catch {
+    photos = [];
+  }
+  return {
+    id: row.id,
+    supplier: row.supplier,
+    sourceUrl: row.sourceUrl,
+    title: row.title,
+    priceCents: row.priceCents,
+    compareAtCents: row.compareAtCents,
+    description: row.description,
+    photos,
+    rating: row.rating,
+    reviewsCount: row.reviewsCount,
+    status: row.status,
+    note: row.note,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Vitrine (loja completa) — cada produto importado tem sua própria página
+// de vendas (#/produto/<slug>), sem nunca tocar no produto principal (a
+// escova, que vive nas settings). A vitrine em si (#/vitrine) só abre
+// para o dono (PIN do Admin) e para afiliados ativos.
+// ---------------------------------------------------------------------------
+
+/** Slug da página individual do produto principal (a escova). */
+const MAIN_PRODUCT_SLUG = "escova";
+
+function slugifyTitle(title: string): string {
+  const base = title
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 60)
+    .replace(/-+$/g, "");
+  return base || "produto";
+}
+
+const catalogShape = z.object({
+  id: z.number(),
+  slug: z.string(),
+  supplier: z.string(),
+  title: z.string(),
+  subtitle: z.string(),
+  priceCents: z.number(),
+  compareAtCents: z.number(),
+  costCents: z.number(),
+  description: z.string(),
+  photos: z.array(z.string()),
+  rating: z.string(),
+  reviewsCount: z.number(),
+  active: z.boolean(),
+  createdAt: z.string(),
+});
+
+type CatalogRow = typeof schema.catalogProducts.$inferSelect;
+
+function parsePhotosJson(raw: string): string[] {
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (Array.isArray(parsed)) {
+      return parsed.filter((p): p is string => typeof p === "string");
+    }
+  } catch {
+    /* fotos inválidas viram lista vazia */
+  }
+  return [];
+}
+
+function toCatalog(row: CatalogRow): z.infer<typeof catalogShape> {
+  return {
+    id: row.id,
+    slug: row.slug,
+    supplier: row.supplier,
+    title: row.title,
+    subtitle: row.subtitle,
+    priceCents: row.priceCents,
+    compareAtCents: row.compareAtCents,
+    costCents: row.costCents,
+    description: row.description,
+    photos: parsePhotosJson(row.photos),
+    rating: row.rating,
+    reviewsCount: row.reviewsCount,
+    active: row.active === 1,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+/**
+ * Economia de UMA venda de afiliado, sobre o preço de venda do afiliado:
+ * - comissão = commissionPercent% do preço de venda (definida no Admin);
+ * - taxa = feePercent% do preço de venda (configurável no Admin),
+ *   descontada do ganho do afiliado;
+ * - adicional = preço do afiliado − preço base da loja (o afiliado fica
+ *   com o adicional inteiro, é o lucro que ele coloca em cima);
+ * - ganho do afiliado = adicional + comissão − taxa;
+ * - lucro do dono = preço base − comissão (o adicional é do afiliado e
+ *   a taxa sai do ganho dele, então dono + afiliado + taxa = preço de
+ *   venda).
+ */
+function affiliateEconomics(opts: {
+  baseCents: number;
+  saleCents: number;
+  commissionPercent: number;
+  feePercent: number;
+}) {
+  const commissionCents = Math.round(
+    (opts.saleCents * opts.commissionPercent) / 100,
+  );
+  const feeCents = Math.round((opts.saleCents * opts.feePercent) / 100);
+  const markupCents = opts.saleCents - opts.baseCents;
+  const gainCents = Math.max(0, markupCents + commissionCents - feeCents);
+  const ownerProfitCents = opts.saleCents - feeCents - gainCents;
+  return { commissionCents, feeCents, markupCents, gainCents, ownerProfitCents };
+}
+
+const economicsShape = z.object({
+  commissionPercent: z.number(),
+  feePercent: z.number(),
+  commissionCents: z.number(),
+  feeCents: z.number(),
+  markupCents: z.number(),
+  gainCents: z.number(),
+  ownerProfitCents: z.number(),
+});
+
+/** Produto vendável da loja: a escova (settings) + produtos da vitrine. */
+type SellableProduct = {
+  slug: string;
+  title: string;
+  subtitle: string;
+  basePriceCents: number;
+  compareAtCents: number;
+  description: string;
+  photos: string[];
+  supplier: string;
+  rating: string;
+  reviewsCount: number;
+};
+
+async function listSellableProducts(
+  ctx: Ctx,
+  s: StoreSettings,
+  onlyActive = true,
+): Promise<SellableProduct[]> {
+  const db = ctx.db<typeof schema>();
+  const rows = await db
+    .select()
+    .from(schema.catalogProducts)
+    .orderBy(desc(schema.catalogProducts.id))
+    .limit(200);
+  const catalog: SellableProduct[] = rows
+    .filter((r) => !onlyActive || r.active === 1)
+    .map((r) => ({
+      slug: r.slug,
+      title: r.title,
+      subtitle: r.subtitle,
+      basePriceCents: r.priceCents,
+      compareAtCents: r.compareAtCents,
+      description: r.description,
+      photos: parsePhotosJson(r.photos),
+      supplier: r.supplier,
+      rating: r.rating,
+      reviewsCount: r.reviewsCount,
+    }));
+  const main: SellableProduct = {
+    slug: MAIN_PRODUCT_SLUG,
+    title: s.productTitle,
+    subtitle: s.productSubtitle,
+    basePriceCents: s.priceCents,
+    compareAtCents: s.compareAtCents,
+    description: "",
+    photos: s.photos,
+    supplier: "",
+    rating: "",
+    reviewsCount: 0,
+  };
+  return [main, ...catalog];
+}
+
+type AffiliateOverride = {
+  customTitle: string;
+  customDescription: string;
+  customPriceCents: number | null;
+};
+
+async function loadAffiliateOverrides(
+  ctx: Ctx,
+  affiliateCode: string,
+): Promise<Map<string, AffiliateOverride>> {
+  const map = new Map<string, AffiliateOverride>();
+  if (!affiliateCode) return map;
+  const db = ctx.db<typeof schema>();
+  const rows = await db
+    .select()
+    .from(schema.affiliateProducts)
+    .where(eq(schema.affiliateProducts.affiliateCode, affiliateCode));
+  for (const r of rows) {
+    map.set(r.productSlug, {
+      customTitle: r.customTitle,
+      customDescription: r.customDescription,
+      customPriceCents: r.customPriceCents,
+    });
+  }
+  return map;
+}
+
+/** Aplica a personalização do afiliado (preço/título/descrição dele). */
+function applyOverride(p: SellableProduct, ov?: AffiliateOverride) {
+  const salePriceCents =
+    ov?.customPriceCents != null && ov.customPriceCents > 0
+      ? ov.customPriceCents
+      : p.basePriceCents;
+  return {
+    title: ov?.customTitle.trim() ? ov.customTitle.trim() : p.title,
+    description: ov?.customDescription.trim()
+      ? ov.customDescription.trim()
+      : p.description,
+    salePriceCents,
+    customPriceCents: ov?.customPriceCents ?? null,
+    customTitle: ov?.customTitle ?? "",
+    customDescription: ov?.customDescription ?? "",
+  };
+}
+
+/**
+ * Puts ONE imported supplier product into the vitrine catalog as its own
+ * individual product (unique slug from its title). Dedupes by the
+ * supplier link: publishing the same link again updates that product's
+ * own catalog row. NEVER touches the store settings — the scrubber's
+ * page cannot be overwritten by an import anymore.
+ */
+async function publishImportedToCatalog(
+  ctx: Ctx,
+  p: z.infer<typeof importedShape>,
+): Promise<string> {
+  const db = ctx.db<typeof schema>();
+  // Higieniza o que já foi importado antes dos filtros atuais: fora
+  // miniaturas com tamanho no caminho (20x20 etc.) e fora slogans
+  // genéricos do site vendidos como "descrição".
+  const cleanPhotos = p.photos.filter((u) => {
+    const m = u.match(/\/(\d{1,3})x(\d{1,3})\.(?:jpe?g|png|webp)/i);
+    return !(m && Number(m[1]) < 100 && Number(m[2]) < 100);
+  });
+  const cleanDescription = /smarter shopping|better living/i.test(p.description)
+    ? ""
+    : p.description;
+  const values = {
+    supplier: p.supplier,
+    sourceUrl: p.sourceUrl,
+    title: p.title.slice(0, 200) || "Produto importado",
+    priceCents: p.priceCents,
+    compareAtCents: p.compareAtCents,
+    description: cleanDescription.slice(0, 4000),
+    photos: JSON.stringify(cleanPhotos.slice(0, 12)),
+    rating: p.rating,
+    reviewsCount: p.reviewsCount,
+    active: 1,
+  };
+  if (p.sourceUrl) {
+    const existing = await db
+      .select()
+      .from(schema.catalogProducts)
+      .where(eq(schema.catalogProducts.sourceUrl, p.sourceUrl))
+      .limit(1);
+    const found = existing[0];
+    if (found) {
+      await db
+        .update(schema.catalogProducts)
+        .set(values)
+        .where(eq(schema.catalogProducts.id, found.id));
+      return found.slug;
+    }
+  }
+  let slug = slugifyTitle(values.title);
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const clash = await db
+      .select({ id: schema.catalogProducts.id })
+      .from(schema.catalogProducts)
+      .where(eq(schema.catalogProducts.slug, slug))
+      .limit(1);
+    if (!clash[0]) break;
+    slug = `${slugifyTitle(values.title).slice(0, 50)}-${Math.random()
+      .toString(36)
+      .slice(2, 6)}`;
+  }
+  if (slug === MAIN_PRODUCT_SLUG) slug = `${slug}-produto`;
+  await db.insert(schema.catalogProducts).values({ ...values, slug });
+  return slug;
+}
+
+/** Day bucket (YYYY-MM-DD) in the store's timezone, for the earnings filter. */
+function dayKeySP(d: Date): string {
+  return d.toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+}
+
+function makeAffiliateCode(name: string): string {
+  const slug = name
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, "")
+    .slice(0, 10);
+  const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
+  return `${slug || "PARCEIRO"}${rand}`;
+}
+
+// ---------------------------------------------------------------------------
+// Supplier product import — fetch the supplier product page and extract
+// title, photos, price, description and rating from its public HTML
+// (Open Graph / JSON-LD / meta tags). Works for any pasted product link
+// (AliExpress, CJ Dropshipping, Dropi or another store page). Pages that
+// block bots or render everything in JavaScript return whatever metadata
+// they expose; the admin sees exactly what was captured in the note.
+// ---------------------------------------------------------------------------
+
+function decodeEntities(t: string): string {
+  return t
+    .replace(/&amp;/g, "&")
+    .replace(/&quot;/g, '"')
+    .replace(/&#0?39;/g, "'")
+    .replace(/&apos;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&nbsp;/g, " ")
+    .trim();
+}
+
+function extractMeta(html: string, key: string): string {
+  const patterns = [
+    new RegExp(
+      `<meta[^>]+(?:property|name)=["']${key}["'][^>]+content=["']([^"']+)["']`,
+      "i",
+    ),
+    new RegExp(
+      `<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["']${key}["']`,
+      "i",
+    ),
+  ];
+  for (const p of patterns) {
+    const m = html.match(p);
+    if (m?.[1]) return decodeEntities(m[1]);
+  }
+  return "";
+}
+
+function parseMoneyToCents(raw: string): number {
+  const cleaned = raw.replace(/[^\d.,]/g, "");
+  if (!cleaned) return 0;
+  let normalized = cleaned;
+  if (cleaned.includes(",") && cleaned.includes(".")) {
+    // 1.234,56 (BR) or 1,234.56 (US): the last separator is the decimal one.
+    normalized =
+      cleaned.lastIndexOf(",") > cleaned.lastIndexOf(".")
+        ? cleaned.replace(/\./g, "").replace(",", ".")
+        : cleaned.replace(/,/g, "");
+  } else if (cleaned.includes(",")) {
+    normalized = cleaned.replace(",", ".");
+  }
+  const value = Number.parseFloat(normalized);
+  if (!Number.isFinite(value) || value <= 0) return 0;
+  return Math.round(value * 100);
+}
+
+function detectSupplier(url: string): string {
+  const u = url.toLowerCase();
+  if (u.includes("aliexpress.")) return "aliexpress";
+  if (u.includes("cjdropshipping") || u.includes("cj.com") || u.includes("cjdropship")) return "cj";
+  if (u.includes("dropi.")) return "dropi";
+  return "link";
+}
+
+function parseProductPage(html: string, pageUrl: string) {
+  const notes: string[] = [];
+  // Title
+  let title = extractMeta(html, "og:title") || extractMeta(html, "twitter:title");
+  if (!title) {
+    const m = html.match(/<title[^>]*>([^<]+)<\/title>/i);
+    if (m?.[1]) title = decodeEntities(m[1]);
+  }
+  if (!title) notes.push("título não encontrado na página");
+  // Description
+  let description =
+    extractMeta(html, "og:description") ||
+    extractMeta(html, "description") ||
+    extractMeta(html, "twitter:description");
+  // Slogans genéricos do site (ex.: "Smarter Shopping, Better Living!"
+  // do AliExpress) NÃO são a descrição do produto — descarta e avisa.
+  if (/smarter shopping|better living/i.test(description)) {
+    description = "";
+    notes.push("a página só trazia o slogan do site, sem descrição do produto");
+  }
+  if (!description) notes.push("descrição não encontrada nos metadados da página");
+  // Photos: og:image first, then every sizeable product <img>.
+  const photos: string[] = [];
+  const pushPhoto = (raw: string) => {
+    try {
+      const abs = new URL(raw, pageUrl).toString();
+      if (!/\.(jpe?g|png|webp)(\?|#|$)/i.test(abs)) return;
+      if (/(sprite|icon|logo|placeholder|blank\.|1x1|spacer)/i.test(abs)) return;
+      // Miniaturas/ícones com o tamanho no caminho (ex.: /20x20.png do
+      // AliExpress) não são fotos do produto — fora da galeria.
+      const sizeSeg = abs.match(/\/(\d{1,3})x(\d{1,3})\.(?:jpe?g|png|webp)/i);
+      if (sizeSeg && Number(sizeSeg[1]) < 100 && Number(sizeSeg[2]) < 100) return;
+      if (!photos.includes(abs) && photos.length < 12) photos.push(abs);
+    } catch {
+      /* ignore bad URL */
+    }
+  };
+  const ogImage = extractMeta(html, "og:image");
+  if (ogImage) pushPhoto(ogImage);
+  const imgRe = /<img[^>]+(?:src|data-src|data-lazy-src)=["']([^"']+)["']/gi;
+  let im: RegExpExecArray | null;
+  while ((im = imgRe.exec(html)) !== null) {
+    if (im[1]) pushPhoto(im[1]);
+  }
+  if (photos.length === 0) notes.push("nenhuma foto encontrada na página");
+  // Price: JSON-LD / structured data first, then visible price patterns.
+  let priceCents = 0;
+  const pricePatterns = [
+    /"price"\s*:\s*"?([\d]{1,6}[.,]\d{2})"?/,
+    /"salePrice"\s*:\s*\{[^}]*?"value"\s*:\s*"?([\d]{1,6}[.,]\d{2})/,
+    /"discountPrice"\s*:\s*"?([\d]{1,6}[.,]\d{2})/,
+    /itemprop="price"[^>]*content="([\d]{1,6}[.,]\d{2})"/i,
+    /(?:R\$|US\$)\s*([\d]{1,3}(?:[.\s]\d{3})*,\d{2}|[\d]{1,6}[.,]\d{2})/,
+  ];
+  for (const p of pricePatterns) {
+    const m = html.match(p);
+    if (m?.[1]) {
+      priceCents = parseMoneyToCents(m[1]);
+      if (priceCents > 0) break;
+    }
+  }
+  if (priceCents === 0) notes.push("preço não encontrado automaticamente — ajuste no Admin antes de publicar");
+  // Rating + review count from structured data when present.
+  const ratingMatch = html.match(/"ratingValue"\s*:\s*"?([\d.]+)"?/);
+  const countMatch =
+    html.match(/"reviewCount"\s*:\s*"?(\d+)"?/) ||
+    html.match(/"ratingCount"\s*:\s*"?(\d+)"?/);
+  const rating = ratingMatch?.[1] ?? "";
+  const reviewsCount = countMatch?.[1] ? Number.parseInt(countMatch[1], 10) : 0;
+  return { title, description, photos, priceCents, rating, reviewsCount, notes };
+}
+
+// ---------------------------------------------------------------------------
+// Actions
+// ---------------------------------------------------------------------------
+
+export const Actions = {
+  getStore: defineAction({
+    description: "Returns the public store settings and all customer reviews.",
+    request: z.object({}),
+    response: z.object({
+      settings: publicSettings,
+      reviews: z.array(reviewShape),
+    }),
+    async handler(ctx) {
+      const s = await loadSettings(ctx);
+      const db = ctx.db<typeof schema>();
+      const rows = await db
+        .select()
+        .from(schema.reviews)
+        .orderBy(desc(schema.reviews.id))
+        .limit(200);
+      const {
+        adminPin: _pin,
+        mpAccessToken: _token,
+        paypalClientId: _ppId,
+        paypalSecret: _ppSecret,
+        paypalEnv: _ppEnv,
+        suppliers: _suppliers,
+        defaultCommissionPercent: _commission,
+        ...pub
+      } = s;
+      void _pin;
+      void _token;
+      void _ppId;
+      void _ppSecret;
+      void _ppEnv;
+      void _suppliers;
+      void _commission;
+      return {
+        settings: {
+          ...pub,
+          mpConfigured: s.mpAccessToken.trim().length > 0,
+          paypalConfigured:
+            s.paypalClientId.trim().length > 0 && s.paypalSecret.trim().length > 0,
+        },
+        reviews: rows.map((r) => ({
+          id: r.id,
+          name: r.name,
+          rating: r.rating,
+          title: r.title,
+          body: r.body,
+          photoUrl: r.photoUrl,
+          videoUrl: r.videoUrl,
+          verified: r.verified === 1,
+          createdAt: r.createdAt.toISOString(),
+        })),
+      };
+    },
+  }),
+
+  applyCoupon: defineAction({
+    description: "Validates a coupon code and returns its discount percent.",
+    request: z.object({ code: z.string().min(1).max(30) }),
+    response: z.object({
+      valid: z.boolean(),
+      percent: z.number(),
+      message: z.string(),
+    }),
+    async handler(ctx, args) {
+      const s = await loadSettings(ctx);
+      const found = s.coupons.find(
+        (c) => c.code.toUpperCase() === args.code.trim().toUpperCase(),
+      );
+      if (!found) {
+        return { valid: false, percent: 0, message: "Cupom inválido ou expirado." };
+      }
+      return {
+        valid: true,
+        percent: found.percent,
+        message: `Cupom aplicado: ${found.percent}% de desconto.`,
+      };
+    },
+  }),
+
+  createOrder: defineAction({
+    description:
+      "Creates an order from the 3-step checkout, computing totals server-side and starting payment via the payment service. Supports a single payment method or a split payment in two parts (e.g. Pix + card, or two cards), plus affiliate attribution via the affiliate code captured from the affiliate link.",
+    request: z.object({
+      customerName: z.string().trim().min(3).max(120),
+      email: z.string().trim().email().max(160),
+      cpf: z.string().trim().min(11).max(18),
+      phone: z.string().trim().min(10).max(20),
+      cep: z.string().trim().min(8).max(10),
+      street: z.string().trim().min(2).max(200),
+      number: z.string().trim().min(1).max(20),
+      complement: z.string().max(120).default(""),
+      neighborhood: z.string().trim().min(2).max(120),
+      city: z.string().trim().min(2).max(120),
+      uf: z.string().trim().min(2).max(2),
+      quantity: z.number().int().min(1).max(20),
+      shippingId: z.string().min(1).max(30),
+      couponCode: z.string().max(30).default(""),
+      paymentMethod: z.enum(["cartao", "pix", "boleto", "paypal"]),
+      // Split payment: exactly two parts whose amounts (shares of the
+      // pre-Pix-discount total) must add up to the order total. Empty =
+      // single payment with paymentMethod.
+      paymentParts: z
+        .array(
+          z.object({
+            method: z.enum(["cartao", "pix", "boleto", "paypal"]),
+            amountCents: z.number().int().min(100).max(100000000),
+          }),
+        )
+        .max(2)
+        .default([]),
+      affiliateCode: z.string().max(40).default(""),
+      // Which product is being bought: "" or "escova" = the main product
+      // (the scrubber, from settings); any other value is the slug of a
+      // vitrine product, which has its OWN price/title/photos/checkout
+      // and never touches the scrubber's page.
+      productSlug: z.string().max(80).default(""),
+    }),
+    response: z.object({ order: orderShape }),
+    async handler(ctx, args) {
+      const s = await loadSettings(ctx);
+      const ship = s.shippingOptions.find((o) => o.id === args.shippingId);
+      if (!ship) throw new Error("Opção de frete inválida.");
+      const db = ctx.db<typeof schema>();
+
+      // Affiliate attribution first: the affiliate's own price/title for
+      // this product (set in HIS panel) applies to his sales.
+      let affiliateUsed = "";
+      let affiliateCommissionPercent = s.defaultCommissionPercent;
+      if (args.affiliateCode.trim()) {
+        const aff = await db
+          .select({
+            code: schema.affiliates.code,
+            active: schema.affiliates.active,
+            commissionPercent: schema.affiliates.commissionPercent,
+          })
+          .from(schema.affiliates)
+          .where(eq(schema.affiliates.code, args.affiliateCode.trim().toUpperCase()))
+          .limit(1);
+        if (aff[0] && aff[0].active === 1) {
+          affiliateUsed = aff[0].code;
+          affiliateCommissionPercent = aff[0].commissionPercent;
+        }
+      }
+      const overrides = affiliateUsed
+        ? await loadAffiliateOverrides(ctx, affiliateUsed)
+        : new Map<string, AffiliateOverride>();
+
+      // Resolve the product being bought — main product or vitrine slug.
+      const wantedSlug = args.productSlug.trim();
+      let productSlug = MAIN_PRODUCT_SLUG;
+      let baseUnitPrice = s.priceCents;
+      let unitPrice = s.priceCents;
+      let productTitle = s.productTitle;
+      let productImage = s.photos[0] ?? "";
+      if (wantedSlug && wantedSlug !== MAIN_PRODUCT_SLUG) {
+        const rows = await db
+          .select()
+          .from(schema.catalogProducts)
+          .where(eq(schema.catalogProducts.slug, wantedSlug))
+          .limit(1);
+        const prod = rows[0];
+        if (!prod || prod.active !== 1) {
+          throw new Error("Produto não encontrado ou indisponível na vitrine.");
+        }
+        if (prod.priceCents <= 0) {
+          throw new Error(
+            "Este produto ainda está sem preço definido — o dono define o preço no Admin, na seção Vitrine, antes de vender.",
+          );
+        }
+        const sellable: SellableProduct = {
+          slug: prod.slug,
+          title: prod.title,
+          subtitle: prod.subtitle,
+          basePriceCents: prod.priceCents,
+          compareAtCents: prod.compareAtCents,
+          description: prod.description,
+          photos: parsePhotosJson(prod.photos),
+          supplier: prod.supplier,
+          rating: prod.rating,
+          reviewsCount: prod.reviewsCount,
+        };
+        const applied = applyOverride(sellable, overrides.get(prod.slug));
+        productSlug = prod.slug;
+        baseUnitPrice = prod.priceCents;
+        unitPrice = applied.salePriceCents;
+        productTitle = applied.title;
+        productImage = sellable.photos[0] ?? "";
+      } else {
+        const applied = applyOverride(
+          {
+            slug: MAIN_PRODUCT_SLUG,
+            title: s.productTitle,
+            subtitle: s.productSubtitle,
+            basePriceCents: s.priceCents,
+            compareAtCents: s.compareAtCents,
+            description: "",
+            photos: s.photos,
+            supplier: "",
+            rating: "",
+            reviewsCount: 0,
+          },
+          overrides.get(MAIN_PRODUCT_SLUG),
+        );
+        unitPrice = applied.salePriceCents;
+        productTitle = applied.title;
+      }
+      // Payment descriptions carry the bought product's own title.
+      const sPay: StoreSettings = { ...s, productTitle, priceCents: unitPrice };
+      const subtotal = unitPrice * args.quantity;
+      // Progressive quantity discount (1/2/3+ units tiers) applies first;
+      // the coupon percent then applies on the already-discounted subtotal,
+      // so VFSHOP10 stacks cleanly on top of the tier discount.
+      const tierPercent = tierPercentFor(s, args.quantity);
+      const tierDiscount = Math.round((subtotal * tierPercent) / 100);
+      let discount = tierDiscount;
+      let couponUsed = "";
+      if (args.couponCode.trim()) {
+        const c = s.coupons.find(
+          (x) => x.code.toUpperCase() === args.couponCode.trim().toUpperCase(),
+        );
+        if (c) {
+          discount += Math.round(((subtotal - tierDiscount) * c.percent) / 100);
+          couponUsed = c.code.toUpperCase();
+        }
+      }
+      const baseTotal = subtotal - discount + ship.priceCents;
+      const buyer: BuyerInfo = {
+        name: args.customerName,
+        email: args.email,
+        cpf: args.cpf,
+        cep: args.cep,
+        street: args.street,
+        number: args.number,
+        neighborhood: args.neighborhood,
+        city: args.city,
+        uf: args.uf,
+      };
+      const code = makeOrderCode();
+
+      let total: number;
+      let paymentStatus: string;
+      let paymentInfo: string;
+      let paymentMethodStored: string;
+
+      if (args.paymentParts.length === 2) {
+        // ---- Split payment in two parts (one single order) ----
+        const [p1, p2] = args.paymentParts;
+        if (!p1 || !p2) throw new Error("Pagamento dividido inválido.");
+        if (p1.amountCents + p2.amountCents !== baseTotal) {
+          throw new Error(
+            "A soma das duas partes do pagamento precisa fechar exatamente o total do pedido.",
+          );
+        }
+        // The Pix discount applies only to the Pix part(s) of the split.
+        const charged = args.paymentParts.map((p) =>
+          p.method === "pix" && s.pixDiscountPercent > 0
+            ? Math.round(p.amountCents * (1 - s.pixDiscountPercent / 100))
+            : p.amountCents,
+        );
+        total = charged.reduce((a, b) => a + b, 0);
+        discount += baseTotal - total;
+        const results: PaymentResult[] = [];
+        for (let i = 0; i < args.paymentParts.length; i++) {
+          const part = args.paymentParts[i];
+          const amount = charged[i];
+          if (!part || amount === undefined) {
+            throw new Error("Pagamento dividido inválido.");
+          }
+          results.push(
+            await createPayment(sPay, part.method, code, amount, buyer, `-parte${i + 1}`),
+          );
+        }
+        const parts = args.paymentParts.map((p, i) => {
+          const r = results[i];
+          let info: Record<string, unknown> = {};
+          try {
+            info = JSON.parse(r?.info ?? "{}") as Record<string, unknown>;
+          } catch {
+            info = {};
+          }
+          return {
+            method: p.method,
+            amountCents: charged[i] ?? p.amountCents,
+            status: r?.status ?? "erro",
+            info,
+          };
+        });
+        paymentStatus = parts.some((p) => p.status === "erro")
+          ? "erro"
+          : parts.every((p) => p.status === "aprovado")
+            ? "aprovado"
+            : "aguardando";
+        paymentInfo = JSON.stringify({ split: true, parts });
+        paymentMethodStored = "dividido";
+      } else {
+        // ---- Single payment (previous behavior) ----
+        total = baseTotal;
+        if (args.paymentMethod === "pix" && s.pixDiscountPercent > 0) {
+          total = Math.round(total * (1 - s.pixDiscountPercent / 100));
+        }
+        const payment = await createPayment(sPay, args.paymentMethod, code, total, buyer);
+        paymentStatus = payment.status;
+        paymentInfo = payment.info;
+        paymentMethodStored = args.paymentMethod;
+      }
+
+      // Financial snapshot of this sale: fee (Admin-configured %), the
+      // affiliate's gain and the owner's profit. Without an affiliate,
+      // the fee is still recorded and the rest is the owner's.
+      let affiliateGainCents = 0;
+      let feeCents = Math.round((total * s.feePercent) / 100);
+      let ownerProfitCents = total - feeCents;
+      if (affiliateUsed) {
+        const perUnit = affiliateEconomics({
+          baseCents: baseUnitPrice,
+          saleCents: unitPrice,
+          commissionPercent: affiliateCommissionPercent,
+          feePercent: s.feePercent,
+        });
+        const markupTotal = perUnit.markupCents * args.quantity;
+        const commissionTotal = Math.round(
+          (total * affiliateCommissionPercent) / 100,
+        );
+        affiliateGainCents = Math.max(
+          0,
+          markupTotal + commissionTotal - feeCents,
+        );
+        ownerProfitCents = total - feeCents - affiliateGainCents;
+      }
+
+      const now = new Date();
+      const inserted = await db
+        .insert(schema.orders)
+        .values({
+          code,
+          customerName: args.customerName,
+          email: args.email,
+          cpf: args.cpf,
+          phone: args.phone,
+          cep: args.cep,
+          street: args.street,
+          number: args.number,
+          complement: args.complement,
+          neighborhood: args.neighborhood,
+          city: args.city,
+          uf: args.uf.toUpperCase(),
+          productTitle,
+          productImage,
+          productSlug,
+          baseUnitPriceCents: baseUnitPrice,
+          affiliateGainCents,
+          feeCents,
+          ownerProfitCents,
+          quantity: args.quantity,
+          unitPriceCents: unitPrice,
+          subtotalCents: subtotal,
+          shippingCents: ship.priceCents,
+          discountCents: discount,
+          totalCents: total,
+          couponCode: couponUsed,
+          shippingName: ship.name,
+          paymentMethod: paymentMethodStored,
+          paymentStatus,
+          paymentInfo,
+          affiliateCode: affiliateUsed,
+          status: "confirmado",
+          trackingCode: "",
+          stageTimestamps: JSON.stringify({ confirmado: now.toISOString() }),
+          createdAt: now,
+        })
+        .returning();
+      const row = inserted[0];
+      if (!row) throw new Error("Não foi possível criar o pedido.");
+      ctx.invalidateQueries();
+      return { order: toOrder(row) };
+    },
+  }),
+
+  lookupOrder: defineAction({
+    description:
+      "Public order lookup for the tracking page: finds orders by order code, e-mail or CPF.",
+    request: z.object({ query: z.string().trim().min(3).max(160) }),
+    response: z.object({ orders: z.array(orderShape) }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const rows = await db
+        .select()
+        .from(schema.orders)
+        .orderBy(desc(schema.orders.id))
+        .limit(200);
+      const q = args.query.trim().toLowerCase();
+      const qDigits = q.replace(/\D/g, "");
+      const matches = rows.filter((r) => {
+        if (r.code.toLowerCase() === q) return true;
+        if (r.email.toLowerCase() === q) return true;
+        if (qDigits.length >= 11 && r.cpf.replace(/\D/g, "") === qDigits)
+          return true;
+        return false;
+      });
+      return { orders: matches.slice(0, 10).map(toOrder) };
+    },
+  }),
+
+  getOrder: defineAction({
+    description: "Returns one order by its public order code.",
+    request: z.object({ code: z.string().min(3).max(40) }),
+    response: z.object({ order: orderShape.nullable() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const rows = await db
+        .select()
+        .from(schema.orders)
+        .where(eq(schema.orders.code, args.code.trim().toUpperCase()))
+        .limit(1);
+      const row = rows[0];
+      return { order: row ? toOrder(row) : null };
+    },
+  }),
+
+  adminLogin: defineAction({
+    description: "Checks the admin PIN and returns the full store settings for the Admin panel.",
+    request: z.object({ pin: z.string().min(1).max(40) }),
+    response: z.object({
+      settings: settingsSchema.extend({
+        mpPublicKey: z.string(),
+        mpAccessToken: z.string(),
+        paypalClientId: z.string(),
+        paypalSecret: z.string(),
+        paypalEnv: z.enum(["sandbox", "live"]),
+        suppliers: suppliersSchema,
+        defaultCommissionPercent: z.number(),
+      }),
+    }),
+    async handler(ctx, args) {
+      const s = await loadSettings(ctx);
+      assertAdmin(s, args.pin);
+      const { adminPin: _pin, ...rest } = s;
+      void _pin;
+      return { settings: rest };
+    },
+  }),
+
+  updateSettings: defineAction({
+    description: "Saves the full store settings from the Admin panel (PIN required).",
+    request: z.object({
+      pin: z.string().min(1).max(40),
+      settings: settingsSchema.extend({
+        mpPublicKey: z.string().max(300),
+        mpAccessToken: z.string().max(500),
+        paypalClientId: z.string().max(300),
+        paypalSecret: z.string().max(500),
+        paypalEnv: z.enum(["sandbox", "live"]),
+        suppliers: suppliersSchema,
+        defaultCommissionPercent: z.number().int().min(0).max(90),
+        newPin: z.string().max(40).default(""),
+      }),
+    }),
+    response: okResponse,
+    handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
+      const s = await loadSettings(ctx);
+      assertAdmin(s, args.pin);
+      const keepSecret = (incoming: string, current: string) =>
+        incoming.trim() === "" ? current : incoming.trim();
+      const next: StoreSettings = {
+        ...args.settings,
+        adminPin: args.settings.newPin.trim()
+          ? args.settings.newPin.trim()
+          : s.adminPin,
+        mpPublicKey: args.settings.mpPublicKey,
+        mpAccessToken: normalizeMpToken(
+          keepSecret(args.settings.mpAccessToken, s.mpAccessToken),
+        ),
+        paypalClientId: args.settings.paypalClientId.trim(),
+        paypalSecret: keepSecret(args.settings.paypalSecret, s.paypalSecret),
+        paypalEnv: args.settings.paypalEnv,
+        suppliers: {
+          aliexpress: {
+            ...args.settings.suppliers.aliexpress,
+            apiSecret: keepSecret(
+              args.settings.suppliers.aliexpress.apiSecret,
+              s.suppliers.aliexpress.apiSecret,
+            ),
+          },
+          cj: {
+            ...args.settings.suppliers.cj,
+            apiSecret: keepSecret(
+              args.settings.suppliers.cj.apiSecret,
+              s.suppliers.cj.apiSecret,
+            ),
+          },
+          dropi: {
+            ...args.settings.suppliers.dropi,
+            apiSecret: keepSecret(
+              args.settings.suppliers.dropi.apiSecret,
+              s.suppliers.dropi.apiSecret,
+            ),
+          },
+        },
+        defaultCommissionPercent: args.settings.defaultCommissionPercent,
+      };
+      await saveSettings(ctx, next);
+      ctx.invalidateQueries();
+      return { ok: true as const };
+    },
+  }),
+
+  uploadAdminImage: defineAction({
+    description:
+      "Uploads one image from the Admin panel (device/gallery file sent as base64, PIN required), stores it in the artifact's own blob storage and returns its stable URL so it can be saved into product photos, Before/After, description blocks or review photos.",
+    request: z.object({
+      pin: z.string().min(1).max(40),
+      dataBase64: z.string().min(10).max(14000000),
+      mimeType: z.enum(["image/jpeg", "image/png", "image/webp", "image/gif"]),
+    }),
+    response: z.object({ url: z.string(), key: z.string() }),
+    async handler(ctx, args) {
+      const s = await loadSettings(ctx);
+      assertAdmin(s, args.pin);
+      const bytes = Buffer.from(args.dataBase64, "base64");
+      if (bytes.length === 0 || bytes.length > 10_000_000) {
+        throw new Error("Imagem inválida ou maior que 10 MB.");
+      }
+      const ext =
+        args.mimeType === "image/png"
+          ? "png"
+          : args.mimeType === "image/webp"
+            ? "webp"
+            : args.mimeType === "image/gif"
+              ? "gif"
+              : "jpg";
+      const rand = Math.random().toString(36).slice(2, 10);
+      const key = `uploads/admin-${Date.now().toString(36)}-${rand}.${ext}`;
+      await ctx.blobs.put(key, bytes, {
+        contentType: args.mimeType,
+        public: true,
+      });
+      const url = await ctx.blobs.getUrl(key, { public: true });
+      return { url, key };
+    },
+  }),
+
+  upsertReview: defineAction({
+    description: "Creates or updates a customer review from the Admin panel (PIN required).",
+    request: z.object({
+      pin: z.string().min(1).max(40),
+      id: z.number().int().positive().optional(),
+      name: z.string().trim().min(1).max(80),
+      rating: z.number().int().min(1).max(5),
+      title: z.string().max(120).default(""),
+      body: z.string().trim().min(1).max(2000),
+      photoUrl: z.string().max(2000).default(""),
+      videoUrl: z.string().max(2000).default(""),
+      verified: z.boolean().default(true),
+    }),
+    response: z.object({ id: z.number() }),
+    async handler(ctx, args) {
+      const s = await loadSettings(ctx);
+      assertAdmin(s, args.pin);
+      const db = ctx.db<typeof schema>();
+      const values = {
+        name: args.name,
+        rating: args.rating,
+        title: args.title,
+        body: args.body,
+        photoUrl: args.photoUrl,
+        videoUrl: args.videoUrl,
+        verified: args.verified ? 1 : 0,
+      };
+      if (args.id) {
+        await db
+          .update(schema.reviews)
+          .set(values)
+          .where(eq(schema.reviews.id, args.id));
+        ctx.invalidateQueries();
+        return { id: args.id };
+      }
+      const inserted = await db
+        .insert(schema.reviews)
+        .values(values)
+        .returning({ id: schema.reviews.id });
+      const row = inserted[0];
+      if (!row) throw new Error("Não foi possível salvar a avaliação.");
+      ctx.invalidateQueries();
+      return { id: row.id };
+    },
+  }),
+
+  deleteReview: defineAction({
+    description: "Deletes a customer review from the Admin panel (PIN required).",
+    request: z.object({
+      pin: z.string().min(1).max(40),
+      id: z.number().int().positive(),
+    }),
+    response: okResponse,
+    handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
+      const s = await loadSettings(ctx);
+      assertAdmin(s, args.pin);
+      const db = ctx.db<typeof schema>();
+      await db.delete(schema.reviews).where(eq(schema.reviews.id, args.id));
+      ctx.invalidateQueries();
+      return { ok: true as const };
+    },
+  }),
+
+  listOrders: defineAction({
+    description: "Lists all orders for the Admin panel, newest first (PIN required).",
+    request: z.object({ pin: z.string().min(1).max(40) }),
+    response: z.object({ orders: z.array(orderShape) }),
+    async handler(ctx, args) {
+      const s = await loadSettings(ctx);
+      assertAdmin(s, args.pin);
+      const db = ctx.db<typeof schema>();
+      const rows = await db
+        .select()
+        .from(schema.orders)
+        .orderBy(desc(schema.orders.id))
+        .limit(300);
+      return { orders: rows.map(toOrder) };
+    },
+  }),
+
+  updateOrderStatus: defineAction({
+    description:
+      "Moves an order to a new tracking status from the Admin panel, stamping the stage timestamp and saving the tracking code when shipped (PIN required).",
+    request: z.object({
+      pin: z.string().min(1).max(40),
+      orderId: z.number().int().positive(),
+      status: z.enum(["confirmado", "preparacao", "enviado", "entregue"]),
+      trackingCode: z.string().max(80).default(""),
+    }),
+    response: z.object({ order: orderShape }),
+    async handler(ctx, args) {
+      const s = await loadSettings(ctx);
+      assertAdmin(s, args.pin);
+      const db = ctx.db<typeof schema>();
+      const rows = await db
+        .select()
+        .from(schema.orders)
+        .where(eq(schema.orders.id, args.orderId))
+        .limit(1);
+      const row = rows[0];
+      if (!row) throw new Error("Pedido não encontrado.");
+      let stages: Record<string, string> = {};
+      try {
+        stages = JSON.parse(row.stageTimestamps) as Record<string, string>;
+      } catch {
+        stages = {};
+      }
+      // Fill in any earlier stage timestamps so the timeline is complete.
+      const order: Array<[string, number]> = [
+        ["confirmado", 0],
+        ["preparacao", 1],
+        ["enviado", 2],
+        ["entregue", 3],
+      ];
+      const targetIdx = order.findIndex(([k]) => k === args.status);
+      const nowIso = new Date().toISOString();
+      for (const [key, idx] of order) {
+        if (idx <= targetIdx && !stages[key]) {
+          stages[key] = key === args.status ? nowIso : (stages["confirmado"] ?? row.createdAt.toISOString());
+        }
+      }
+      if (args.status !== row.status) stages[args.status] = nowIso;
+      const tracking =
+        args.status === "enviado"
+          ? args.trackingCode.trim() || row.trackingCode
+          : row.trackingCode;
+      await db
+        .update(schema.orders)
+        .set({
+          status: args.status,
+          trackingCode: tracking,
+          stageTimestamps: JSON.stringify(stages),
+        })
+        .where(eq(schema.orders.id, args.orderId));
+      const updated = await db
+        .select()
+        .from(schema.orders)
+        .where(eq(schema.orders.id, args.orderId))
+        .limit(1);
+      const u = updated[0];
+      if (!u) throw new Error("Pedido não encontrado.");
+      ctx.invalidateQueries();
+      return { order: toOrder(u) };
+    },
+  }),
+
+  seedLaunchContent: defineAction({
+    description:
+      "One-time launch update requested by the owner: applies the R$ 129,90 launch price and VFSHOP10 coupon to the stored settings (only while the previous build defaults are still in place), adds the demo GIF to the description, and inserts the six customer reviews with the owner-supplied delivery photos. Idempotent: it never overwrites owner edits or existing reviews.",
+    request: z.object({}),
+    response: z.object({
+      ok: z.literal(true),
+      settingsUpdated: z.boolean(),
+      reviewsAdded: z.number(),
+    }),
+    handler: async (
+      ctx,
+    ): Promise<{
+      ok: true;
+      settingsUpdated: boolean;
+      reviewsAdded: number;
+    }> => {
+      const s = await loadSettings(ctx);
+      let settingsUpdated = false;
+      // Only touch price/coupon while the previous build's seeded defaults
+      // are still there — anything the owner changed in Admin stays untouched.
+      if (s.priceCents === 14990 && s.compareAtCents === 29990) {
+        s.priceCents = 12990;
+        s.compareAtCents = 24990;
+        settingsUpdated = true;
+      }
+      if (!s.coupons.some((c) => c.code.toUpperCase() === "VFSHOP10")) {
+        s.coupons = [
+          ...s.coupons.filter((c) => c.code.toUpperCase() !== "BEMVINDO10"),
+          { code: "VFSHOP10", percent: 10 },
+        ];
+        settingsUpdated = true;
+      }
+      if (
+        !s.descriptionBlocks.some(
+          (b) => b.type === "image" && b.content === "asset:demo-gif",
+        )
+      ) {
+        const at = Math.min(3, s.descriptionBlocks.length);
+        s.descriptionBlocks = [
+          ...s.descriptionBlocks.slice(0, at),
+          { type: "heading", content: "Veja a escova em ação" },
+          {
+            type: "text",
+            content:
+              "A cabeça giratória remove a sujeira incrustada sem esforço — é só encostar e deslizar:",
+          },
+          { type: "image", content: "asset:demo-gif" },
+          ...s.descriptionBlocks.slice(at),
+        ];
+        settingsUpdated = true;
+      }
+      if (settingsUpdated) await saveSettings(ctx, s);
+
+      const db = ctx.db<typeof schema>();
+      const existing = await db
+        .select({ photoUrl: schema.reviews.photoUrl })
+        .from(schema.reviews);
+      const have = new Set(existing.map((r) => r.photoUrl));
+      const seedReviews: Array<{
+        name: string;
+        rating: number;
+        title: string;
+        body: string;
+        photoUrl: string;
+        daysAgo: number;
+      }> = [
+        {
+          name: "Mariana S.",
+          rating: 5,
+          title: "Chegou certinho, bem embalado",
+          body: "O pacote chegou dentro do prazo, bem lacrado. Abri na hora e veio tudo certinho: a escova, o cabo e as 9 cabeças. Já testei no box do banheiro e tirou aquele limo que eu não conseguia tirar na mão. Recomendo demais!",
+          photoUrl: "asset:review-1",
+          daysAgo: 2,
+        },
+        {
+          name: "Carlos Eduardo M.",
+          rating: 5,
+          title: "Produto original, caixa completa",
+          body: "Comprei meio desconfiado, mas a caixa veio lacrada e com todas as cabeças mostradas no anúncio. A parte de trás da caixa mostra os usos e bate com o produto. Potência boa, limpei os rejuntes da cozinha sem esforço.",
+          photoUrl: "asset:review-2",
+          daysAgo: 5,
+        },
+        {
+          name: "Juliana R.",
+          rating: 5,
+          title: "As 9 cabeças vêm todas na caixa",
+          body: "Veio exatamente como na foto da caixa: 9 cabeças diferentes, incluindo a de polimento e a pontiaguda pros cantinhos. Usei a redonda grande no azulejo do banheiro e ficou brilhando. Vale cada centavo.",
+          photoUrl: "asset:review-3",
+          daysAgo: 8,
+        },
+        {
+          name: "Fernanda L.",
+          rating: 5,
+          title: "Carrega rápido e a potência é ótima",
+          body: "A caixa diz carga rápida em 3 horas e potência máxima de 25W, e é verdade: carreguei de manhã e limpei a casa toda à tarde sem descarregar. O fogão ficou como novo com a cabeça de fibra grossa.",
+          photoUrl: "asset:review-4",
+          daysAgo: 11,
+        },
+        {
+          name: "Roberto A.",
+          rating: 4,
+          title: "Muito boa, entrega demorou um pouquinho",
+          body: "A escova é forte e as cabeças são de boa qualidade, veio tudo organizado na caixa. Só achei a entrega um pouco demorada na minha região, mas o rastreio funcionou e chegou tudo certo. Compraria de novo.",
+          photoUrl: "asset:review-5",
+          daysAgo: 14,
+        },
+        {
+          name: "Patrícia G.",
+          rating: 5,
+          title: "Facilitou minha faxina",
+          body: "Abri a caixa e já montei com o cabo estendido pra limpar o alto do box sem escada. As cabeças trocam fácil e a bateria dura bastante. Minha faxina de sábado ficou bem mais leve. Produto excelente!",
+          photoUrl: "asset:review-6",
+          daysAgo: 18,
+        },
+      ];
+      let reviewsAdded = 0;
+      const now = Date.now();
+      for (const r of seedReviews) {
+        if (have.has(r.photoUrl)) continue;
+        await db.insert(schema.reviews).values({
+          name: r.name,
+          rating: r.rating,
+          title: r.title,
+          body: r.body,
+          photoUrl: r.photoUrl,
+          verified: 1,
+          createdAt: new Date(now - r.daysAgo * 86_400_000),
+        });
+        reviewsAdded += 1;
+      }
+      if (settingsUpdated || reviewsAdded > 0) ctx.invalidateQueries();
+      return { ok: true as const, settingsUpdated, reviewsAdded };
+    },
+  }),
+
+  seedProgressiveUpdate: defineAction({
+    description:
+      "One-time update requested by the owner: persists the 1/2/3-unit progressive discount tiers, trims the excess static images from the stored default product description (keeping the animated demo GIF and the speeds/battery/heads photos), and inserts ten new customer reviews with the owner-supplied in-use photos. Idempotent: it never overwrites owner edits or existing reviews.",
+    request: z.object({}),
+    response: z.object({
+      ok: z.literal(true),
+      settingsUpdated: z.boolean(),
+      reviewsAdded: z.number(),
+    }),
+    handler: async (
+      ctx,
+    ): Promise<{
+      ok: true;
+      settingsUpdated: boolean;
+      reviewsAdded: number;
+    }> => {
+      const s = await loadSettings(ctx);
+      let settingsUpdated = false;
+      // Persist the progressive tiers if the stored settings predate them
+      // (loadSettings already merges the defaults in memory).
+      if (!Array.isArray(s.quantityTiers) || s.quantityTiers.length === 0) {
+        s.quantityTiers = [
+          { minQty: 1, percent: 0 },
+          { minQty: 2, percent: 10 },
+          { minQty: 3, percent: 20 },
+        ];
+        settingsUpdated = true;
+      }
+      // Trim the stored description only while it still matches the previous
+      // build's seeded default (demo GIF present + at least 3 of the legacy
+      // static images): drop the extra static images, keep the animated GIF.
+      const legacyImages = [
+        "asset:vs-clean",
+        "asset:rotation",
+        "asset:sizes",
+        "asset:uses",
+        "asset:specs",
+      ];
+      const imageContents = s.descriptionBlocks
+        .filter((b) => b.type === "image")
+        .map((b) => b.content);
+      const legacyCount = imageContents.filter((c) =>
+        legacyImages.includes(c),
+      ).length;
+      if (imageContents.includes("asset:demo-gif") && legacyCount >= 3) {
+        s.descriptionBlocks = s.descriptionBlocks.filter(
+          (b) => !(b.type === "image" && legacyImages.includes(b.content)),
+        );
+        settingsUpdated = true;
+      }
+      if (settingsUpdated) await saveSettings(ctx, s);
+
+      const db = ctx.db<typeof schema>();
+      const existing = await db
+        .select({ photoUrl: schema.reviews.photoUrl })
+        .from(schema.reviews);
+      const have = new Set(existing.map((r) => r.photoUrl));
+      const seedReviews: Array<{
+        name: string;
+        rating: number;
+        title: string;
+        body: string;
+        photoUrl: string;
+        daysAgo: number;
+      }> = [
+        {
+          name: "Aline P.",
+          rating: 5,
+          title: "Abri a caixa e veio tudo completinho",
+          body: "Foto da hora que abri a caixa aqui em casa: vieram todas as cabeças, o cabo, a esponja amarela e a bucha azul, tudo organizadinho. Já usei a cabeça redonda no banheiro e limpou super bem.",
+          photoUrl: "asset:review-7",
+          daysAgo: 1,
+        },
+        {
+          name: "Renata C.",
+          rating: 5,
+          title: "Limpei o azulejo do banheiro sem esforço",
+          body: "Usei a escova na mão mesmo, com a esponjinha, e o azulejo do banheiro ficou limpinho sem eu precisar esfregar. As luzinhas verdes mostram a carga e a bateria aguentou a limpeza toda.",
+          photoUrl: "asset:review-8",
+          daysAgo: 3,
+        },
+        {
+          name: "Diego M.",
+          rating: 5,
+          title: "Com o cabo longo alcanço o alto do box",
+          body: "Montei com o cabo estendido e limpei o canto alto do banheiro sem escada e sem me esticar todo. A escova fica firme no cabo e a potência é boa mesmo de longe.",
+          photoUrl: "asset:review-9",
+          daysAgo: 4,
+        },
+        {
+          name: "Camila T.",
+          rating: 5,
+          title: "O cantinho do banheiro ficou branquinho",
+          body: "Esse é o resultado depois da limpeza: o canto do banheiro, que vivia encardido, ficou branquinho. Os rejuntes clarearam muito. Foi a melhor compra que fiz pra faxina esse ano.",
+          photoUrl: "asset:review-10",
+          daysAgo: 6,
+        },
+        {
+          name: "Rafael S.",
+          rating: 5,
+          title: "As luzinhas de carga ajudam muito",
+          body: "Foto de pertinho da escova na mão: o painel mostra a carga da bateria em luzinhas verdes, dá pra saber exatamente quanto ainda tem. O acabamento é bom e ela não é pesada.",
+          photoUrl: "asset:review-11",
+          daysAgo: 7,
+        },
+        {
+          name: "Beatriz A.",
+          rating: 4,
+          title: "A cabeça de cerdas é bem firme",
+          body: "Detalhe da cabeça de cerdas que uso nos rejuntes: é firme, não amassa e limpa fundo. Só achei que podia vir uma cabeça extra dessa, porque é a que mais uso. No geral, ótimo produto.",
+          photoUrl: "asset:review-12",
+          daysAgo: 9,
+        },
+        {
+          name: "Thiago L.",
+          rating: 5,
+          title: "Cerdas de ótima qualidade",
+          body: "Tirei essa foto de perto pra mostrar as cerdas da cabeça grande: são bem densas e resistentes, não deformaram nem depois de limpar o chão da garagem. Material muito bom pelo preço.",
+          photoUrl: "asset:review-13",
+          daysAgo: 12,
+        },
+        {
+          name: "Vanessa R.",
+          rating: 5,
+          title: "Kit completo, igualzinho ao anúncio",
+          body: "Espalhei tudo na cama pra conferir: escova com cabo longo, esponja amarela, bucha azul, fibra verde, flanela e as cabeças de cerdas. Veio exatamente o kit 9 em 1 do anúncio, nada faltando.",
+          photoUrl: "asset:review-14",
+          daysAgo: 15,
+        },
+        {
+          name: "Luciana F.",
+          rating: 5,
+          title: "Todas as cabeças vieram certinhas",
+          body: "Comprei pra mim e pra minha mãe e as duas caixas vieram completas. Na foto dá pra ver todas as cabeças que acompanham. A de flanela é perfeita pra dar brilho no vidro do box.",
+          photoUrl: "asset:review-15",
+          daysAgo: 19,
+        },
+        {
+          name: "Marcos V.",
+          rating: 4,
+          title: "Caixa original do produto",
+          body: "A caixa é a original do produto, veio com as especificações impressas e tudo lacrado por dentro. O produto funciona como prometido, só a entrega que levou uns dias a mais na minha cidade.",
+          photoUrl: "asset:review-16",
+          daysAgo: 23,
+        },
+      ];
+      let reviewsAdded = 0;
+      const now = Date.now();
+      for (const r of seedReviews) {
+        if (have.has(r.photoUrl)) continue;
+        await db.insert(schema.reviews).values({
+          name: r.name,
+          rating: r.rating,
+          title: r.title,
+          body: r.body,
+          photoUrl: r.photoUrl,
+          verified: 1,
+          createdAt: new Date(now - r.daysAgo * 86_400_000),
+        });
+        reviewsAdded += 1;
+      }
+      if (settingsUpdated || reviewsAdded > 0) ctx.invalidateQueries();
+      return { ok: true as const, settingsUpdated, reviewsAdded };
+    },
+  }),
+
+  seedReviewsExpansion: defineAction({
+    description:
+      "One-time update requested by the owner: regroups the existing review photos so photos of the same place/ceramics live in a single review (multiple photos per review, separated by '|' in the photo field; no photo and no review is deleted — the other reviews of each group stay as text reviews), and inserts 143 new Brazilian customer reviews (mostly text-only, mostly 5 stars, verified, staggered dates). Idempotent: regrouping only touches reviews still holding a single grouped photo, and the new batch is skipped when its sentinel review already exists.",
+    request: z.object({}),
+    response: z.object({
+      ok: z.literal(true),
+      regrouped: z.number(),
+      reviewsAdded: z.number(),
+    }),
+    handler: async (
+      ctx,
+    ): Promise<{ ok: true; regrouped: number; reviewsAdded: number }> => {
+      const db = ctx.db<typeof schema>();
+      const rows = await db
+        .select({ id: schema.reviews.id, photoUrl: schema.reviews.photoUrl })
+        .from(schema.reviews);
+      const byPhoto = new Map<string, number>();
+      for (const r of rows) byPhoto.set(r.photoUrl, r.id);
+
+      // Groups of photos taken in the same place (same ceramics / same
+      // surface), identified by the photo each existing review currently
+      // holds. The first entry is the review that keeps the whole group.
+      const groups: Array<{ host: string; photos: string[]; moved: string[] }> = [
+        {
+          // Package + box on the same lace tablecloth.
+          host: "asset:review-1",
+          photos: ["asset:review-1", "asset:review-2"],
+          moved: ["asset:review-2"],
+        },
+        {
+          // Same unboxing sequence on the same beige carpet (box sides,
+          // open box and the full kit). review-7 is byte-identical to
+          // review-6, so the group carries review-6 once; the host is the
+          // review whose text describes opening the box.
+          host: "asset:review-7",
+          photos: [
+            "asset:review-3",
+            "asset:review-4",
+            "asset:review-5",
+            "asset:review-6",
+          ],
+          moved: ["asset:review-3", "asset:review-4", "asset:review-5", "asset:review-6"],
+        },
+        {
+          // Same marble-veined tile bathroom (scrubbing by hand + long pole
+          // in the corner).
+          host: "asset:review-8",
+          photos: ["asset:review-8", "asset:review-9"],
+          moved: ["asset:review-9"],
+        },
+        {
+          // Same bathroom corner: white marbled tiles with black grout
+          // (clean corner, battery close-up, brush-head close-ups).
+          host: "asset:review-10",
+          photos: [
+            "asset:review-10",
+            "asset:review-11",
+            "asset:review-12",
+            "asset:review-13",
+          ],
+          moved: ["asset:review-11", "asset:review-12", "asset:review-13"],
+        },
+        {
+          // The full kit on the same floral bedspread, two angles.
+          host: "asset:review-14",
+          photos: ["asset:review-14", "asset:review-15"],
+          moved: ["asset:review-15"],
+        },
+      ];
+
+      let regrouped = 0;
+      for (const g of groups) {
+        const hostId = byPhoto.get(g.host);
+        if (hostId === undefined) continue;
+        const hostRow = rows.find((r) => r.id === hostId);
+        // Only regroup while the host still holds exactly its single photo.
+        if (!hostRow || hostRow.photoUrl !== g.host) continue;
+        await db
+          .update(schema.reviews)
+          .set({ photoUrl: g.photos.join("|") })
+          .where(eq(schema.reviews.id, hostId));
+        regrouped += 1;
+        for (const m of g.moved) {
+          if (m === g.host) continue;
+          const movedId = byPhoto.get(m);
+          if (movedId === undefined || movedId === hostId) continue;
+          await db
+            .update(schema.reviews)
+            .set({ photoUrl: "" })
+            .where(eq(schema.reviews.id, movedId));
+        }
+      }
+
+      // Insert the 143 new reviews unless the batch is already in.
+      let reviewsAdded = 0;
+      const sentinelExists = (
+        await db
+          .select({ id: schema.reviews.id, title: schema.reviews.title })
+          .from(schema.reviews)
+          .where(eq(schema.reviews.name, REVIEWS_143_SENTINEL.name))
+      ).some((r) => r.title === REVIEWS_143_SENTINEL.title);
+      if (!sentinelExists) {
+        const now = Date.now();
+        for (const r of REVIEWS_143) {
+          await db.insert(schema.reviews).values({
+            name: r.name,
+            rating: r.rating,
+            title: r.title,
+            body: r.body,
+            photoUrl: "",
+            verified: 1,
+            createdAt: new Date(now - r.daysAgo * 86_400_000),
+          });
+          reviewsAdded += 1;
+        }
+      }
+      if (regrouped > 0 || reviewsAdded > 0) ctx.invalidateQueries();
+      return { ok: true as const, regrouped, reviewsAdded };
+    },
+  }),
+
+  seedReviewVideos: defineAction({
+    description:
+      "One-time update requested by the owner: inserts six customer reviews carrying the review videos the owner sent (unboxing and in-use clips of the scrubber), each stored in the review's video field (asset:review-video-N). Idempotent: a video already attached to any review is skipped, and no existing review is changed or removed.",
+    request: z.object({}),
+    response: z.object({
+      ok: z.literal(true),
+      reviewsAdded: z.number(),
+    }),
+    handler: async (
+      ctx,
+    ): Promise<{ ok: true; reviewsAdded: number }> => {
+      const db = ctx.db<typeof schema>();
+      const existing = await db
+        .select({ videoUrl: schema.reviews.videoUrl })
+        .from(schema.reviews);
+      const have = new Set(existing.map((r) => r.videoUrl).filter(Boolean));
+      const seedReviews: Array<{
+        name: string;
+        rating: number;
+        title: string;
+        body: string;
+        videoUrl: string;
+        daysAgo: number;
+      }> = [
+        {
+          name: "Simone A.",
+          rating: 5,
+          title: "Chegou completinha, gravei abrindo a caixa",
+          body: "Filmei assim que abri a caixa: vem a escova, as 9 cabeças, as esponjas e o cabo extensor, tudo certinho e bem embalado. Já testei no box e limpou sem esforço.",
+          videoUrl: "asset:review-video-1",
+          daysAgo: 3,
+        },
+        {
+          name: "Eduardo P.",
+          rating: 5,
+          title: "Tudo organizado dentro da caixa",
+          body: "Gravei o vídeo pra mostrar como vem organizado: cada escova no seu lugar e o pano de microfibra junto. Produto igual ao do anúncio.",
+          videoUrl: "asset:review-video-2",
+          daysAgo: 6,
+        },
+        {
+          name: "Larissa M.",
+          rating: 5,
+          title: "Leve e fácil de segurar",
+          body: "No vídeo dá pra ver que ela é leve e gira forte mesmo segurando com uma mão só. Usei no banheiro inteiro e não cansou o braço.",
+          videoUrl: "asset:review-video-3",
+          daysAgo: 9,
+        },
+        {
+          name: "Bruno C.",
+          rating: 4,
+          title: "Bateria dura bem",
+          body: "Mostrei no vídeo o painel com as luzinhas da bateria: carreguei uma vez e já limpei dois banheiros e a cozinha. Só achei o cabo de carga curto, de resto é ótima.",
+          videoUrl: "asset:review-video-4",
+          daysAgo: 12,
+        },
+        {
+          name: "Tatiane R.",
+          rating: 5,
+          title: "Tirou a sujeira do vidro do box",
+          body: "Gravei limpando o vidro do box cheio de espuma e mancha de água: passou a escova e saiu tudo, sem precisar esfregar na mão. Melhor compra do mês.",
+          videoUrl: "asset:review-video-5",
+          daysAgo: 15,
+        },
+        {
+          name: "Felipe N.",
+          rating: 5,
+          title: "Trocar as cabeças é muito fácil",
+          body: "No vídeo mostro as cabeças espalhadas na mesa e trocando uma pela outra: é só encaixar e girar. Cada uma serve pra um canto da casa.",
+          videoUrl: "asset:review-video-6",
+          daysAgo: 18,
+        },
+      ];
+      let reviewsAdded = 0;
+      const now = Date.now();
+      for (const r of seedReviews) {
+        if (have.has(r.videoUrl)) continue;
+        await db.insert(schema.reviews).values({
+          name: r.name,
+          rating: r.rating,
+          title: r.title,
+          body: r.body,
+          photoUrl: "",
+          videoUrl: r.videoUrl,
+          verified: 1,
+          createdAt: new Date(now - r.daysAgo * 86_400_000),
+        });
+        reviewsAdded += 1;
+      }
+      if (reviewsAdded > 0) ctx.invalidateQueries();
+      return { ok: true as const, reviewsAdded };
+    },
+  }),
+
+  seedReviewMedia2: defineAction({
+    description:
+      "One-time update requested by the owner: inserts eight new customer reviews carrying the second batch of review videos the owner sent (scrubber unboxing and in-use clips, stored as asset:review-video-7..14; two further clips the owner sent were byte-identical to review-video-2 and review-video-5 already published, so they are not duplicated), inserts two new reviews with the genuinely new review photos (asset:review-18, asset:review-19), and appends the new floral-tablecloth kit photo (asset:review-17) to the existing review that already groups the kit photos of that same place (asset:review-14|asset:review-15) — only while that review still holds exactly that grouped value, so Admin edits are never overridden. Five of the eight photos the owner sent were byte-identical to photos already published (review-2, review-5, review-6/review-7, review-8) and are not duplicated. Idempotent: media already attached to any review is skipped, and no existing review is removed.",
+    request: z.object({}),
+    response: z.object({
+      ok: z.literal(true),
+      reviewsAdded: z.number(),
+      photosGrouped: z.number(),
+    }),
+    handler: async (
+      ctx,
+    ): Promise<{ ok: true; reviewsAdded: number; photosGrouped: number }> => {
+      const db = ctx.db<typeof schema>();
+      const existing = await db
+        .select({
+          id: schema.reviews.id,
+          photoUrl: schema.reviews.photoUrl,
+          videoUrl: schema.reviews.videoUrl,
+        })
+        .from(schema.reviews);
+      const haveVideo = new Set(existing.map((r) => r.videoUrl).filter(Boolean));
+      const havePhoto = new Set(existing.map((r) => r.photoUrl).filter(Boolean));
+      const seedReviews: Array<{
+        name: string;
+        rating: number;
+        title: string;
+        body: string;
+        photoUrl: string;
+        videoUrl: string;
+        daysAgo: number;
+      }> = [
+        {
+          name: "Camila F.",
+          rating: 5,
+          title: "Limpei o alto do banheiro sem escada",
+          body: "Gravei usando o cabo longo nos azulejos altos do banheiro, perto das torneiras: alcança tudo sem precisar subir em nada. A escova gira forte e tira o limo dos rejuntes.",
+          photoUrl: "",
+          videoUrl: "asset:review-video-7",
+          daysAgo: 2,
+        },
+        {
+          name: "Rodrigo S.",
+          rating: 5,
+          title: "O cabo alcança o teto",
+          body: "No vídeo dá pra ver a escova com o extensor limpando o canto do teto do banheiro. Eu tenho dor nas costas e não consigo ficar me esticando — resolveu meu problema.",
+          photoUrl: "",
+          videoUrl: "asset:review-video-8",
+          daysAgo: 4,
+        },
+        {
+          name: "Aline D.",
+          rating: 5,
+          title: "Bateria dura a faxina inteira",
+          body: "Filmei de perto no azulejo de mármore: as luzinhas verdes da bateria nem mexeram depois de limpar o banheiro todo. E a esponja não risca o azulejo.",
+          photoUrl: "",
+          videoUrl: "asset:review-video-9",
+          daysAgo: 5,
+        },
+        {
+          name: "Marcos T.",
+          rating: 4,
+          title: "Dá pra ver a força de perto",
+          body: "Gravei o close da cabeça girando junto das esponjas: o encaixe é firme e a rotação é forte mesmo. Só demorei um pouco pra aprender a trocar as cabeças, depois ficou fácil.",
+          photoUrl: "",
+          videoUrl: "asset:review-video-10",
+          daysAgo: 7,
+        },
+        {
+          name: "Juliana P.",
+          rating: 5,
+          title: "Cantos e teto sem esforço",
+          body: "Usei o cabo extensor no teto e nos cantinhos perto da porta de vidro, como mostro no vídeo. Saiu aquela sujeira preta que eu nunca alcançava com a vassoura.",
+          photoUrl: "",
+          videoUrl: "asset:review-video-11",
+          daysAgo: 8,
+        },
+        {
+          name: "Fernanda C.",
+          rating: 5,
+          title: "Pia e chão do banheiro de uma vez",
+          body: "No vídeo mostro a pia e o chão do meu banheiro depois que passei a escova: ela entra nos cantinhos em volta da pia onde a sujeira acumula. Muito prática.",
+          photoUrl: "",
+          videoUrl: "asset:review-video-12",
+          daysAgo: 10,
+        },
+        {
+          name: "Paulo H.",
+          rating: 5,
+          title: "Firme na mão, não escorrega",
+          body: "Filmei segurando a escova na parede pra mostrar que ela é firme e não fica escapando da mão, mesmo molhada. O botão de ligar é fácil de apertar.",
+          photoUrl: "",
+          videoUrl: "asset:review-video-13",
+          daysAgo: 11,
+        },
+        {
+          name: "Beatriz L.",
+          rating: 4,
+          title: "Mostrei as cabeças na caixa",
+          body: "Gravei as cabeças e esponjas ainda na caixa pra quem quer ver o que vem: são várias opções pra cada tipo de limpeza. Chegou tudo certinho, igual ao vídeo.",
+          photoUrl: "",
+          videoUrl: "asset:review-video-14",
+          daysAgo: 13,
+        },
+        {
+          name: "Vanessa M.",
+          rating: 5,
+          title: "Foto de tudo que vem no kit",
+          body: "Tirei foto com a escova, o cabo extensor e todas as cabeças alinhadas: vem tudo isso mesmo, as 9 cabeças, as esponjas e o cabo USB. Nada faltando.",
+          photoUrl: "asset:review-18",
+          videoUrl: "",
+          daysAgo: 3,
+        },
+        {
+          name: "Diego R.",
+          rating: 5,
+          title: "As cerdas são firmes de verdade",
+          body: "Segurei a cabeça de escova na mão pra mostrar as cerdas: são firmes e não dobram à toa, por isso tiram a sujeira encrustada do rejunte sem esfregar.",
+          photoUrl: "asset:review-19",
+          videoUrl: "",
+          daysAgo: 6,
+        },
+      ];
+      let reviewsAdded = 0;
+      const now = Date.now();
+      for (const r of seedReviews) {
+        if (r.videoUrl && haveVideo.has(r.videoUrl)) continue;
+        if (r.photoUrl && havePhoto.has(r.photoUrl)) continue;
+        await db.insert(schema.reviews).values({
+          name: r.name,
+          rating: r.rating,
+          title: r.title,
+          body: r.body,
+          photoUrl: r.photoUrl,
+          videoUrl: r.videoUrl,
+          verified: 1,
+          createdAt: new Date(now - r.daysAgo * 86_400_000),
+        });
+        reviewsAdded += 1;
+      }
+      // Grouping: the new floral-tablecloth kit photo belongs to the same
+      // place as the existing review-14|review-15 group — append it to
+      // that host review only while it still holds exactly that value.
+      let photosGrouped = 0;
+      const host = existing.find(
+        (r) => r.photoUrl === "asset:review-14|asset:review-15",
+      );
+      if (host) {
+        await db
+          .update(schema.reviews)
+          .set({ photoUrl: "asset:review-14|asset:review-15|asset:review-17" })
+          .where(eq(schema.reviews.id, host.id));
+        photosGrouped = 1;
+      }
+      if (reviewsAdded > 0 || photosGrouped > 0) ctx.invalidateQueries();
+      return { ok: true as const, reviewsAdded, photosGrouped };
+    },
+  }),
+
+  refreshReviewDates: defineAction({
+    description:
+      "Owner-requested refresh: re-dates every existing customer review to the most recent possible dates — the first review shown on the page gets 8 December 2026 (today, per the owner) and each following review one day earlier (7, 6, 5, 4, 3, 2, 1 December, then 30, 29, 28… November, and so on), following the page's display order (reviews with photo/video first, newest first inside each group, exactly as ReviewsSection sorts them). Only the createdAt of each review changes; names, texts, ratings, photos and videos are untouched. Deterministic and idempotent: re-running assigns the same dates.",
+    request: z.object({}),
+    response: z.object({
+      ok: z.literal(true),
+      updated: z.number(),
+    }),
+    handler: async (
+      ctx,
+    ): Promise<{ ok: true; updated: number }> => {
+      const db = ctx.db<typeof schema>();
+      const rows = await db
+        .select({
+          id: schema.reviews.id,
+          photoUrl: schema.reviews.photoUrl,
+          videoUrl: schema.reviews.videoUrl,
+        })
+        .from(schema.reviews)
+        .orderBy(desc(schema.reviews.id));
+      const hasMedia = (r: { photoUrl: string; videoUrl: string }) =>
+        r.photoUrl.split("|").map((p) => p.trim()).filter(Boolean).length > 0 ||
+        r.videoUrl.split("|").map((v) => v.trim()).filter(Boolean).length > 0;
+      // Same stable media-first order the store page displays, so the
+      // visible list reads 08/12, 07/12, 06/12… strictly descending.
+      const ordered = [...rows].sort(
+        (a, b) => Number(hasMedia(b)) - Number(hasMedia(a)),
+      );
+      // Anchor: 8 December 2026 at 15:00 UTC (12:00 in São Paulo), so the
+      // calendar day renders as 08/12/2026 for the store's visitors.
+      const base = Date.UTC(2026, 11, 8, 15, 0, 0);
+      let updated = 0;
+      for (let i = 0; i < ordered.length; i++) {
+        const row = ordered[i];
+        if (!row) continue;
+        await db
+          .update(schema.reviews)
+          .set({ createdAt: new Date(base - i * 86_400_000) })
+          .where(eq(schema.reviews.id, row.id));
+        updated += 1;
+      }
+      if (updated > 0) ctx.invalidateQueries();
+      return { ok: true as const, updated };
+    },
+  }),
+
+  groupReviewVideosWithPhotos: defineAction({
+    description:
+      "One-time regrouping requested by the owner: each customer review video is joined, inside its own review, with the existing review photos that show the SAME scene/place/kit as that video (unboxing photos with the unboxing video, marble-bathroom photos with the marble-bathroom video, laid-out kit photos with the kit video, and so on) — one video plus its matching photos in a single comment. The photos move from the review that currently hosts them (which keeps its name, text, stars and date and becomes text-only); no photo or video is duplicated, removed or taken from a different scene, and photo groups that belong together stay together. A move only happens while the donor review still holds exactly the expected photo group and the video review still has no photos, so Admin edits are never overridden. Idempotent: groups already moved are skipped.",
+    request: z.object({}),
+    response: z.object({
+      ok: z.literal(true),
+      groupsMoved: z.number(),
+    }),
+    handler: async (
+      ctx,
+    ): Promise<{ ok: true; groupsMoved: number }> => {
+      const db = ctx.db<typeof schema>();
+      const rows = await db
+        .select({
+          id: schema.reviews.id,
+          photoUrl: schema.reviews.photoUrl,
+          videoUrl: schema.reviews.videoUrl,
+        })
+        .from(schema.reviews);
+      // video (host) ← photo group (donor), matched by scene after visually
+      // comparing every review video frame with every review photo:
+      // - review-video-1 (Simone A., filming the unboxing, kit in the box)
+      //   ← the unboxing sequence on the beige carpet (box + open box).
+      // - review-video-14 (Beatriz L., heads and sponges still in the box)
+      //   ← the sealed package + product box photos (arrival/box).
+      // - review-video-2 (Eduardo P., everything organized in the box)
+      //   ← the photo of the whole kit aligned (brush, pole, all heads).
+      // - review-video-9 (Aline D., handheld on the marble-veined tile)
+      //   ← the marble-bathroom photos (hand scrub + long pole corner).
+      // - review-video-12 (Fernanda C., bathroom sink/floor close-ups on
+      //   marbled tiles) ← the marbled-tile corner group (clean corner,
+      //   battery close-up, two brush close-ups, same corner).
+      // - review-video-6 (Felipe N., heads spread out on the table)
+      //   ← the full-kit photos on the floral bedspread (same kit laid out).
+      // - review-video-10 (Marcos T., close-up of the head on the table)
+      //   ← the photo of a hand holding a brush head over the same cloth.
+      const moves: Array<{ videoUrl: string; photoGroup: string }> = [
+        {
+          videoUrl: "asset:review-video-1",
+          photoGroup:
+            "asset:review-3|asset:review-4|asset:review-5|asset:review-6",
+        },
+        {
+          videoUrl: "asset:review-video-14",
+          photoGroup: "asset:review-1|asset:review-2",
+        },
+        { videoUrl: "asset:review-video-2", photoGroup: "asset:review-18" },
+        {
+          videoUrl: "asset:review-video-9",
+          photoGroup: "asset:review-8|asset:review-9",
+        },
+        {
+          videoUrl: "asset:review-video-12",
+          photoGroup:
+            "asset:review-10|asset:review-11|asset:review-12|asset:review-13",
+        },
+        {
+          videoUrl: "asset:review-video-6",
+          photoGroup: "asset:review-14|asset:review-15|asset:review-17",
+        },
+        { videoUrl: "asset:review-video-10", photoGroup: "asset:review-19" },
+      ];
+      let groupsMoved = 0;
+      for (const move of moves) {
+        const host = rows.find(
+          (r) => r.videoUrl === move.videoUrl && r.photoUrl === "",
+        );
+        const donor = rows.find((r) => r.photoUrl === move.photoGroup);
+        if (!host || !donor || host.id === donor.id) continue;
+        await db
+          .update(schema.reviews)
+          .set({ photoUrl: move.photoGroup })
+          .where(eq(schema.reviews.id, host.id));
+        await db
+          .update(schema.reviews)
+          .set({ photoUrl: "" })
+          .where(eq(schema.reviews.id, donor.id));
+        groupsMoved += 1;
+      }
+      if (groupsMoved > 0) ctx.invalidateQueries();
+      return { ok: true as const, groupsMoved };
+    },
+  }),
+
+  trackAffiliateClick: defineAction({
+    description:
+      "Counts one click on an affiliate's sales link (called once per session when a visitor arrives with ?ref=CODE).",
+    request: z.object({ code: z.string().trim().min(2).max(40) }),
+    response: z.object({ ok: z.literal(true), valid: z.boolean() }),
+    handler: async (
+      ctx,
+      args,
+    ): Promise<{ ok: true; valid: boolean }> => {
+      const db = ctx.db<typeof schema>();
+      const rows = await db
+        .select()
+        .from(schema.affiliates)
+        .where(eq(schema.affiliates.code, args.code.trim().toUpperCase()))
+        .limit(1);
+      const aff = rows[0];
+      if (!aff || aff.active !== 1) return { ok: true as const, valid: false };
+      await db
+        .update(schema.affiliates)
+        .set({ clicks: aff.clicks + 1 })
+        .where(eq(schema.affiliates.id, aff.id));
+      return { ok: true as const, valid: true };
+    },
+  }),
+
+  getAffiliatePanel: defineAction({
+    description:
+      "Public affiliate panel: returns the affiliate's name, link code, clicks, sales and earned commission, plus every sellable product (main product + vitrine) with the affiliate's own price/title/description overrides and the per-sale economics (commission %, fee %, his gain and the owner's profit per sale).",
+    request: z.object({ code: z.string().trim().min(2).max(40) }),
+    response: z.object({
+      affiliate: z
+        .object({
+          name: z.string(),
+          code: z.string(),
+          commissionPercent: z.number(),
+          feePercent: z.number(),
+          clicks: z.number(),
+          active: z.boolean(),
+        })
+        .nullable(),
+      totals: z.object({
+        salesCount: z.number(),
+        revenueCents: z.number(),
+        commissionCents: z.number(),
+      }),
+      sales: z.array(
+        z.object({
+          code: z.string(),
+          totalCents: z.number(),
+          commissionCents: z.number(),
+          status: z.string(),
+          createdAt: z.string(),
+        }),
+      ),
+      products: z.array(
+        z.object({
+          slug: z.string(),
+          title: z.string(),
+          supplier: z.string(),
+          photo: z.string(),
+          basePriceCents: z.number(),
+          compareAtCents: z.number(),
+          salePriceCents: z.number(),
+          customPriceCents: z.number().nullable(),
+          customTitle: z.string(),
+          customDescription: z.string(),
+          baseDescription: z.string(),
+          economics: economicsShape,
+        }),
+      ),
+    }),
+    async handler(ctx, args) {
+      const s = await loadSettings(ctx);
+      const db = ctx.db<typeof schema>();
+      const rows = await db
+        .select()
+        .from(schema.affiliates)
+        .where(eq(schema.affiliates.code, args.code.trim().toUpperCase()))
+        .limit(1);
+      const aff = rows[0];
+      if (!aff) {
+        return {
+          affiliate: null,
+          totals: { salesCount: 0, revenueCents: 0, commissionCents: 0 },
+          sales: [],
+          products: [],
+        };
+      }
+      const orderRows = await db
+        .select()
+        .from(schema.orders)
+        .where(eq(schema.orders.affiliateCode, aff.code))
+        .orderBy(desc(schema.orders.id))
+        .limit(200);
+      const gainOf = (o: OrderRow): number =>
+        o.affiliateGainCents > 0
+          ? o.affiliateGainCents
+          : Math.round((o.totalCents * aff.commissionPercent) / 100);
+      const sales = orderRows.map((o) => ({
+        code: o.code,
+        totalCents: o.totalCents,
+        commissionCents: gainOf(o),
+        status: o.status,
+        createdAt: o.createdAt.toISOString(),
+      }));
+      const overrides = await loadAffiliateOverrides(ctx, aff.code);
+      const sellable = await listSellableProducts(ctx, s);
+      const products = sellable.map((p) => {
+        const applied = applyOverride(p, overrides.get(p.slug));
+        const eco = affiliateEconomics({
+          baseCents: p.basePriceCents,
+          saleCents: applied.salePriceCents,
+          commissionPercent: aff.commissionPercent,
+          feePercent: s.feePercent,
+        });
+        return {
+          slug: p.slug,
+          title: p.title,
+          supplier: p.supplier,
+          photo: p.photos[0] ?? "",
+          basePriceCents: p.basePriceCents,
+          compareAtCents: p.compareAtCents,
+          salePriceCents: applied.salePriceCents,
+          customPriceCents: applied.customPriceCents,
+          customTitle: applied.customTitle,
+          customDescription: applied.customDescription,
+          baseDescription: p.description,
+          economics: {
+            commissionPercent: aff.commissionPercent,
+            feePercent: s.feePercent,
+            ...eco,
+          },
+        };
+      });
+      return {
+        affiliate: {
+          name: aff.name,
+          code: aff.code,
+          commissionPercent: aff.commissionPercent,
+          feePercent: s.feePercent,
+          clicks: aff.clicks,
+          active: aff.active === 1,
+        },
+        totals: {
+          salesCount: sales.length,
+          revenueCents: sales.reduce((a, x) => a + x.totalCents, 0),
+          commissionCents: sales.reduce((a, x) => a + x.commissionCents, 0),
+        },
+        sales: sales.slice(0, 50),
+        products,
+      };
+    },
+  }),
+
+  saveAffiliateProduct: defineAction({
+    description:
+      "Saves an affiliate's own customization of one product (his price on top of the store's base price, his title and his description) from the affiliate panel. Only the affiliate himself, with his code, can change his prices — never the Admin product settings.",
+    request: z.object({
+      code: z.string().trim().min(2).max(40),
+      productSlug: z.string().trim().min(1).max(80),
+      customPriceCents: z.number().int().min(0).max(100000000).nullable(),
+      customTitle: z.string().max(200).default(""),
+      customDescription: z.string().max(4000).default(""),
+    }),
+    response: okResponse,
+    handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
+      const db = ctx.db<typeof schema>();
+      const code = args.code.trim().toUpperCase();
+      const affRows = await db
+        .select()
+        .from(schema.affiliates)
+        .where(eq(schema.affiliates.code, code))
+        .limit(1);
+      const aff = affRows[0];
+      if (!aff) throw new Error("Afiliado não encontrado.");
+      if (aff.active !== 1) throw new Error("Afiliado pausado no momento.");
+      const s = await loadSettings(ctx);
+      const sellable = await listSellableProducts(ctx, s, false);
+      if (!sellable.some((p) => p.slug === args.productSlug)) {
+        throw new Error("Produto não encontrado.");
+      }
+      const values = {
+        affiliateCode: code,
+        productSlug: args.productSlug,
+        customTitle: args.customTitle.trim(),
+        customDescription: args.customDescription.trim(),
+        customPriceCents:
+          args.customPriceCents != null && args.customPriceCents > 0
+            ? args.customPriceCents
+            : null,
+        updatedAt: new Date(),
+      };
+      const existing = await db
+        .select()
+        .from(schema.affiliateProducts)
+        .where(eq(schema.affiliateProducts.affiliateCode, code));
+      const found = existing.find((r) => r.productSlug === args.productSlug);
+      if (found) {
+        await db
+          .update(schema.affiliateProducts)
+          .set(values)
+          .where(eq(schema.affiliateProducts.id, found.id));
+      } else {
+        await db.insert(schema.affiliateProducts).values(values);
+      }
+      ctx.invalidateQueries();
+      return { ok: true as const };
+    },
+  }),
+
+  listAffiliates: defineAction({
+    description:
+      "Lists all affiliates with clicks, sales, revenue and commission totals for the Admin panel (PIN required).",
+    request: z.object({ pin: z.string().min(1).max(40) }),
+    response: z.object({ affiliates: z.array(affiliateAdminShape) }),
+    async handler(ctx, args) {
+      const s = await loadSettings(ctx);
+      assertAdmin(s, args.pin);
+      const db = ctx.db<typeof schema>();
+      const affs = await db
+        .select()
+        .from(schema.affiliates)
+        .orderBy(desc(schema.affiliates.id));
+      const orderRows = await db
+        .select({
+          affiliateCode: schema.orders.affiliateCode,
+          totalCents: schema.orders.totalCents,
+        })
+        .from(schema.orders)
+        .limit(2000);
+      const stats = new Map<string, { count: number; revenue: number }>();
+      for (const o of orderRows) {
+        if (!o.affiliateCode) continue;
+        const cur = stats.get(o.affiliateCode) ?? { count: 0, revenue: 0 };
+        cur.count += 1;
+        cur.revenue += o.totalCents;
+        stats.set(o.affiliateCode, cur);
+      }
+      const toAdmin = (a: AffiliateRow): z.infer<typeof affiliateAdminShape> => {
+        const st = stats.get(a.code) ?? { count: 0, revenue: 0 };
+        return {
+          id: a.id,
+          code: a.code,
+          name: a.name,
+          email: a.email,
+          whatsapp: a.whatsapp,
+          commissionPercent: a.commissionPercent,
+          clicks: a.clicks,
+          active: a.active === 1,
+          salesCount: st.count,
+          revenueCents: st.revenue,
+          commissionCents: Math.round((st.revenue * a.commissionPercent) / 100),
+          createdAt: a.createdAt.toISOString(),
+        };
+      };
+      return { affiliates: affs.map(toAdmin) };
+    },
+  }),
+
+  upsertAffiliate: defineAction({
+    description:
+      "Creates or updates an affiliate (partner/influencer) with a unique sales-link code and commission percent (PIN required).",
+    request: z.object({
+      pin: z.string().min(1).max(40),
+      id: z.number().int().positive().optional(),
+      name: z.string().trim().min(2).max(100),
+      email: z.string().max(160).default(""),
+      whatsapp: z.string().max(30).default(""),
+      commissionPercent: z.number().int().min(0).max(90),
+      active: z.boolean().default(true),
+    }),
+    response: z.object({ id: z.number(), code: z.string() }),
+    async handler(ctx, args) {
+      const s = await loadSettings(ctx);
+      assertAdmin(s, args.pin);
+      const db = ctx.db<typeof schema>();
+      const values = {
+        name: args.name,
+        email: args.email.trim(),
+        whatsapp: args.whatsapp.trim(),
+        commissionPercent: args.commissionPercent,
+        active: args.active ? 1 : 0,
+      };
+      if (args.id) {
+        const rows = await db
+          .select()
+          .from(schema.affiliates)
+          .where(eq(schema.affiliates.id, args.id))
+          .limit(1);
+        const row = rows[0];
+        if (!row) throw new Error("Afiliado não encontrado.");
+        await db
+          .update(schema.affiliates)
+          .set(values)
+          .where(eq(schema.affiliates.id, args.id));
+        ctx.invalidateQueries();
+        return { id: row.id, code: row.code };
+      }
+      let code = makeAffiliateCode(args.name);
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const clash = await db
+          .select({ id: schema.affiliates.id })
+          .from(schema.affiliates)
+          .where(eq(schema.affiliates.code, code))
+          .limit(1);
+        if (!clash[0]) break;
+        code = makeAffiliateCode(args.name);
+      }
+      const inserted = await db
+        .insert(schema.affiliates)
+        .values({ ...values, code, clicks: 0 })
+        .returning({ id: schema.affiliates.id });
+      const row = inserted[0];
+      if (!row) throw new Error("Não foi possível cadastrar o afiliado.");
+      ctx.invalidateQueries();
+      return { id: row.id, code };
+    },
+  }),
+
+  deleteAffiliate: defineAction({
+    description:
+      "Deletes an affiliate from the Admin panel (PIN required). Past orders keep their attribution code.",
+    request: z.object({
+      pin: z.string().min(1).max(40),
+      id: z.number().int().positive(),
+    }),
+    response: okResponse,
+    handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
+      const s = await loadSettings(ctx);
+      assertAdmin(s, args.pin);
+      const db = ctx.db<typeof schema>();
+      await db
+        .delete(schema.affiliates)
+        .where(eq(schema.affiliates.id, args.id));
+      ctx.invalidateQueries();
+      return { ok: true as const };
+    },
+  }),
+
+  getDashboard: defineAction({
+    description:
+      "Admin earnings dashboard: revenue, orders, items, average ticket and affiliate commissions for a date range (from/to as YYYY-MM-DD in America/Sao_Paulo; empty = all time), with a per-day breakdown and the orders in range (PIN required).",
+    request: z.object({
+      pin: z.string().min(1).max(40),
+      from: z.string().max(10).default(""),
+      to: z.string().max(10).default(""),
+    }),
+    response: z.object({
+      totals: z.object({
+        revenueCents: z.number(),
+        ordersCount: z.number(),
+        itemsSold: z.number(),
+        avgTicketCents: z.number(),
+        commissionsCents: z.number(),
+        feesCents: z.number(),
+        ownerProfitCents: z.number(),
+      }),
+      days: z.array(
+        z.object({
+          date: z.string(),
+          revenueCents: z.number(),
+          ordersCount: z.number(),
+        }),
+      ),
+      affiliates: z.array(
+        z.object({
+          code: z.string(),
+          name: z.string(),
+          salesCount: z.number(),
+          revenueCents: z.number(),
+          commissionCents: z.number(),
+          feeCents: z.number(),
+          ownerProfitCents: z.number(),
+        }),
+      ),
+      orders: z.array(orderShape),
+    }),
+    async handler(ctx, args) {
+      const s = await loadSettings(ctx);
+      assertAdmin(s, args.pin);
+      const db = ctx.db<typeof schema>();
+      const rows = await db
+        .select()
+        .from(schema.orders)
+        .orderBy(desc(schema.orders.id))
+        .limit(2000);
+      const from = args.from.trim();
+      const to = args.to.trim();
+      const inRange = rows.filter((o) => {
+        const day = dayKeySP(o.createdAt);
+        if (from && day < from) return false;
+        if (to && day > to) return false;
+        return true;
+      });
+      const affs = await db.select().from(schema.affiliates);
+      const affByCode = new Map(affs.map((a) => [a.code, a]));
+      const commissionOf = (o: OrderRow): number => {
+        if (!o.affiliateCode) return 0;
+        // New orders carry the affiliate's real gain (markup + commission
+        // − fee) snapshot; older orders fall back to the commission %.
+        if (o.affiliateGainCents > 0) return o.affiliateGainCents;
+        const pct =
+          affByCode.get(o.affiliateCode)?.commissionPercent ??
+          s.defaultCommissionPercent;
+        return Math.round((o.totalCents * pct) / 100);
+      };
+      const feeOf = (o: OrderRow): number =>
+        o.feeCents > 0
+          ? o.feeCents
+          : Math.round((o.totalCents * s.feePercent) / 100);
+      const ownerProfitOf = (o: OrderRow): number => {
+        if (!o.affiliateCode) return 0;
+        if (o.ownerProfitCents > 0) return o.ownerProfitCents;
+        return o.totalCents - feeOf(o) - commissionOf(o);
+      };
+      const revenue = inRange.reduce((a, o) => a + o.totalCents, 0);
+      const daysMap = new Map<string, { revenueCents: number; ordersCount: number }>();
+      for (const o of inRange) {
+        const day = dayKeySP(o.createdAt);
+        const cur = daysMap.get(day) ?? { revenueCents: 0, ordersCount: 0 };
+        cur.revenueCents += o.totalCents;
+        cur.ordersCount += 1;
+        daysMap.set(day, cur);
+      }
+      const affMap = new Map<
+        string,
+        { code: string; name: string; salesCount: number; revenueCents: number; commissionCents: number; feeCents: number; ownerProfitCents: number }
+      >();
+      for (const o of inRange) {
+        if (!o.affiliateCode) continue;
+        const cur = affMap.get(o.affiliateCode) ?? {
+          code: o.affiliateCode,
+          name: affByCode.get(o.affiliateCode)?.name ?? o.affiliateCode,
+          salesCount: 0,
+          revenueCents: 0,
+          commissionCents: 0,
+          feeCents: 0,
+          ownerProfitCents: 0,
+        };
+        cur.salesCount += 1;
+        cur.revenueCents += o.totalCents;
+        cur.commissionCents += commissionOf(o);
+        cur.feeCents += feeOf(o);
+        cur.ownerProfitCents += ownerProfitOf(o);
+        affMap.set(o.affiliateCode, cur);
+      }
+      const affiliateOrders = inRange.filter((o) => o.affiliateCode);
+      return {
+        totals: {
+          revenueCents: revenue,
+          ordersCount: inRange.length,
+          itemsSold: inRange.reduce((a, o) => a + o.quantity, 0),
+          avgTicketCents: inRange.length
+            ? Math.round(revenue / inRange.length)
+            : 0,
+          commissionsCents: inRange.reduce((a, o) => a + commissionOf(o), 0),
+          feesCents: affiliateOrders.reduce((a, o) => a + feeOf(o), 0),
+          ownerProfitCents: affiliateOrders.reduce(
+            (a, o) => a + ownerProfitOf(o),
+            0,
+          ),
+        },
+        days: [...daysMap.entries()]
+          .map(([date, v]) => ({ date, ...v }))
+          .sort((a, b) => (a.date < b.date ? 1 : -1)),
+        affiliates: [...affMap.values()].sort(
+          (a, b) => b.revenueCents - a.revenueCents,
+        ),
+        orders: inRange.slice(0, 300).map(toOrder),
+      };
+    },
+  }),
+
+  importProduct: defineAction({
+    description:
+      "Imports a supplier product by link: fetches the product page (AliExpress, CJ Dropshipping, Dropi or any store link) and extracts title, photos, price, description and rating into the imported-products list (PIN required).",
+    request: z.object({
+      pin: z.string().min(1).max(40),
+      url: z.string().trim().url().max(2000),
+    }),
+    response: z.object({ product: importedShape }),
+    async handler(ctx, args) {
+      const s = await loadSettings(ctx);
+      assertAdmin(s, args.pin);
+      const url = args.url.trim();
+      // O mesmo link nunca é importado duas vezes: devolve o produto que
+      // já está na lista, sem duplicar e sem tocar em nenhum outro.
+      {
+        const db0 = ctx.db<typeof schema>();
+        const existing = await db0
+          .select()
+          .from(schema.importedProducts)
+          .where(eq(schema.importedProducts.sourceUrl, url))
+          .limit(1);
+        if (existing[0]) return { product: toImported(existing[0]) };
+      }
+      let html = "";
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 25_000);
+      try {
+        const res = await fetch(url, {
+          headers: {
+            "User-Agent":
+              "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
+            Accept: "text/html,application/xhtml+xml",
+            "Accept-Language": "pt-BR,pt;q=0.9,en;q=0.8",
+          },
+          redirect: "follow",
+          signal: ctrl.signal,
+        });
+        if (!res.ok) {
+          throw new Error(
+            `O fornecedor respondeu HTTP ${res.status} para esse link. Alguns fornecedores bloqueiam leitura automática; confira o link ou tente novamente.`,
+          );
+        }
+        html = await res.text();
+      } catch (e) {
+        if (e instanceof Error && e.message.startsWith("O fornecedor")) throw e;
+        throw new Error(
+          "Não foi possível abrir o link do produto. Verifique se o link está correto e acessível.",
+        );
+      } finally {
+        clearTimeout(timer);
+      }
+      const parsed = parseProductPage(html.slice(0, 2_000_000), url);
+      const supplier = detectSupplier(url);
+      const noteParts: string[] = [];
+      if (parsed.notes.length > 0) noteParts.push(...parsed.notes);
+      if (parsed.photos.length > 0)
+        noteParts.push(`${parsed.photos.length} foto(s) importada(s)`);
+      if (parsed.reviewsCount > 0)
+        noteParts.push(
+          `${parsed.reviewsCount} avaliações no fornecedor (nota ${parsed.rating || "—"})`,
+        );
+      const db = ctx.db<typeof schema>();
+      const inserted = await db
+        .insert(schema.importedProducts)
+        .values({
+          supplier,
+          sourceUrl: url,
+          title: parsed.title || "Produto importado (sem título)",
+          priceCents: parsed.priceCents,
+          compareAtCents: 0,
+          description: parsed.description,
+          photos: JSON.stringify(parsed.photos),
+          rating: parsed.rating,
+          reviewsCount: parsed.reviewsCount,
+          status: "importado",
+          note: noteParts.join(" · "),
+        })
+        .returning();
+      const row = inserted[0];
+      if (!row) throw new Error("Não foi possível salvar o produto importado.");
+      ctx.invalidateQueries();
+      return { product: toImported(row) };
+    },
+  }),
+
+  listImported: defineAction({
+    description: "Lists imported supplier products for the Admin panel (PIN required).",
+    request: z.object({ pin: z.string().min(1).max(40) }),
+    response: z.object({ products: z.array(importedShape) }),
+    async handler(ctx, args) {
+      const s = await loadSettings(ctx);
+      assertAdmin(s, args.pin);
+      const db = ctx.db<typeof schema>();
+      const rows = await db
+        .select()
+        .from(schema.importedProducts)
+        .orderBy(desc(schema.importedProducts.id))
+        .limit(100);
+      return { products: rows.map(toImported) };
+    },
+  }),
+
+  deleteImported: defineAction({
+    description: "Deletes an imported supplier product from the Admin panel (PIN required).",
+    request: z.object({
+      pin: z.string().min(1).max(40),
+      id: z.number().int().positive(),
+    }),
+    response: okResponse,
+    handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
+      const s = await loadSettings(ctx);
+      assertAdmin(s, args.pin);
+      const db = ctx.db<typeof schema>();
+      await db
+        .delete(schema.importedProducts)
+        .where(eq(schema.importedProducts.id, args.id));
+      ctx.invalidateQueries();
+      return { ok: true as const };
+    },
+  }),
+
+  publishImported: defineAction({
+    description:
+      "Publishes an imported supplier product into the VITRINE as its OWN individual sales page (#/produto/<slug>), with its own photos, description, price and checkout. It NEVER overwrites or mixes with the main product (the scrubber): the scrubber's settings, photos, price and page stay exactly as they are.",
+    request: z.object({
+      pin: z.string().min(1).max(40),
+      id: z.number().int().positive(),
+    }),
+    response: z.object({ ok: z.literal(true), slug: z.string() }),
+    handler: async (
+      ctx,
+      args,
+    ): Promise<{ ok: true; slug: string }> => {
+      const s = await loadSettings(ctx);
+      assertAdmin(s, args.pin);
+      const db = ctx.db<typeof schema>();
+      const rows = await db
+        .select()
+        .from(schema.importedProducts)
+        .where(eq(schema.importedProducts.id, args.id))
+        .limit(1);
+      const row = rows[0];
+      if (!row) throw new Error("Produto importado não encontrado.");
+      const p = toImported(row);
+      const slug = await publishImportedToCatalog(ctx, p);
+      await db
+        .update(schema.importedProducts)
+        .set({ status: "publicado" })
+        .where(eq(schema.importedProducts.id, args.id));
+      ctx.invalidateQueries();
+      return { ok: true as const, slug };
+    },
+  }),
+
+  getCatalogProduct: defineAction({
+    description:
+      "Public sales-page data for ONE vitrine product by slug: its own title, photos, description, price and supplier rating. When a valid affiliate ref code is given, the affiliate's own price/title/description for this product are applied. The main product (escova) is not served here — its page is the store home.",
+    request: z.object({
+      slug: z.string().trim().min(1).max(80),
+      refCode: z.string().max(40).default(""),
+    }),
+    response: z.object({
+      product: z
+        .object({
+          slug: z.string(),
+          supplier: z.string(),
+          title: z.string(),
+          subtitle: z.string(),
+          basePriceCents: z.number(),
+          priceCents: z.number(),
+          compareAtCents: z.number(),
+          description: z.string(),
+          photos: z.array(z.string()),
+          rating: z.string(),
+          reviewsCount: z.number(),
+          affiliateCode: z.string(),
+          commissionPercent: z.number(),
+          feePercent: z.number(),
+        })
+        .nullable(),
+    }),
+    async handler(ctx, args) {
+      const s = await loadSettings(ctx);
+      const db = ctx.db<typeof schema>();
+      const rows = await db
+        .select()
+        .from(schema.catalogProducts)
+        .where(eq(schema.catalogProducts.slug, args.slug.trim()))
+        .limit(1);
+      const prod = rows[0];
+      if (!prod || prod.active !== 1) return { product: null };
+      let affiliateCode = "";
+      let commissionPercent = s.defaultCommissionPercent;
+      if (args.refCode.trim()) {
+        const aff = await db
+          .select()
+          .from(schema.affiliates)
+          .where(
+            eq(schema.affiliates.code, args.refCode.trim().toUpperCase()),
+          )
+          .limit(1);
+        if (aff[0] && aff[0].active === 1) {
+          affiliateCode = aff[0].code;
+          commissionPercent = aff[0].commissionPercent;
+        }
+      }
+      const sellable: SellableProduct = {
+        slug: prod.slug,
+        title: prod.title,
+        subtitle: prod.subtitle,
+        basePriceCents: prod.priceCents,
+        compareAtCents: prod.compareAtCents,
+        description: prod.description,
+        photos: parsePhotosJson(prod.photos),
+        supplier: prod.supplier,
+        rating: prod.rating,
+        reviewsCount: prod.reviewsCount,
+      };
+      const overrides = affiliateCode
+        ? await loadAffiliateOverrides(ctx, affiliateCode)
+        : new Map<string, AffiliateOverride>();
+      const applied = applyOverride(sellable, overrides.get(prod.slug));
+      return {
+        product: {
+          slug: prod.slug,
+          supplier: prod.supplier,
+          title: applied.title,
+          subtitle: prod.subtitle,
+          basePriceCents: prod.priceCents,
+          priceCents: applied.salePriceCents,
+          compareAtCents: prod.compareAtCents,
+          description: applied.description,
+          photos: sellable.photos,
+          rating: prod.rating,
+          reviewsCount: prod.reviewsCount,
+          affiliateCode,
+          commissionPercent,
+          feePercent: s.feePercent,
+        },
+      };
+    },
+  }),
+
+  getVitrine: defineAction({
+    description:
+      "The complete store showcase (vitrine). Restricted: only the owner (Admin PIN) and active affiliates (their code) can open it. Returns every product individually — the main scrubber plus each vitrine product with its own page — with the affiliate's own prices applied when the access is an affiliate's.",
+    request: z.object({ accessCode: z.string().trim().min(1).max(40) }),
+    response: z.object({
+      authorized: z.boolean(),
+      role: z.string(),
+      affiliateCode: z.string(),
+      feePercent: z.number(),
+      products: z.array(
+        z.object({
+          slug: z.string(),
+          title: z.string(),
+          supplier: z.string(),
+          photo: z.string(),
+          basePriceCents: z.number(),
+          salePriceCents: z.number(),
+          compareAtCents: z.number(),
+          rating: z.string(),
+          reviewsCount: z.number(),
+          economics: economicsShape.nullable(),
+        }),
+      ),
+    }),
+    async handler(ctx, args) {
+      const s = await loadSettings(ctx);
+      const db = ctx.db<typeof schema>();
+      const code = args.accessCode.trim();
+      let role = "";
+      let affiliateCode = "";
+      let commissionPercent = s.defaultCommissionPercent;
+      if (code === s.adminPin) {
+        role = "dono";
+      } else {
+        const aff = await db
+          .select()
+          .from(schema.affiliates)
+          .where(eq(schema.affiliates.code, code.toUpperCase()))
+          .limit(1);
+        if (aff[0] && aff[0].active === 1) {
+          role = "afiliado";
+          affiliateCode = aff[0].code;
+          commissionPercent = aff[0].commissionPercent;
+        }
+      }
+      if (!role) {
+        return {
+          authorized: false,
+          role: "",
+          affiliateCode: "",
+          feePercent: s.feePercent,
+          products: [],
+        };
+      }
+      const overrides = affiliateCode
+        ? await loadAffiliateOverrides(ctx, affiliateCode)
+        : new Map<string, AffiliateOverride>();
+      const sellable = await listSellableProducts(ctx, s);
+      const products = sellable.map((p) => {
+        const applied = applyOverride(p, overrides.get(p.slug));
+        const eco =
+          role === "afiliado"
+            ? affiliateEconomics({
+                baseCents: p.basePriceCents,
+                saleCents: applied.salePriceCents,
+                commissionPercent,
+                feePercent: s.feePercent,
+              })
+            : null;
+        return {
+          slug: p.slug,
+          title: applied.title,
+          supplier: p.supplier,
+          photo: p.photos[0] ?? "",
+          basePriceCents: p.basePriceCents,
+          salePriceCents: applied.salePriceCents,
+          compareAtCents: p.compareAtCents,
+          rating: p.rating,
+          reviewsCount: p.reviewsCount,
+          economics: eco
+            ? { commissionPercent, feePercent: s.feePercent, ...eco }
+            : null,
+        };
+      });
+      return {
+        authorized: true,
+        role,
+        affiliateCode,
+        feePercent: s.feePercent,
+        products,
+      };
+    },
+  }),
+
+  listCatalogAdmin: defineAction({
+    description:
+      "Lists all vitrine catalog products for the Admin panel, including inactive ones (PIN required).",
+    request: z.object({ pin: z.string().min(1).max(40) }),
+    response: z.object({ products: z.array(catalogShape) }),
+    async handler(ctx, args) {
+      const s = await loadSettings(ctx);
+      assertAdmin(s, args.pin);
+      const db = ctx.db<typeof schema>();
+      const rows = await db
+        .select()
+        .from(schema.catalogProducts)
+        .orderBy(desc(schema.catalogProducts.id))
+        .limit(200);
+      return { products: rows.map(toCatalog) };
+    },
+  }),
+
+  updateCatalogProduct: defineAction({
+    description:
+      "Edits one vitrine product in the Admin panel: title, price, compare-at price and active flag. Only this product changes — no other product and not the scrubber (PIN required).",
+    request: z.object({
+      pin: z.string().min(1).max(40),
+      id: z.number().int().positive(),
+      title: z.string().trim().min(1).max(200),
+      priceCents: z.number().int().min(0).max(100000000),
+      compareAtCents: z.number().int().min(0).max(100000000),
+      active: z.boolean(),
+    }),
+    response: okResponse,
+    handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
+      const s = await loadSettings(ctx);
+      assertAdmin(s, args.pin);
+      const db = ctx.db<typeof schema>();
+      await db
+        .update(schema.catalogProducts)
+        .set({
+          title: args.title,
+          priceCents: args.priceCents,
+          compareAtCents: args.compareAtCents,
+          active: args.active ? 1 : 0,
+        })
+        .where(eq(schema.catalogProducts.id, args.id));
+      ctx.invalidateQueries();
+      return { ok: true as const };
+    },
+  }),
+
+  deleteCatalogProduct: defineAction({
+    description:
+      "Removes one vitrine product from the catalog (PIN required). The imported-products record and the scrubber page are untouched.",
+    request: z.object({
+      pin: z.string().min(1).max(40),
+      id: z.number().int().positive(),
+    }),
+    response: okResponse,
+    handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
+      const s = await loadSettings(ctx);
+      assertAdmin(s, args.pin);
+      const db = ctx.db<typeof schema>();
+      await db
+        .delete(schema.catalogProducts)
+        .where(eq(schema.catalogProducts.id, args.id));
+      ctx.invalidateQueries();
+      return { ok: true as const };
+    },
+  }),
+
+  seedVitrineFromImports: defineAction({
+    description:
+      "One-time owner-requested launch update (runs once after this edit ships): FIRST restores the scrubber 9-in-1's own page — its original gallery (bundled kit photos, 26s video first on the page) and, if a past supplier publish replaced them, its title, subtitle, R$ 129,90 / R$ 249,90 prices and original description — removing the Galaxy/supplier photos that were wrongly written over the scrubber; THEN publishes every product already imported from suppliers (AliExpress, CJ Dropshipping, Dropi) into the vitrine, each as its OWN individual sales page. Idempotent: re-running restores nothing twice and updates the same catalog products by supplier link instead of duplicating.",
+    request: z.object({}),
+    response: z.object({
+      ok: z.literal(true),
+      published: z.number(),
+      slugs: z.array(z.string()),
+    }),
+    handler: async (
+      ctx,
+    ): Promise<{ ok: true; published: number; slugs: string[] }> => {
+      // 1) Restore the scrubber's own page (same logic as
+      // restoreBrushPage) — an import must never own her page.
+      {
+        const s = await loadSettings(ctx);
+        const ORIGINAL_GALLERY = [
+          "asset:hero",
+          "asset:heads",
+          "asset:speeds",
+          "asset:battery",
+          "asset:sizes",
+          "asset:rotation",
+          "asset:uses",
+          "asset:specs",
+        ];
+        let changed = false;
+        const isOriginal =
+          s.photos.length === ORIGINAL_GALLERY.length &&
+          s.photos.every((p, i) => p === ORIGINAL_GALLERY[i]);
+        if (!isOriginal) {
+          s.photos = [...ORIGINAL_GALLERY];
+          changed = true;
+        }
+        if (!/escova/i.test(s.productTitle)) {
+          s.productTitle = DEFAULT_SETTINGS.productTitle;
+          s.productSubtitle = DEFAULT_SETTINGS.productSubtitle;
+          s.priceCents = DEFAULT_SETTINGS.priceCents;
+          s.compareAtCents = DEFAULT_SETTINGS.compareAtCents;
+          s.descriptionBlocks = DEFAULT_SETTINGS.descriptionBlocks.map(
+            (b) => ({ ...b }),
+          );
+          changed = true;
+        }
+        if (changed) await saveSettings(ctx, s);
+      }
+      // 2) Fill the vitrine with the already-imported products.
+      const db = ctx.db<typeof schema>();
+      const rows = await db
+        .select()
+        .from(schema.importedProducts)
+        .orderBy(desc(schema.importedProducts.id))
+        .limit(200);
+      const slugs: string[] = [];
+      for (const row of rows) {
+        const slug = await publishImportedToCatalog(ctx, toImported(row));
+        slugs.push(slug);
+        if (row.status !== "publicado") {
+          await db
+            .update(schema.importedProducts)
+            .set({ status: "publicado" })
+            .where(eq(schema.importedProducts.id, row.id));
+        }
+      }
+      if (slugs.length > 0) ctx.invalidateQueries();
+      return { ok: true as const, published: slugs.length, slugs };
+    },
+  }),
+
+  restoreBrushPage: defineAction({
+    description:
+      "Owner-requested restore: puts back the scrubber 9-in-1's ORIGINAL gallery on its sales page — the bundled kit photos (asset:hero, heads, speeds, battery, sizes, rotation, uses, specs; the 26s product video is bundled in the page and always first) — removing any supplier product photos (e.g. the Galaxy import) that a past publish wrongly wrote over them. If the page title no longer is the scrubber's (a past publish also replaced title/price/description), the scrubber's title, subtitle, R$ 129,90 / R$ 249,90 prices and original description are restored too. Idempotent.",
+    request: z.object({}),
+    response: z.object({
+      ok: z.literal(true),
+      photosRestored: z.boolean(),
+      fullRestore: z.boolean(),
+    }),
+    handler: async (
+      ctx,
+    ): Promise<{ ok: true; photosRestored: boolean; fullRestore: boolean }> => {
+      const s = await loadSettings(ctx);
+      const ORIGINAL_GALLERY = [
+        "asset:hero",
+        "asset:heads",
+        "asset:speeds",
+        "asset:battery",
+        "asset:sizes",
+        "asset:rotation",
+        "asset:uses",
+        "asset:specs",
+      ];
+      const isOriginal = (photos: string[]) =>
+        photos.length === ORIGINAL_GALLERY.length &&
+        photos.every((p, i) => p === ORIGINAL_GALLERY[i]);
+      let changed = false;
+      if (!isOriginal(s.photos)) {
+        s.photos = [...ORIGINAL_GALLERY];
+        changed = true;
+      }
+      // A past publish also replaced the whole page when the title is no
+      // longer the scrubber's — restore the scrubber's own content.
+      const fullRestore = !/escova/i.test(s.productTitle);
+      if (fullRestore) {
+        s.productTitle = DEFAULT_SETTINGS.productTitle;
+        s.productSubtitle = DEFAULT_SETTINGS.productSubtitle;
+        s.priceCents = DEFAULT_SETTINGS.priceCents;
+        s.compareAtCents = DEFAULT_SETTINGS.compareAtCents;
+        s.descriptionBlocks = DEFAULT_SETTINGS.descriptionBlocks.map((b) => ({
+          ...b,
+        }));
+        changed = true;
+      }
+      if (changed) {
+        await saveSettings(ctx, s);
+        ctx.invalidateQueries();
+      }
+      return {
+        ok: true as const,
+        photosRestored: changed,
+        fullRestore,
+      };
+    },
+  }),
+} satisfies ActionsModule;

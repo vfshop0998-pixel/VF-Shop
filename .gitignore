@@ -1,0 +1,27 @@
+# VF Shop — .gitignore
+# Coloque este arquivo na raiz do repositório Git da loja.
+# Nunca suba segredos para o Git: token, senha, PIN ou connection string.
+
+# Dependências
+node_modules/
+bun.lockb
+
+# Ambiente e segredos — NUNCA subir
+.env
+.env.local
+.env.production
+.env.*.local
+
+# Build e saída
+dist/
+build/
+out/
+.next/
+.vercel/
+
+# Sistema e editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.log

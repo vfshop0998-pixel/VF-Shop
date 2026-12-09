@@ -1,0 +1,27 @@
+# VF Shop — render.yaml (modelo, plano GRATUITO)
+# Como usar:
+# 1. Coloque este arquivo na raiz do repositório Git da loja.
+# 2. No Render, crie o Web Service a partir do repositório — o Render lê este arquivo.
+# 3. CONFIRME os comandos de build e start no package.json do projeto
+#    antes de subir. Os comandos abaixo são exemplos genéricos para Bun
+#    e podem estar diferentes no package.json real.
+# 4. A variável DATABASE_URL deve ser preenchida no painel do Render
+#    com a connection string COM POOLER do Neon. Nunca coloque o valor
+#    real neste arquivo nem no Git.
+# 5. O banco NÃO está neste arquivo de propósito: o Postgres gratuito
+#    do Render expira em 30 dias. Use o Neon gratuito (ver o guia).
+# 6. Mercado Pago e PayPal ficam salvos NO ADMIN da loja no ar,
+#    não por variável de ambiente neste arquivo.
+
+services:
+  - type: web
+    name: vf-shop
+    env: node
+    plan: free
+    buildCommand: bun install && bun run build
+    startCommand: bun run start
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false

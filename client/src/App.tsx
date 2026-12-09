@@ -1,0 +1,109 @@
+import { useEffect, useState, type ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { api } from "./api";
+import { StorePage } from "./StorePage";
+import { CheckoutPage } from "./CheckoutPage";
+import { LookupPage, OrderPage } from "./Tracking";
+import { AdminPage } from "./AdminPage";
+import { AffiliatePage } from "./AffiliatePage";
+import { VitrinePage } from "./VitrinePage";
+import { ProductPage } from "./ProductPage";
+import { LocaleProvider } from "./i18n";
+
+/**
+ * Affiliate attribution: a sales link looks like `#/?ref=CODE`. When a
+ * visitor arrives with a ref code we remember it for the whole purchase
+ * (localStorage) and count one click per code per browser session.
+ */
+function captureAffiliateRef(route: string) {
+  const m = route.match(/[?&]ref=([A-Za-z0-9_-]{2,40})/i);
+  if (!m?.[1]) return;
+  const code = m[1].toUpperCase();
+  try {
+    localStorage.setItem("vf-ref", code);
+    const guardKey = `vf-ref-click-${code}`;
+    if (!sessionStorage.getItem(guardKey)) {
+      sessionStorage.setItem(guardKey, "1");
+      void api.trackAffiliateClick({ code }).catch(() => undefined);
+    }
+  } catch {
+    /* storage unavailable — attribution is best-effort */
+  }
+}
+
+function useHashRoute(): string {
+  const [hash, setHash] = useState(() => window.location.hash || "#/");
+  useEffect(() => {
+    const onChange = () => {
+      setHash(window.location.hash || "#/");
+      window.scrollTo({ top: 0 });
+    };
+    window.addEventListener("hashchange", onChange);
+    return () => window.removeEventListener("hashchange", onChange);
+  }, []);
+  return hash;
+}
+
+export function App() {
+  const route = useHashRoute();
+  useEffect(() => {
+    captureAffiliateRef(route);
+  }, [route]);
+  const store = useQuery({
+    queryKey: ["store"],
+    queryFn: () => api.getStore({}),
+  });
+  const rate = store.data?.settings.usdRate ?? 5;
+
+  let content: ReactNode;
+  if (route.startsWith("#/admin")) {
+    content = <AdminPage />;
+  } else if (route.startsWith("#/afiliado")) {
+    const code = decodeURIComponent(route.slice("#/afiliado".length).replace(/^\//, "")).split(/[?&]/)[0] ?? "";
+    content = <AffiliatePage initialCode={code.toUpperCase()} />;
+  } else if (store.isPending) {
+    content = (
+      <div className="flex min-h-screen items-center justify-center bg-[var(--bg)]">
+        <p className="font-display animate-pulse text-lg font-extrabold text-[var(--accent)]">
+          Carregando a VF Shop…
+        </p>
+      </div>
+    );
+  } else if (store.isError || !store.data) {
+    content = (
+      <div className="flex min-h-screen items-center justify-center bg-[var(--bg)] px-4">
+        <div className="text-center">
+          <p className="font-display text-lg font-extrabold">Não foi possível carregar a loja</p>
+          <p className="mt-1 text-sm text-[var(--dim)]">Verifique sua conexão e tente novamente.</p>
+          <button
+            type="button"
+            onClick={() => void store.refetch()}
+            className="font-display mt-4 min-h-11 rounded-full bg-[var(--accent)] px-6 font-bold text-white"
+          >
+            Tentar novamente
+          </button>
+        </div>
+      </div>
+    );
+  } else {
+    const { settings, reviews } = store.data;
+    if (route.startsWith("#/vitrine")) {
+      content = <VitrinePage settings={settings} />;
+    } else if (route.startsWith("#/produto/")) {
+      const slug = decodeURIComponent(
+        route.slice("#/produto/".length),
+      ).split(/[?&]/)[0] ?? "";
+      content = <ProductPage slug={slug} settings={settings} />;
+    } else if (route.startsWith("#/checkout")) {
+      content = <CheckoutPage settings={settings} />;
+    } else if (route.startsWith("#/rastrear")) {
+      content = <LookupPage settings={settings} />;
+    } else if (route.startsWith("#/pedido/")) {
+      const code = decodeURIComponent(route.slice("#/pedido/".length));
+      content = <OrderPage code={code} settings={settings} />;
+    } else {
+      content = <StorePage settings={settings} reviews={reviews} />;
+    }
+  }
+  return <LocaleProvider rate={rate}>{content}</LocaleProvider>;
+}
