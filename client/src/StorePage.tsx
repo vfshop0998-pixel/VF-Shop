@@ -230,17 +230,99 @@ function BeforeAfter({ settings }: { settings: Settings }) {
  * recentes, tem botão de fechar e, ao tocar, abre o feedback em tela
  * cheia tipo status, com vídeo quando a avaliação tem vídeo.
  */
+/**
+ * Depoimentos de reserva da bolinha de Stories: os mesmos 6
+ * depoimentos com foto que o `seedLaunchContent` semeia no banco
+ * (nomes, estrelas e textos que a loja já usava). Quando o banco
+ * está com 0 avaliações — como aconteceu no ar, onde o Neon começou
+ * vazio e ninguém rodou os seeds — a bolinha usa estes depoimentos
+ * embutidos em vez de sumir da página. Assim que houver avaliações
+ * reais no banco, elas passam a ser usadas e estes ficam de lado.
+ */
+const FALLBACK_STORIES: Review[] = [
+  {
+    id: -1,
+    name: "Mariana S.",
+    rating: 5,
+    title: "Chegou certinho, bem embalado",
+    body: "O pacote chegou dentro do prazo, bem lacrado. Abri na hora e veio tudo certinho: a escova, o cabo e as 9 cabeças. Já testei no box do banheiro e tirou aquele limo que eu não conseguia tirar na mão. Recomendo demais!",
+    photoUrl: "asset:review-1",
+    videoUrl: "",
+    verified: true,
+    createdAt: "2026-12-07T12:00:00.000Z",
+  },
+  {
+    id: -2,
+    name: "Carlos Eduardo M.",
+    rating: 5,
+    title: "Produto original, caixa completa",
+    body: "Comprei meio desconfiado, mas a caixa veio lacrada e com todas as cabeças mostradas no anúncio. A parte de trás da caixa mostra os usos e bate com o produto. Potência boa, limpei os rejuntes da cozinha sem esforço.",
+    photoUrl: "asset:review-2",
+    videoUrl: "",
+    verified: true,
+    createdAt: "2026-12-04T12:00:00.000Z",
+  },
+  {
+    id: -3,
+    name: "Juliana R.",
+    rating: 5,
+    title: "As 9 cabeças vêm todas na caixa",
+    body: "Veio exatamente como na foto da caixa: 9 cabeças diferentes, incluindo a de polimento e a pontiaguda pros cantinhos. Usei a redonda grande no azulejo do banheiro e ficou brilhando. Vale cada centavo.",
+    photoUrl: "asset:review-3",
+    videoUrl: "",
+    verified: true,
+    createdAt: "2026-12-01T12:00:00.000Z",
+  },
+  {
+    id: -4,
+    name: "Fernanda L.",
+    rating: 5,
+    title: "Carrega rápido e a potência é ótima",
+    body: "A caixa diz carga rápida em 3 horas e potência máxima de 25W, e é verdade: carreguei de manhã e limpei a casa toda à tarde sem descarregar. O fogão ficou como novo com a cabeça de fibra grossa.",
+    photoUrl: "asset:review-4",
+    videoUrl: "",
+    verified: true,
+    createdAt: "2026-11-28T12:00:00.000Z",
+  },
+  {
+    id: -5,
+    name: "Roberto A.",
+    rating: 4,
+    title: "Muito boa, entrega demorou um pouquinho",
+    body: "A escova é forte e as cabeças são de boa qualidade, veio tudo organizado na caixa. Só achei a entrega um pouco demorada na minha região, mas o rastreio funcionou e chegou tudo certo. Compraria de novo.",
+    photoUrl: "asset:review-5",
+    videoUrl: "",
+    verified: true,
+    createdAt: "2026-11-25T12:00:00.000Z",
+  },
+  {
+    id: -6,
+    name: "Patrícia G.",
+    rating: 5,
+    title: "Facilitou minha faxina",
+    body: "Abri a caixa e já montei com o cabo estendido pra limpar o alto do box sem escada. As cabeças trocam fácil e a bateria dura bastante. Minha faxina de sábado ficou bem mais leve. Produto excelente!",
+    photoUrl: "asset:review-6",
+    videoUrl: "",
+    verified: true,
+    createdAt: "2026-11-21T12:00:00.000Z",
+  },
+];
+
 function StoryBubble({ reviews, settings }: { reviews: Review[]; settings: Settings }) {
   const { t } = useLocale();
   // Candidatas: avaliações com foto/vídeo primeiro (a bolinha mostra a
   // foto do cliente). Se nenhuma avaliação tiver mídia, usa as demais
   // avaliações mesmo assim — a bolinha mostra a inicial do nome — para
-  // a bolinha nunca sumir da página só porque faltou mídia.
+  // a bolinha nunca sumir da página só porque faltou mídia. E se o
+  // banco estiver com 0 avaliações, usa os depoimentos de reserva
+  // embutidos acima, para a bolinha nunca sumir só porque o banco
+  // começou vazio.
   const candidates = useMemo(() => {
-    const withMedia = reviews.filter(
+    const source = reviews.length > 0 ? reviews : FALLBACK_STORIES;
+    const withMedia = source.filter(
       (r) => photoList(r.photoUrl).length > 0 || reviewVideoOf(r.videoUrl) !== null,
     );
-    return (withMedia.length > 0 ? withMedia : reviews).slice(0, 10);
+    return (withMedia.length > 0 ? withMedia : source).slice(0, 10);
   }, [reviews]);
   const [idx, setIdx] = useState(0);
   const [userClosed, setUserClosed] = useState(false);

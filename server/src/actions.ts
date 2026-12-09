@@ -1477,6 +1477,39 @@ function parseProductPage(html: string, pageUrl: string) {
 // Actions
 // ---------------------------------------------------------------------------
 
+// Semeia as avaliações no primeiro acesso, quando a tabela de
+// avaliações está vazia (banco novo, como o Neon no ar). Reutiliza os
+// seeds manuais do Admin — todos idempotentes, só inserem o que ainda
+// não existe e nunca apagam nem alteram avaliações reais. O guarda
+// em memória evita que dois primeiros acessos simultâneos no mesmo
+// processo semeiem duas vezes; depois de semeado, a checagem é só
+// uma leitura barata (limit 1) por acesso.
+let reviewsSeeding: Promise<void> | null = null;
+async function ensureReviewsSeeded(ctx: Ctx): Promise<void> {
+  if (reviewsSeeding) {
+    await reviewsSeeding;
+    return;
+  }
+  reviewsSeeding = (async () => {
+    const db = ctx.db<typeof schema>();
+    const existing = await db
+      .select({ id: schema.reviews.id })
+      .from(schema.reviews)
+      .limit(1);
+    if (existing.length > 0) return;
+    await Actions.seedLaunchContent.handler(ctx, {});
+    await Actions.seedProgressiveUpdate.handler(ctx, {});
+    await Actions.seedReviewsExpansion.handler(ctx, {});
+    await Actions.seedReviewVideos.handler(ctx, {});
+    await Actions.seedReviewMedia2.handler(ctx, {});
+  })();
+  try {
+    await reviewsSeeding;
+  } finally {
+    reviewsSeeding = null;
+  }
+}
+
 export const Actions = {
   getStore: defineAction({
     description: "Returns the public store settings and all customer reviews.",
@@ -1488,6 +1521,13 @@ export const Actions = {
     async handler(ctx) {
       const s = await loadSettings(ctx);
       const db = ctx.db<typeof schema>();
+      // O banco do Neon no ar começa vazio e as avaliações só eram
+      // semeadas por ações manuais do Admin — por isso a loja no ar
+      // ficou com 0 avaliações, a seção mostrava "Ainda não há
+      // avaliações" e a bolinha de Stories sumia. No primeiro acesso
+      // com a tabela vazia, roda os seeds de avaliações (idempotentes:
+      // nunca duplicam nem apagam avaliações reais que já existam).
+      await ensureReviewsSeeded(ctx);
       const rows = await db
         .select()
         .from(schema.reviews)
