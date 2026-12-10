@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ShieldCheck, Lock, BadgeCheck, Star, ChevronLeft, Truck, X, RotateCcw, Award } from "lucide-react";
-import { useLocale } from "./i18n";
+import { useLocale, type Locale } from "./i18n";
 import { api, type ApiResponse } from "./api";
 import logoImg from "./assets/logo.jpg";
 import heroImg from "./assets/product-hero.jpg";
@@ -866,6 +866,68 @@ export function parseDeliveryEta(eta: string): [number, number] {
   return [3, 8];
 }
 
+// ---------------------------------------------------------------------------
+// Estimativa de entrega no formato curto do Mercado Livre: "Chegará entre
+// 14 e 16/dez" — as datas são hoje + o prazo do Admin (em dias ÚTEIS,
+// ex. 3 a 8), pulando sábado e domingo. Nunca inventa cidade nem data:
+// o prazo vem do frete configurado no Admin e a data de hoje é a do
+// navegador do visitante.
+// ---------------------------------------------------------------------------
+
+const MONTH_SHORT: Record<Locale, string[]> = {
+  pt: ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"],
+  en: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
+  es: ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"],
+};
+
+/** Soma dias úteis (pula sábado e domingo) a partir de uma data. */
+export function addBusinessDays(from: Date, days: number): Date {
+  const d = new Date(from.getFullYear(), from.getMonth(), from.getDate());
+  let remaining = Math.max(0, days);
+  while (remaining > 0) {
+    d.setDate(d.getDate() + 1);
+    const dow = d.getDay();
+    if (dow !== 0 && dow !== 6) remaining -= 1;
+  }
+  return d;
+}
+
+/** Um dia no formato curto do idioma: "14/dez" (PT/ES) ou "Dec 14" (EN). */
+function formatShortDayMonth(d: Date, locale: Locale): string {
+  const month = MONTH_SHORT[locale][d.getMonth()] ?? "";
+  return locale === "en" ? `${month} ${d.getDate()}` : `${d.getDate()}/${month}`;
+}
+
+/**
+ * As duas pontas da estimativa ("de" e "até") para hoje + prazo.
+ * No mesmo mês, a primeira ponta sai só com o dia ("14") e a segunda
+ * com dia/mês ("16/dez"), como no Mercado Livre; em meses diferentes,
+ * as duas saem com dia/mês ("28/dez" e "2/jan"). Em inglês, o mês vai
+ * na primeira ponta ("Dec 14" e "16").
+ */
+export function deliveryRangeParts(
+  minDays: number,
+  maxDays: number,
+  locale: Locale,
+): { from: string; to: string } {
+  const today = new Date();
+  const fromDate = addBusinessDays(today, minDays);
+  const toDate = addBusinessDays(today, Math.max(minDays, maxDays));
+  const sameMonth =
+    fromDate.getMonth() === toDate.getMonth() &&
+    fromDate.getFullYear() === toDate.getFullYear();
+  if (locale === "en") {
+    return {
+      from: formatShortDayMonth(fromDate, locale),
+      to: sameMonth ? String(toDate.getDate()) : formatShortDayMonth(toDate, locale),
+    };
+  }
+  return {
+    from: sameMonth ? String(fromDate.getDate()) : formatShortDayMonth(fromDate, locale),
+    to: formatShortDayMonth(toDate, locale),
+  };
+}
+
 function cleanCityName(v: unknown): string {
   if (typeof v !== "string") return "";
   const s = v.trim().replace(/\s+/g, " ");
@@ -945,15 +1007,21 @@ export async function detectDeliveryLocation(): Promise<DeliveryLocation | null>
 }
 
 export function DeliveryEstimate({ settings }: { settings: Settings }) {
-  const { t, isIntl } = useLocale();
+  const { t, isIntl, locale, money } = useLocale();
   const [loc, setLoc] = useState<DeliveryLocation | null>(null);
   const [done, setDone] = useState(false);
+  const [showDetails, setShowDetails] = useState(false);
 
   // Prazo do frete padrão configurado no Admin (campo `eta`); padrão 3 a 8.
   const standard =
     settings.shippingOptions.find((o) => o.id === "padrao") ??
     settings.shippingOptions[0];
   const [minDays, maxDays] = parseDeliveryEta(standard?.eta ?? "");
+  // Estimativa estilo Mercado Livre: "Chegará entre 14 e 16/dez" —
+  // hoje + prazo do Admin em dias úteis. Não depende da cidade, então
+  // aparece na hora, sem esperar a detecção de localização.
+  const range = deliveryRangeParts(minDays, maxDays, locale);
+  const arrives = t("store.deliveryArrives", { from: range.from, to: range.to });
 
   useEffect(() => {
     let cancelled = false;
@@ -997,50 +1065,64 @@ export function DeliveryEstimate({ settings }: { settings: Settings }) {
       : t("store.deliveryFreeTo", {
           city: loc.uf ? `${loc.city} (${loc.uf})` : loc.city,
         });
-  const etaLine = !done
-    ? t("store.deliveryDetecting")
-    : t("store.deliveryEta", { min: minDays, max: maxDays });
 
   return (
-    <div className="mt-3 rounded-2xl bg-[#f4f6f7] p-4 text-left">
-      <div className="flex items-start gap-3">
-        <Truck size={22} className="mt-0.5 shrink-0 text-[#1d9e57]" />
+    <div className="mt-3">
+      <div className="flex items-start gap-2">
+        <Truck size={20} className="mt-0.5 shrink-0 text-[#00a650]" />
         <div className="min-w-0">
-          <p className="font-display text-[15px] font-extrabold leading-snug text-[#1d9e57]">
-            {freeTitle}
-          </p>
-          <p className="mt-0.5 text-sm leading-snug text-gray-500" aria-live="polite">
-            {etaLine}
-          </p>
+          <p className="text-[15px] font-bold leading-snug text-[#00a650]">{arrives}</p>
+          <p className="mt-0.5 text-sm leading-snug text-[var(--text)]">{freeTitle}</p>
+          <button
+            type="button"
+            onClick={() => setShowDetails((v) => !v)}
+            aria-expanded={showDetails}
+            className="mt-0.5 text-left text-sm font-semibold text-[#3483fa] hover:underline"
+          >
+            {showDetails ? t("store.deliveryDetailsHide") : t("store.deliveryDetails")}
+          </button>
         </div>
       </div>
-      <div className="mt-3 flex items-start gap-3">
-        <RotateCcw size={22} className="mt-0.5 shrink-0 text-[#1d9e57]" />
-        <p className="text-sm leading-snug">
-          <span className="font-bold text-[#1d9e57]">
-            {t("store.deliveryReturnTitle")}
-          </span>{" "}
-          <span className="text-gray-500">{t("store.deliveryReturnText")}</span>
-        </p>
-      </div>
-      <div className="mt-3 flex items-start gap-3">
-        <ShieldCheck size={22} className="mt-0.5 shrink-0 text-[#2563eb]" />
-        <p className="text-sm leading-snug">
-          <span className="font-bold text-[#2563eb]">
-            {t("store.deliveryGuaranteeTitle")}
-          </span>{" "}
-          <span className="text-gray-500">{t("store.deliveryGuaranteeText")}</span>
-        </p>
-      </div>
-      <div className="mt-3 flex items-start gap-3">
-        <Award size={22} className="mt-0.5 shrink-0 text-[#2563eb]" />
-        <p className="text-sm leading-snug">
-          <span className="font-bold text-[#2563eb]">
-            {t("store.deliveryBestTitle")}
-          </span>{" "}
-          <span className="text-gray-500">{t("store.deliveryBestText")}</span>
-        </p>
-      </div>
+      {showDetails && (
+        <div className="mt-2 rounded-xl bg-[#f4f6f7] p-3 text-sm">
+          <p className="text-[var(--dim)]">
+            {t("store.deliveryEta", { min: minDays, max: maxDays })}
+          </p>
+          <ul className="mt-2 space-y-1.5">
+            {settings.shippingOptions.map((o) => (
+              <li key={o.id} className="flex items-center justify-between gap-2">
+                <span className="font-semibold">{o.name}</span>
+                <span className="text-[var(--dim)]">
+                  {o.eta} · {o.priceCents === 0 ? t("checkout.free") : money(o.priceCents)}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <div className="mt-3 space-y-2 border-t border-[var(--border)] pt-3">
+            <p className="flex items-start gap-2">
+              <RotateCcw size={18} className="mt-0.5 shrink-0 text-[#00a650]" />
+              <span>
+                <span className="font-bold text-[#00a650]">{t("store.deliveryReturnTitle")}</span>{" "}
+                <span className="text-gray-500">{t("store.deliveryReturnText")}</span>
+              </span>
+            </p>
+            <p className="flex items-start gap-2">
+              <ShieldCheck size={18} className="mt-0.5 shrink-0 text-[#2563eb]" />
+              <span>
+                <span className="font-bold text-[#2563eb]">{t("store.deliveryGuaranteeTitle")}</span>{" "}
+                <span className="text-gray-500">{t("store.deliveryGuaranteeText")}</span>
+              </span>
+            </p>
+            <p className="flex items-start gap-2">
+              <Award size={18} className="mt-0.5 shrink-0 text-[#2563eb]" />
+              <span>
+                <span className="font-bold text-[#2563eb]">{t("store.deliveryBestTitle")}</span>{" "}
+                <span className="text-gray-500">{t("store.deliveryBestText")}</span>
+              </span>
+            </p>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

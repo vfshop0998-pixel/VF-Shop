@@ -26,7 +26,9 @@ COUPON_BANNER,
 Footer,
 Logo,
 WhatsAppSupport,
+deliveryRangeParts,
 galleryOf,
+parseDeliveryEta,
 resolveMedia,
 tierPercentFor,
 useCountdown,
@@ -1147,7 +1149,13 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
                 <Truck size={18} className="text-[var(--accent)]" /> {tr("checkout.shippingOptions")}
               </legend>
               <div className="mt-3 space-y-2">
-                {shippingOptions.map((o) => (
+                {shippingOptions.map((o) => {
+                  // Estimativa estilo Mercado Livre, igual à da página de
+                  // vendas: "Chegará entre 14 e 16/dez" — hoje + o prazo
+                  // desta opção de frete, em dias úteis.
+                  const [oMin, oMax] = parseDeliveryEta(o.eta);
+                  const oRange = deliveryRangeParts(oMin, oMax, locale);
+                  return (
                   <label
                     key={o.id}
                     className={`flex cursor-pointer items-center gap-3 rounded-xl border-2 px-4 py-3 ${effShippingId === o.id ? "border-[var(--accent)] bg-[var(--accent)]/5" : "border-[var(--border)]"}`}
@@ -1162,13 +1170,16 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
                     />
                     <span className="flex-1">
                       <span className="block font-bold">{o.name}</span>
-                      <span className="block text-sm text-[var(--dim)]">{tr("checkout.arrivesIn", { eta: o.eta })}</span>
+                      <span className="block text-sm font-semibold text-[#00a650]">
+                        {tr("checkout.arrivesBetween", { from: oRange.from, to: oRange.to, eta: o.eta })}
+                      </span>
                     </span>
                     <span className="font-display font-black">
                       {o.priceCents === 0 ? tr("checkout.free") : money(o.priceCents)}
                     </span>
                   </label>
-                ))}
+                  );
+                })}
               </div>
             </fieldset>
 

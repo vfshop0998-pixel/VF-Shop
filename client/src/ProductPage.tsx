@@ -184,7 +184,7 @@ export function ProductPage({
                   </div>
                 )}
                 {discount > 0 && (
-                  <span className="absolute right-3 top-3 rounded-full bg-[var(--orange)] px-3 py-1 font-display text-sm font-black text-white">
+                  <span className="absolute right-3 top-3 rounded-full bg-[#00a650] px-3 py-1 font-display text-sm font-black text-white">
                     -{discount}%
                   </span>
                 )}
@@ -242,16 +242,16 @@ export function ProductPage({
                   {SUPPLIER_LABEL[product.supplier] ?? "Fornecedor"}
                 </span>
               )}
-              <h1 className="font-display text-[22px] font-extrabold leading-snug">
+              <h1 className="text-lg font-bold leading-snug">
                 {product.title}
               </h1>
               {product.subtitle && (
-                <p className="mt-1 text-[15px] text-[var(--dim)]">
+                <p className="mt-1 text-sm text-[var(--dim)]">
                   {product.subtitle}
                 </p>
               )}
               {product.rating && (
-                <p className="mt-2 flex items-center gap-1.5 text-sm font-semibold text-[var(--dim)]">
+                <p className="mt-1.5 flex items-center gap-1.5 text-xs font-semibold text-[var(--dim)]">
                   <Star size={15} className="fill-amber-400 text-amber-400" />
                   {tr("product.ratingSupplier", { r: product.rating })}
                   {product.reviewsCount > 0
@@ -269,19 +269,29 @@ export function ProductPage({
                 </p>
               )}
 
-              <div className="mt-4 rounded-2xl bg-[var(--space-surface-alt)] p-4">
+              {/* Preço estilo Mercado Livre: preço "de" riscado pequeno,
+                  preço atual grande com o selo % OFF em verde ao lado,
+                  Pix e parcelas logo abaixo, sem caixa. */}
+              <div className="mt-3">
                 {product.compareAtCents > product.priceCents && (
-                  <p className="text-sm text-[var(--dim)]">
+                  <p className="text-xs text-[var(--dim)]">
                     De <s>{money(product.compareAtCents)}</s>
                   </p>
                 )}
-                <p className="font-display text-4xl font-black">
-                  {product.priceCents > 0
-                    ? money(product.priceCents)
-                    : tr("product.pricePendingShort")}
+                <p className="flex flex-wrap items-center gap-2">
+                  <span className="font-display text-[32px] font-black leading-none">
+                    {product.priceCents > 0
+                      ? money(product.priceCents)
+                      : tr("product.pricePendingShort")}
+                  </span>
+                  {discount > 0 && (
+                    <span className="rounded bg-[#00a650] px-1.5 py-0.5 text-xs font-bold text-white">
+                      {discount}% OFF
+                    </span>
+                  )}
                 </p>
                 {!intl && settings.pixDiscountPercent > 0 && (
-                  <p className="mt-0.5 text-sm">
+                  <p className="mt-1 text-sm">
                     {tr("product.pixLine", {
                       v: money(pixPrice),
                       p: settings.pixDiscountPercent,
@@ -336,17 +346,19 @@ export function ProductPage({
 
               {product.priceCents > 0 ? (
                 <>
+                  {/* Botões estilo Mercado Livre: "Comprar agora" azul cheio
+                      e "Adicionar ao carrinho" azul claro. */}
                   <button
                     type="button"
                     onClick={buyNow}
-                    className="font-display mt-5 flex min-h-13 w-full items-center justify-center gap-2 rounded-full bg-[var(--orange)] py-3.5 text-lg font-black uppercase text-white"
+                    className="font-display mt-5 flex min-h-13 w-full items-center justify-center gap-2 rounded-full bg-[#3483fa] py-3.5 text-lg font-black uppercase text-white"
                   >
                     <Zap size={20} /> {tr("store.buyNow")}
                   </button>
                   <button
                     type="button"
                     onClick={buyNow}
-                    className="font-display mt-2.5 flex min-h-12 w-full items-center justify-center gap-2 rounded-full border-2 border-[var(--accent)] font-extrabold text-[var(--accent)]"
+                    className="font-display mt-2.5 flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-[#d9e7fa] font-extrabold text-[#3483fa]"
                   >
                     <ShoppingBag size={19} /> {tr("product.addBag")}
                   </button>
@@ -356,6 +368,12 @@ export function ProductPage({
                   {tr("product.pricePending")}
                 </p>
               )}
+
+              {/* Vendedor/loja: quem vende, direto ao ponto. */}
+              <p className="mt-4 flex items-center gap-1.5 text-sm">
+                <BadgeCheck size={16} className="shrink-0 text-[var(--accent)]" />
+                <span className="text-[var(--dim)]">{tr("store.soldBy", { name: "VF Shop" })}</span>
+              </p>
 
               <ul className="mt-5 space-y-2 text-sm">
                 <li className="flex items-center gap-2">
@@ -373,7 +391,7 @@ export function ProductPage({
                   <h2 className="font-display text-lg font-extrabold">
                     {tr("store.description")}
                   </h2>
-                  <p className="mt-2 whitespace-pre-wrap text-[15px] leading-relaxed">
+                  <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed">
                     {product.description}
                   </p>
                 </div>
