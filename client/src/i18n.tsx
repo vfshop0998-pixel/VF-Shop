@@ -16,7 +16,14 @@ import {
 // Brazil sees PT-BR/R$ even with an English browser, Spanish-speaking
 // countries see ES/USD, the US and Europe see EN-US/USD. There is NO visible language/currency switch for
 // the customer anywhere on the public pages (owner's decision): a manual
-// choice saved earlier in localStorage is still respected, and the Admin
+// choice saved earlier in localStorage is still respected — but ONLY
+// outside Brazil: a Brazilian timezone (or a Brazilian IP) always wins
+// over a saved "en"/"es" choice, and that stale saved value is removed
+// on the spot, so a visitor in Brazil never stays stuck on the
+// international storefront because of an old saved choice (that is what
+// happened to the owner: his phone had vf-locale="en" saved from when
+// the footer still had a language switcher, and every visit opened
+// EN/US$ despite the Brazilian timezone). The Admin
 // sets a default locale (Admin > Configurações) used only when detection
 // cannot decide. The locale applies to the whole platform: product page,
 // gallery, 3-step checkout, tracking, reviews, affiliate panel, Admin
@@ -2577,6 +2584,10 @@ type LocaleCtxValue = {
   isIntl: boolean;
   market: Market;
   setLocale: (l: Locale) => void;
+  /** Session-only switch, never persisted: used by product pages to
+   * show an international product in its own language without saving
+   * that choice for later visits. */
+  setLocaleSession: (l: Locale) => void;
   t: (key: string, vars?: Record<string, string | number>) => string;
   /** Formats BRL cents in the active locale/currency (USD converts by rate). */
   money: (centsBRL: number) => string;
@@ -2591,6 +2602,7 @@ const LocaleContext = createContext<LocaleCtxValue>({
   isIntl: false,
   market: "br",
   setLocale: () => undefined,
+  setLocaleSession: () => undefined,
   t: (key, vars) => translate("pt", key, vars),
   money: (cents) =>
     (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }),
@@ -2693,26 +2705,46 @@ const SPANISH_TIMEZONES = new Set([
 ]);
 
 /**
- * Automatic locale detection. A manual choice saved earlier always
- * wins. Otherwise LOCATION beats browser language: a Brazilian device
- * timezone means PT-BR/R$ no matter what language the browser is in
- * (a Brazilian with Chrome in English — or with auto-translate on —
- * must still see the Brazil storefront at R$ 129,90, not the
- * international US$ storefront). Only outside Brazil does the browser
- * language decide: Spanish language/timezone means ES/USD, anything
- * else (US and Europe) means EN-US/USD. When detection cannot decide
- * at all (no browser language and no usable timezone), the store's
- * default locale from the Admin (Admin > Configurações > Idioma padrão
- * da loja) is used. The detected value is NOT persisted — only an
- * explicit manual choice is — so detection re-runs for visitors who
- * never chose. `opts` exists only so tests can pass a fake language /
- * timezone; production callers omit it.
+ * Automatic locale detection. Precedence:
+ * 1. BRAZILIAN LOCATION beats everything — including a manual choice
+ *    saved earlier ("vf-locale" = "en"/"es"): a Brazilian device
+ *    timezone means PT-BR/R$ no matter what language the browser is in
+ *    and no matter what was saved before. The stale saved value is
+ *    removed on the spot (migration), so it can never win again on the
+ *    next visit. (A saved choice only ever came from the old footer
+ *    language switcher, removed 2026-12-09, or from a product page
+ *    forcing an international product's language — neither is a real
+ *    manual choice by the visitor.)
+ * 2. Outside Brazil, a saved manual choice still wins.
+ * 3. Otherwise LOCATION beats browser language: Spanish
+ *    language/timezone means ES/USD, anything else (US and Europe)
+ *    means EN-US/USD. When detection cannot decide at all (no browser
+ *    language and no usable timezone), the store's default locale from
+ *    the Admin (Admin > Configurações > Idioma padrão da loja) is used.
+ * The detected value is NOT persisted — only an explicit manual choice
+ * is — so detection re-runs for visitors who never chose. `opts`
+ * exists only so tests can pass a fake language / timezone; production
+ * callers omit it.
  */
 export function detectLocale(
   fallback: Locale = "pt",
   opts?: { langs?: string[]; tz?: string },
 ): Locale {
   try {
+    const tz = opts?.tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone ?? "";
+    // 1. Localização brasileira manda sobre tudo, inclusive sobre uma
+    // escolha antiga salva no navegador.
+    if (BRAZIL_TIMEZONES.has(tz)) {
+      try {
+        if (localStorage.getItem("vf-locale") !== "pt") {
+          localStorage.removeItem("vf-locale");
+        }
+      } catch {
+        /* storage unavailable — the return below still applies */
+      }
+      return "pt";
+    }
+    // 2. Fora do Brasil, uma escolha manual salva continua valendo.
     const saved = localStorage.getItem("vf-locale");
     if (saved === "en" || saved === "pt" || saved === "es") return saved;
   } catch {
@@ -2726,9 +2758,7 @@ export function detectLocale(
         : [navigator.language ?? ""]);
     const primary = (langs[0] ?? "").toLowerCase();
     const tz = opts?.tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone ?? "";
-    // 1. Localização brasileira manda, antes de qualquer idioma.
-    if (BRAZIL_TIMEZONES.has(tz)) return "pt";
-    // 2. Fora do Brasil, o idioma/fuso decide entre espanhol e inglês.
+    // 3. Fora do Brasil, o idioma/fuso decide entre espanhol e inglês.
     if (primary.startsWith("es") || SPANISH_TIMEZONES.has(tz)) return "es";
     if (primary.startsWith("pt")) return "pt";
     if (primary) return "en";
@@ -2742,13 +2772,14 @@ export function detectLocale(
  * IP-based location check used as a second chance for the locale:
  * when the device timezone is missing/unusable (some Android WebViews
  * report no timezone) a visitor in Brazil with an English browser
- * would otherwise fall through to EN. If there is no saved manual
- * choice and the detected locale is international, one quick lookup
- * at ipapi.co (already used for the delivery-city detection) checks
- * the visitor's country; a BR result flips the locale to PT-BR/R$.
- * The flip is NOT persisted — it is only this visit's detection, so
- * a later manual choice still wins. Failures and non-BR results do
- * nothing. The result is cached in sessionStorage for the visit.
+ * would otherwise fall through to EN. One quick lookup at ipapi.co
+ * (already used for the delivery-city detection) checks the visitor's
+ * country; a BR result flips the locale to PT-BR/R$. This runs even
+ * when a manual choice is saved: a saved "en"/"es" only ever wins
+ * outside Brazil, so a BR IP overrides it — and the stale saved value
+ * is removed on the spot, so the flip sticks on the next visit too.
+ * Failures and non-BR results do nothing. The result is cached in
+ * sessionStorage for the visit.
  */
 const LOCALE_IP_KEY = "vf-locale-ip-checked";
 
@@ -2787,18 +2818,20 @@ export function LocaleProvider({
   const [locale, setLocaleState] = useState<Locale>(() => detectLocale(defaultLocale));
   // Segunda chance por IP: se a detecção por fuso/idioma caiu no
   // internacional mas o visitante está no Brasil (fuso ausente ou
-  // inválido no aparelho), o IP corrige para PT-BR/R$ nesta visita.
-  // Escolha manual salva nunca é tocada aqui.
+  // inválido no aparelho), o IP corrige para PT-BR/R$ nesta visita e
+  // apaga o "vf-locale" antigo que estava forçando o internacional.
   useEffect(() => {
     if (locale === "pt") return;
-    try {
-      if (localStorage.getItem("vf-locale")) return;
-    } catch {
-      /* storage unavailable — still safe to check by IP */
-    }
     let cancelled = false;
     void detectBrazilByIp().then((isBr) => {
-      if (!cancelled && isBr) setLocaleState("pt");
+      if (!cancelled && isBr) {
+        try {
+          localStorage.removeItem("vf-locale");
+        } catch {
+          /* storage unavailable */
+        }
+        setLocaleState("pt");
+      }
     });
     return () => {
       cancelled = true;
@@ -2808,17 +2841,14 @@ export function LocaleProvider({
   }, []);
   // The settings (and therefore the Admin default locale) arrive after
   // the first render; if the visitor never chose manually, re-detect
-  // with the real default once it arrives.
+  // with the real default once it arrives. detectLocale already encodes
+  // the precedence (Brazilian location beats a saved choice), so no
+  // saved-choice guard here — re-detection is what clears a stale
+  // saved "en"/"es" for a visitor in Brazil.
   const defaultLocaleRef = useRef(defaultLocale);
   useEffect(() => {
     if (defaultLocaleRef.current === defaultLocale) return;
     defaultLocaleRef.current = defaultLocale;
-    try {
-      const saved = localStorage.getItem("vf-locale");
-      if (saved === "pt" || saved === "en" || saved === "es") return;
-    } catch {
-      /* storage unavailable — re-detect anyway */
-    }
     setLocaleState(detectLocale(defaultLocale));
   }, [defaultLocale]);
   const setLocale = (l: Locale) => {
@@ -2829,6 +2859,15 @@ export function LocaleProvider({
       /* storage unavailable */
     }
   };
+  // Troca de idioma só desta visita, sem gravar nada: é o que as
+  // páginas de produto usam para mostrar um produto internacional no
+  // idioma dele. Antes, essas páginas usavam setLocale e gravavam
+  // "vf-locale" = "en" para sempre — e esse valor salvo passava a
+  // vencer a detecção em todas as visitas seguintes, deixando até um
+  // visitante no Brasil preso na loja internacional.
+  const setLocaleSession = (l: Locale) => {
+    setLocaleState(l);
+  };
   const value: LocaleCtxValue = {
     locale,
     isEN: locale === "en",
@@ -2836,6 +2875,7 @@ export function LocaleProvider({
     isIntl: locale !== "pt",
     market: locale === "pt" ? "br" : "intl",
     setLocale,
+    setLocaleSession,
     t: (key, vars) => translate(locale, key, vars),
     money: (cents) => fmtWith(locale, cents, rate),
     dateTime: (iso) => {
@@ -2866,7 +2906,8 @@ export function LocaleProvider({
 }
 
 /* The public pages show NO language/currency switch (owner's decision):
-   the locale is detected automatically, an earlier saved manual choice
-   is still respected, and the Admin sets the default locale used when
-   detection cannot decide. The FooterLocaleSwitch component was removed
+   the locale is detected automatically — Brazilian location beats a
+   saved choice, and a saved choice only wins outside Brazil — and the
+   Admin sets the default locale used when detection cannot decide.
+   The FooterLocaleSwitch component was removed
    with the footer switch. */

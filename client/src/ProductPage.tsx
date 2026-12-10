@@ -55,7 +55,7 @@ export function ProductPage({
   slug: string;
   settings: Settings;
 }) {
-  const { t: tr, money, locale, setLocale, isIntl } = useLocale();
+  const { t: tr, money, locale, setLocaleSession, isIntl } = useLocale();
   const [photoIdx, setPhotoIdx] = useState(0);
   const [qty, setQty] = useState(1);
   // Variação escolhida pelo cliente: nome da variação → rótulo da opção.
@@ -86,18 +86,22 @@ export function ProductPage({
   // no topo): produto só do Brasil → português; internacional com
   // idioma fixo → esse idioma; internacional "auto" com visitante em
   // português → inglês. Produto "both" mantém o idioma do visitante.
+  // A troca é só da visita (setLocaleSession): a página do produto
+  // nunca grava "vf-locale", senão um visitante no Brasil que abrir
+  // um produto internacional ficaria preso na loja em inglês/dólar
+  // em todas as visitas seguintes.
   useEffect(() => {
     if (!product) return;
     if (product.market === "br") {
-      if (locale !== "pt") setLocale("pt");
+      if (locale !== "pt") setLocaleSession("pt");
     } else if (product.market === "intl") {
       if (product.language === "en" || product.language === "es") {
-        if (locale !== product.language) setLocale(product.language);
+        if (locale !== product.language) setLocaleSession(product.language);
       } else if (locale === "pt") {
-        setLocale("en");
+        setLocaleSession("en");
       }
     }
-  }, [product, locale, setLocale]);
+  }, [product, locale, setLocaleSession]);
 
   const photos = product?.photos ?? [];
   // Preço efetivo: preço do produto + acréscimo das opções de variação

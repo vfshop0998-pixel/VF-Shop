@@ -303,7 +303,7 @@ function CardFormFields({
 type Method = "cartao" | "pix" | "boleto" | "paypal";
 
 export function CheckoutPage({ settings: baseSettings }: { settings: Settings }) {
-  const { t: tr, money, isIntl, locale, setLocale } = useLocale();
+  const { t: tr, money, isIntl, locale, setLocaleSession } = useLocale();
   // Checkout de um produto da vitrine: quando a compra veio da página
   // individual de um produto (#/produto/<slug>), TODO o checkout é
   // daquele produto — título, foto e preço dele (com o preço do
@@ -353,18 +353,21 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
   // com Mercado Pago; internacional com idioma fixo → esse idioma e US$
   // com PayPal; internacional "auto" com visitante em português →
   // inglês. A escova ("both") mantém o mercado do visitante.
+  // A troca é só da visita (setLocaleSession): o checkout nunca grava
+  // "vf-locale", senão um visitante no Brasil que comprar um produto
+  // internacional ficaria preso na loja em inglês/dólar depois.
   useEffect(() => {
     if (!catalogProduct) return;
     if (catalogProduct.market === "br") {
-      if (locale !== "pt") setLocale("pt");
+      if (locale !== "pt") setLocaleSession("pt");
     } else if (catalogProduct.market === "intl") {
       if (catalogProduct.language === "en" || catalogProduct.language === "es") {
-        if (locale !== catalogProduct.language) setLocale(catalogProduct.language);
+        if (locale !== catalogProduct.language) setLocaleSession(catalogProduct.language);
       } else if (locale === "pt") {
-        setLocale("en");
+        setLocaleSession("en");
       }
     }
-  }, [catalogProduct, locale, setLocale]);
+  }, [catalogProduct, locale, setLocaleSession]);
   const settings: Settings = catalogProduct
     ? {
         ...baseSettings,
