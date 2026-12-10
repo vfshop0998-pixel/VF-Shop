@@ -1013,10 +1013,18 @@ export function DeliveryEstimate({ settings }: { settings: Settings }) {
   const [showDetails, setShowDetails] = useState(false);
 
   // Prazo do frete padrão configurado no Admin (campo `eta`); padrão 3 a 8.
+  // No mercado internacional o prazo NÃO é o do Brasil: é o do frete
+  // internacional (5 a 15 dias úteis, igual ao checkout internacional),
+  // e o preço é o frete internacional do Admin (exibido em US$).
+  // Antes este bloco usava o prazo brasileiro (3 a 8) também para fora,
+  // mostrando "Chegará entre 15 e 22/dez" numa entrega internacional.
+  const INTL_ETA: [number, number] = [5, 15];
   const standard =
     settings.shippingOptions.find((o) => o.id === "padrao") ??
     settings.shippingOptions[0];
-  const [minDays, maxDays] = parseDeliveryEta(standard?.eta ?? "");
+  const [minDays, maxDays] = isIntl
+    ? INTL_ETA
+    : parseDeliveryEta(standard?.eta ?? "");
   // Estimativa estilo Mercado Livre: "Chegará entre 14 e 16/dez" —
   // hoje + prazo do Admin em dias úteis. Não depende da cidade, então
   // aparece na hora, sem esperar a detecção de localização.
@@ -1059,7 +1067,11 @@ export function DeliveryEstimate({ settings }: { settings: Settings }) {
   // Título do frete: cidade detectada, ou genérico enquanto detecta
   // ou quando não dá para detectar com confiança.
   const freeTitle = isIntl
-    ? t("store.deliveryFreeIntl")
+    ? t("store.deliveryFreeIntl", {
+        price: money(settings.intlShippingCents),
+        min: minDays,
+        max: maxDays,
+      })
     : !done || !loc
       ? t("store.deliveryFreeAll")
       : t("store.deliveryFreeTo", {
@@ -1089,14 +1101,23 @@ export function DeliveryEstimate({ settings }: { settings: Settings }) {
             {t("store.deliveryEta", { min: minDays, max: maxDays })}
           </p>
           <ul className="mt-2 space-y-1.5">
-            {settings.shippingOptions.map((o) => (
-              <li key={o.id} className="flex items-center justify-between gap-2">
-                <span className="font-semibold">{o.name}</span>
+            {isIntl ? (
+              <li className="flex items-center justify-between gap-2">
+                <span className="font-semibold">{t("checkout.intlShipping")}</span>
                 <span className="text-[var(--dim)]">
-                  {o.eta} · {o.priceCents === 0 ? t("checkout.free") : money(o.priceCents)}
+                  {t("checkout.intlShippingEta")} · {money(settings.intlShippingCents)}
                 </span>
               </li>
-            ))}
+            ) : (
+              settings.shippingOptions.map((o) => (
+                <li key={o.id} className="flex items-center justify-between gap-2">
+                  <span className="font-semibold">{o.name}</span>
+                  <span className="text-[var(--dim)]">
+                    {o.eta} · {o.priceCents === 0 ? t("checkout.free") : money(o.priceCents)}
+                  </span>
+                </li>
+              ))
+            )}
           </ul>
           <div className="mt-3 space-y-2 border-t border-[var(--border)] pt-3">
             <p className="flex items-start gap-2">

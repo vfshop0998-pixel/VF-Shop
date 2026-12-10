@@ -1375,7 +1375,8 @@ export function StorePage({ settings, reviews }: { settings: Settings; reviews: 
 
             <ul className="mt-5 space-y-2 text-sm">
               <li className="flex items-center gap-2">
-                <Truck size={17} className="text-[var(--accent)]" /> {t("store.freeShippingLine")}
+                <Truck size={17} className="text-[var(--accent)]" />{" "}
+                {isIntl ? t("store.intlShippingLine") : t("store.freeShippingLine")}
               </li>
               <li className="flex items-center gap-2">
                 <ShieldCheck size={17} className="text-[var(--accent)]" /> {t("store.protectedLine")}

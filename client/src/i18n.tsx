@@ -10,10 +10,11 @@ import {
 // ---------------------------------------------------------------------------
 // Trilingual storefront: PT-BR / BRL (Brazil), EN-US / USD (USA & Europe)
 // and ES / USD (Spanish-speaking Latin America & Spain).
-// The switch is automatic: on first visit the locale is detected from the
-// visitor's browser language and device timezone (a location hint) —
-// Brazil sees PT-BR/R$, Spanish-speaking countries see ES/USD, the US and
-// Europe see EN-US/USD. There is NO visible language/currency switch for
+// The switch is automatic: on first visit the locale is detected from
+// the visitor's location first (device timezone, then IP when the
+// timezone is missing) and only then from the browser language —
+// Brazil sees PT-BR/R$ even with an English browser, Spanish-speaking
+// countries see ES/USD, the US and Europe see EN-US/USD. There is NO visible language/currency switch for
 // the customer anywhere on the public pages (owner's decision): a manual
 // choice saved earlier in localStorage is still respected, and the Admin
 // sets a default locale (Admin > Configurações) used only when detection
@@ -129,7 +130,7 @@ const PT: Dict = {
   "store.deliveryIntl": "Entrega internacional — de {min} a {max} dias úteis",
   "store.deliveryFreeTo": "Frete Grátis para {city} e Região",
   "store.deliveryFreeAll": "Frete Grátis para todo o Brasil e Região",
-  "store.deliveryFreeIntl": "Entrega internacional",
+  "store.deliveryFreeIntl": "Entrega internacional — {price} · {min} a {max} dias úteis",
   "store.deliveryEta": "Prazo de entrega de {min} a {max} dias úteis (Podendo haver variações)",
   "store.deliveryArrives": "Chegará entre {from} e {to}",
   "store.deliveryDetails": "Mais detalhes e formas de entrega",
@@ -971,7 +972,7 @@ const EN: Dict = {
   "store.deliveryIntl": "International delivery — {min} to {max} business days",
   "store.deliveryFreeTo": "Free shipping to {city} and region",
   "store.deliveryFreeAll": "Free shipping across Brazil and region",
-  "store.deliveryFreeIntl": "International delivery",
+  "store.deliveryFreeIntl": "International delivery — {price} · {min} to {max} business days",
   "store.deliveryEta": "Delivery time: {min} to {max} business days (may vary)",
   "store.deliveryArrives": "Arrives between {from} and {to}",
   "store.deliveryDetails": "More details and shipping options",
@@ -1811,7 +1812,7 @@ const ES: Dict = {
   "store.deliveryIntl": "Entrega internacional — de {min} a {max} días hábiles",
   "store.deliveryFreeTo": "Envío gratis a {city} y región",
   "store.deliveryFreeAll": "Envío gratis a todo Brasil y región",
-  "store.deliveryFreeIntl": "Entrega internacional",
+  "store.deliveryFreeIntl": "Entrega internacional — {price} · {min} a {max} días hábiles",
   "store.deliveryEta": "Plazo de entrega de {min} a {max} días hábiles (puede variar)",
   "store.deliveryArrives": "Llegará entre {from} y {to}",
   "store.deliveryDetails": "Más detalles y formas de entrega",
@@ -2610,19 +2611,32 @@ export function useLocale(): LocaleCtxValue {
   return useContext(LocaleContext);
 }
 
-function fmtWith(locale: Locale, centsBRL: number, rate: number): string {
+/**
+ * Formats a BRL-cents price in the active locale/currency (USD converts
+ * by rate). International prices ALWAYS carry the explicit "US$" prefix
+ * ("US$ 25.98" / "US$ 25,98") — never a bare "$": a bare "$" is what
+ * browser auto-translate (e.g. Chrome's Google Translate) rewrites as
+ * "R$ 25,98" on a translated page, making the US$ 25,98 international
+ * price look like a R$ 25,98 Brazilian price. The "US$" prefix survives
+ * translation unchanged.
+ */
+export function formatMoney(locale: Locale, centsBRL: number, rate: number): string {
   if (locale === "en") {
     const usd = centsBRL / 100 / (rate > 0 ? rate : 5);
-    return usd.toLocaleString("en-US", { style: "currency", currency: "USD" });
+    return `US$ ${usd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   }
   if (locale === "es") {
     const usd = centsBRL / 100 / (rate > 0 ? rate : 5);
-    return usd.toLocaleString("es-MX", { style: "currency", currency: "USD" });
+    return `US$ ${usd.toLocaleString("es-ES", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   }
   return (centsBRL / 100).toLocaleString("pt-BR", {
     style: "currency",
     currency: "BRL",
   });
+}
+
+function fmtWith(locale: Locale, centsBRL: number, rate: number): string {
+  return formatMoney(locale, centsBRL, rate);
 }
 
 /** Brazilian timezones used as a location hint for auto-detection. */
@@ -2680,16 +2694,24 @@ const SPANISH_TIMEZONES = new Set([
 
 /**
  * Automatic locale detection. A manual choice saved earlier always
- * wins. Otherwise: a Spanish browser language or a Spanish-speaking
- * device timezone means ES/USD; a Portuguese browser language or a
- * Brazilian device timezone means PT-BR/R$; anything else (US and
- * Europe) means EN-US/USD. When detection cannot decide at all (no
- * browser language and no usable timezone), the store's default locale
- * from the Admin (Admin > Configurações > Idioma padrão da loja) is
- * used. The detected value is NOT persisted — only an explicit manual
- * choice is — so detection re-runs for visitors who never chose.
+ * wins. Otherwise LOCATION beats browser language: a Brazilian device
+ * timezone means PT-BR/R$ no matter what language the browser is in
+ * (a Brazilian with Chrome in English — or with auto-translate on —
+ * must still see the Brazil storefront at R$ 129,90, not the
+ * international US$ storefront). Only outside Brazil does the browser
+ * language decide: Spanish language/timezone means ES/USD, anything
+ * else (US and Europe) means EN-US/USD. When detection cannot decide
+ * at all (no browser language and no usable timezone), the store's
+ * default locale from the Admin (Admin > Configurações > Idioma padrão
+ * da loja) is used. The detected value is NOT persisted — only an
+ * explicit manual choice is — so detection re-runs for visitors who
+ * never chose. `opts` exists only so tests can pass a fake language /
+ * timezone; production callers omit it.
  */
-function detectLocale(fallback: Locale = "pt"): Locale {
+export function detectLocale(
+  fallback: Locale = "pt",
+  opts?: { langs?: string[]; tz?: string },
+): Locale {
   try {
     const saved = localStorage.getItem("vf-locale");
     if (saved === "en" || saved === "pt" || saved === "es") return saved;
@@ -2698,18 +2720,57 @@ function detectLocale(fallback: Locale = "pt"): Locale {
   }
   try {
     const langs =
-      navigator.languages && navigator.languages.length > 0
+      opts?.langs ??
+      (navigator.languages && navigator.languages.length > 0
         ? navigator.languages
-        : [navigator.language ?? ""];
+        : [navigator.language ?? ""]);
     const primary = (langs[0] ?? "").toLowerCase();
-    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone ?? "";
+    const tz = opts?.tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone ?? "";
+    // 1. Localização brasileira manda, antes de qualquer idioma.
+    if (BRAZIL_TIMEZONES.has(tz)) return "pt";
+    // 2. Fora do Brasil, o idioma/fuso decide entre espanhol e inglês.
     if (primary.startsWith("es") || SPANISH_TIMEZONES.has(tz)) return "es";
     if (primary.startsWith("pt")) return "pt";
-    if (BRAZIL_TIMEZONES.has(tz)) return "pt";
     if (primary) return "en";
     return fallback;
   } catch {
     return fallback;
+  }
+}
+
+/**
+ * IP-based location check used as a second chance for the locale:
+ * when the device timezone is missing/unusable (some Android WebViews
+ * report no timezone) a visitor in Brazil with an English browser
+ * would otherwise fall through to EN. If there is no saved manual
+ * choice and the detected locale is international, one quick lookup
+ * at ipapi.co (already used for the delivery-city detection) checks
+ * the visitor's country; a BR result flips the locale to PT-BR/R$.
+ * The flip is NOT persisted — it is only this visit's detection, so
+ * a later manual choice still wins. Failures and non-BR results do
+ * nothing. The result is cached in sessionStorage for the visit.
+ */
+const LOCALE_IP_KEY = "vf-locale-ip-checked";
+
+async function detectBrazilByIp(): Promise<boolean> {
+  try {
+    if (sessionStorage.getItem(LOCALE_IP_KEY)) return false;
+    sessionStorage.setItem(LOCALE_IP_KEY, "1");
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 5000);
+    try {
+      const res = await fetch("https://ipapi.co/json/", {
+        signal: ctrl.signal,
+        headers: { Accept: "application/json" },
+      });
+      if (!res.ok) return false;
+      const data = (await res.json()) as Record<string, unknown>;
+      return String(data.country_code ?? "").toUpperCase() === "BR";
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch {
+    return false;
   }
 }
 
@@ -2724,6 +2785,27 @@ export function LocaleProvider({
   children: ReactNode;
 }) {
   const [locale, setLocaleState] = useState<Locale>(() => detectLocale(defaultLocale));
+  // Segunda chance por IP: se a detecção por fuso/idioma caiu no
+  // internacional mas o visitante está no Brasil (fuso ausente ou
+  // inválido no aparelho), o IP corrige para PT-BR/R$ nesta visita.
+  // Escolha manual salva nunca é tocada aqui.
+  useEffect(() => {
+    if (locale === "pt") return;
+    try {
+      if (localStorage.getItem("vf-locale")) return;
+    } catch {
+      /* storage unavailable — still safe to check by IP */
+    }
+    let cancelled = false;
+    void detectBrazilByIp().then((isBr) => {
+      if (!cancelled && isBr) setLocaleState("pt");
+    });
+    return () => {
+      cancelled = true;
+    };
+    // Runs once per mount: the locale it corrects is the initial one.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   // The settings (and therefore the Admin default locale) arrive after
   // the first render; if the visitor never chose manually, re-detect
   // with the real default once it arrives.
