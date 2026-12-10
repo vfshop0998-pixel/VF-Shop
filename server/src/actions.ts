@@ -23,6 +23,7 @@
 // checkout/tracking flow works end to end.
 
 import { defineAction, z, type ActionsModule, type Ctx } from "./sdk";
+import { createHash } from "node:crypto";
 import { desc, eq } from "drizzle-orm";
 import * as schema from "./schema";
 import { REVIEWS_143, REVIEWS_143_SENTINEL } from "./reviews143";
@@ -2047,6 +2048,474 @@ function parseProductPage(html: string, pageUrl: string) {
     importedReviews,
     notes,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Importação do AliExpress — por que o link curto volta vazio, e o que é
+// feito para contornar. Testado ao vivo em 2026-12-09: um link curto
+// a.aliexpress.com/_xxxx NÃO vai direto à página do produto. A cadeia é:
+//   a.aliexpress.com/_xxxx
+//     → 302 www.aliexpress.com/item/<id>.html?... (com rastreio de afiliado)
+//     → 302 www.aliexpress.us/item/<outro-id>.html?... (adaptação por região:
+//        o IP do servidor é visto como EUA, e o ID do produto MUDA)
+//     → 302 login.aliexpress.com/sync_cookie_read.htm?xman_goto=... (sincroniza
+//        cookies de rastreio) → a conexão é derrubada ou volta uma página de
+//        verificação, sem nenhum dado do produto.
+// Ou seja: um fetch simples, mesmo seguindo redirecionamentos, morre no meio
+// da cadeia ou recebe uma página de bloqueio. Por isso a importação resolve
+// o link curto passo a passo (com pote de cookies), usa a URL final, detecta
+// página bloqueada, lê o JSON embutido (window.runParams) quando a página
+// carrega, tenta a versão móvel e, quando as chaves da API oficial estão
+// salvas no Admin, prefere a API. Nada é inventado: sem dados, o produto é
+// salvo vazio com a orientação exata do que fazer.
+// ---------------------------------------------------------------------------
+
+/** Cabeçalhos de navegador real para a leitura das páginas dos fornecedores. */
+const IMPORT_BROWSER_HEADERS: Record<string, string> = {
+  "User-Agent":
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
+  Accept:
+    "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+  "Accept-Language": "pt-BR,pt;q=0.9,en;q=0.8",
+  "Upgrade-Insecure-Requests": "1",
+  "Sec-Fetch-Dest": "document",
+  "Sec-Fetch-Mode": "navigate",
+  "Sec-Fetch-Site": "none",
+  "Sec-Fetch-User": "?1",
+};
+
+type CookieJar = Map<string, string>;
+
+function collectSetCookies(jar: CookieJar, res: Response): void {
+  const headers = res.headers as Headers & {
+    getSetCookie?: () => string[];
+  };
+  const list: string[] =
+    typeof headers.getSetCookie === "function"
+      ? headers.getSetCookie()
+      : res.headers.get("set-cookie")
+        ? [res.headers.get("set-cookie") as string]
+        : [];
+  for (const c of list) {
+    const pair = c.split(";")[0]?.trim();
+    if (!pair) continue;
+    const eqIdx = pair.indexOf("=");
+    if (eqIdx <= 0) continue;
+    jar.set(pair.slice(0, eqIdx).trim(), pair.slice(eqIdx + 1).trim());
+  }
+}
+
+function cookieHeader(jar: CookieJar): string {
+  return [...jar.entries()].map(([k, v]) => `${k}=${v}`).join("; ");
+}
+
+const BLOCKED_PAGE_MARKERS = [
+  "captcha",
+  "x5sec",
+  "are you a robot",
+  "please verify",
+  "human verification",
+  "verify you are human",
+  "verify you're human",
+  "anti-spam",
+  "access denied",
+  "attention required",
+  "sync_cookie_read",
+  "login.aliexpress.com",
+  "punish",
+];
+
+/** Página vazia, de verificação anti-robô ou de login = bloqueada, sem dados. */
+export function isBlockedProductHtml(html: string, pageUrl: string): boolean {
+  if (!html || html.trim().length < 200) return true;
+  const lower = html.toLowerCase();
+  if (BLOCKED_PAGE_MARKERS.some((m) => lower.includes(m))) return true;
+  try {
+    if (new URL(pageUrl).hostname.toLowerCase().startsWith("login."))
+      return true;
+  } catch {
+    /* URL inválida: não bloqueia por isso */
+  }
+  return false;
+}
+
+/** ID do produto na URL final: /item/1234567890123.html (com ou sem www). */
+export function extractAliExpressProductId(url: string): string {
+  const m = url.match(/\/item\/(\d+)\.html/i);
+  return m?.[1] ?? "";
+}
+
+type ResolvedImportUrl = {
+  finalUrl: string;
+  productId: string;
+  html: string;
+  status: number;
+  blocked: boolean;
+  hops: number;
+  jar: CookieJar;
+};
+
+/**
+ * Resolve um link (curto ou não) até a URL final, seguindo cada
+ * redirecionamento manualmente com pote de cookies — o que o fetch com
+ * `redirect: "follow"` não faz direito na cadeia do AliExpress (o passo
+ * de sincronização de cookies em login.aliexpress.com precisa dos cookies
+ * dos passos anteriores). Se a conexão cair no meio da cadeia, devolve a
+ * última URL conhecida (que já traz o ID do produto) em vez de falhar.
+ */
+export async function resolveImportUrl(startUrl: string): Promise<ResolvedImportUrl> {
+  const jar: CookieJar = new Map();
+  let current = startUrl;
+  let referer = "";
+  let html = "";
+  let status = 0;
+  let hops = 0;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 25_000);
+  try {
+    for (let hop = 0; hop < 10; hop++) {
+      hops = hop + 1;
+      const headers: Record<string, string> = { ...IMPORT_BROWSER_HEADERS };
+      if (jar.size > 0) headers["Cookie"] = cookieHeader(jar);
+      if (referer) {
+        headers["Referer"] = referer;
+        headers["Sec-Fetch-Site"] = "cross-site";
+      }
+      let res: Response;
+      try {
+        res = await fetch(current, {
+          headers,
+          redirect: "manual",
+          signal: ctrl.signal,
+        });
+      } catch {
+        break; // conexão derrubada no meio da cadeia — fica com a última URL
+      }
+      status = res.status;
+      collectSetCookies(jar, res);
+      const location = res.headers.get("location");
+      if (res.status >= 300 && res.status < 400 && location) {
+        referer = current;
+        try {
+          current = new URL(location, current).toString();
+        } catch {
+          break;
+        }
+        continue;
+      }
+      if (res.ok) {
+        try {
+          html = await res.text();
+        } catch {
+          html = "";
+        }
+      }
+      break;
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+  return {
+    finalUrl: current,
+    productId: extractAliExpressProductId(current),
+    html,
+    status,
+    blocked: isBlockedProductHtml(html, current),
+    hops,
+    jar,
+  };
+}
+
+/** Extrai o objeto JSON que começa em `start` (índice do `{`), respeitando strings e escapes. */
+export function extractBalancedJson(text: string, start: number): string | null {
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    else if (ch === "{") depth++;
+    else if (ch === "}") {
+      depth--;
+      if (depth === 0) return text.slice(start, i + 1);
+    }
+  }
+  return null;
+}
+
+type AliExpressRunParams = {
+  title: string;
+  photos: string[];
+  priceCents: number;
+  compareAtCents: number;
+  rating: string;
+  reviewsCount: number;
+  specs: SpecItem[];
+  descriptionUrl: string;
+};
+
+/**
+ * Lê o JSON embutido que o AliExpress coloca na página do produto
+ * (window.runParams): título, fotos, preço, características e avaliação.
+ * É a fonte mais completa quando a página carrega — o JSON-LD e os
+ * metadados da página do AliExpress costumam vir vazios.
+ */
+export function parseAliExpressRunParams(html: string): AliExpressRunParams {
+  const empty: AliExpressRunParams = {
+    title: "",
+    photos: [],
+    priceCents: 0,
+    compareAtCents: 0,
+    rating: "",
+    reviewsCount: 0,
+    specs: [],
+    descriptionUrl: "",
+  };
+  const idx = html.search(/window\.runParams\s*=/i);
+  if (idx < 0) return empty;
+  const brace = html.indexOf("{", idx);
+  if (brace < 0) return empty;
+  const jsonText = extractBalancedJson(html, brace);
+  if (!jsonText) return empty;
+  let root: unknown;
+  try {
+    root = JSON.parse(jsonText);
+  } catch {
+    return empty;
+  }
+  const data = asRecord(asRecord(root)["data"]);
+  const titleMod = asRecord(data["titleModule"]);
+  const imageMod = asRecord(data["imageModule"]);
+  const priceMod = asRecord(data["priceModule"]);
+  const specsMod = asRecord(data["specsModule"]);
+  const descMod = asRecord(data["descriptionModule"]);
+  const feedbackMod = asRecord(data["feedbackModule"]);
+
+  const out: AliExpressRunParams = { ...empty };
+  const subject = asString(titleMod["subject"]);
+  if (subject) out.title = decodeEntities(subject);
+
+  const imageList = imageMod["imagePathList"];
+  if (Array.isArray(imageList)) {
+    for (const raw of imageList) {
+      if (typeof raw !== "string" || !raw) continue;
+      const v = raw.startsWith("//")
+        ? `https:${raw}`
+        : raw.startsWith("http")
+          ? raw
+          : "";
+      if (v && !out.photos.includes(v) && out.photos.length < 20)
+        out.photos.push(v);
+    }
+  }
+
+  const minAmount = asRecord(priceMod["minAmount"]);
+  const minValue = Number(minAmount["value"]);
+  if (Number.isFinite(minValue) && minValue > 0)
+    out.priceCents = Math.round(minValue * 100);
+  const maxAmount = asRecord(priceMod["maxAmount"]);
+  const maxValue = Number(maxAmount["value"]);
+  if (
+    Number.isFinite(maxValue) &&
+    maxValue > 0 &&
+    maxValue * 100 > out.priceCents
+  )
+    out.compareAtCents = Math.round(maxValue * 100);
+
+  const props = specsMod["props"];
+  if (Array.isArray(props)) {
+    const seen = new Set<string>();
+    for (const raw of props) {
+      if (typeof raw !== "object" || raw === null) continue;
+      const p = asRecord(raw);
+      const label = asString(p["attrName"]).trim();
+      const value = asString(p["attrValue"]).trim();
+      if (!label || !value || label.length > 80 || value.length > 200) continue;
+      const key = `${label.toLowerCase()}|${value.toLowerCase()}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (out.specs.length < 30) out.specs.push({ label, value });
+    }
+  }
+
+  const countRaw = feedbackMod["totalValidNum"];
+  const count =
+    typeof countRaw === "number"
+      ? countRaw
+      : Number.parseInt(asString(countRaw), 10);
+  if (Number.isFinite(count) && count > 0) out.reviewsCount = count;
+  const starRaw = feedbackMod["averageStar"];
+  const star = typeof starRaw === "number" ? starRaw : Number.parseFloat(asString(starRaw));
+  if (Number.isFinite(star) && star > 0) out.rating = String(star);
+
+  const descUrl = asString(descMod["descriptionUrl"]);
+  if (descUrl.startsWith("//")) out.descriptionUrl = `https:${descUrl}`;
+  else if (descUrl.startsWith("http")) out.descriptionUrl = descUrl;
+  return out;
+}
+
+/**
+ * Busca a descrição rica do AliExpress (a página do produto só traz o
+ * link dela em descriptionModule.descriptionUrl). Melhor esforço: se
+ * falhar, a descrição fica vazia e nada é inventado.
+ */
+export async function fetchAliExpressDescription(
+  descUrl: string,
+  jar: CookieJar,
+): Promise<string> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 10_000);
+  try {
+    const headers: Record<string, string> = { ...IMPORT_BROWSER_HEADERS };
+    if (jar.size > 0) headers["Cookie"] = cookieHeader(jar);
+    const res = await fetch(descUrl, {
+      headers,
+      redirect: "follow",
+      signal: ctrl.signal,
+    });
+    if (!res.ok) return "";
+    const html = await res.text();
+    const text = decodeEntities(
+      html
+        .replace(/<script[\s\S]*?<\/script>/gi, " ")
+        .replace(/<style[\s\S]*?<\/style>/gi, " ")
+        .replace(/<[^>]+>/g, " "),
+    )
+      .replace(/\s+/g, " ")
+      .trim();
+    return text.length > 30 ? text.slice(0, 4000) : "";
+  } catch {
+    return "";
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+type AliExpressApiProduct = {
+  title: string;
+  photos: string[];
+  priceCents: number;
+  compareAtCents: number;
+  rating: string;
+  detailUrl: string;
+};
+
+/** Assinatura da API do AliExpress: MD5(segredo + parâmetros ordenados + segredo), em maiúsculas. */
+export function aliExpressApiSign(
+  params: Record<string, string>,
+  secret: string,
+): string {
+  const concat = Object.keys(params)
+    .sort()
+    .map((k) => `${k}${params[k]}`)
+    .join("");
+  return createHash("md5")
+    .update(`${secret}${concat}${secret}`, "utf8")
+    .digest("hex")
+    .toUpperCase();
+}
+
+/**
+ * API oficial do AliExpress (aliexpress.affiliate.productdetail.get): o
+ * caminho confiável quando o dono salvou a chave (app key) e o segredo em
+ * Admin → Produto & Loja → Fornecedores. Devolve título, fotos, preço na
+ * moeda do mercado e avaliação. Sem chaves, ou se a API falhar, devolve
+ * null e a importação cai para a leitura da página.
+ */
+export async function fetchAliExpressOfficialProduct(
+  s: StoreSettings,
+  productId: string,
+  market: "br" | "intl" | "both",
+  language: "auto" | "en" | "es",
+  apiBase = "https://api-sg.aliexpress.com/sync",
+): Promise<AliExpressApiProduct | null> {
+  const appKey = s.suppliers.aliexpress.apiKey.trim();
+  const appSecret = s.suppliers.aliexpress.apiSecret.trim();
+  if (!appKey || !appSecret || !productId) return null;
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const timestamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+  const params: Record<string, string> = {
+    method: "aliexpress.affiliate.productdetail.get",
+    app_key: appKey,
+    sign_method: "md5",
+    timestamp,
+    format: "json",
+    v: "2.0",
+    product_ids: productId,
+    fields:
+      "product_id,product_title,product_main_image_url,product_small_image_urls,product_video_url,app_sale_price,app_sale_price_currency,target_sale_price,target_sale_price_currency,target_original_price,target_original_price_currency,original_price,original_price_currency,evaluate_rate,product_detail_url,shop_url",
+    target_currency: market === "br" ? "BRL" : "USD",
+    target_language: language === "es" ? "ES" : language === "en" ? "EN" : "PT",
+  };
+  params["sign"] = aliExpressApiSign(params, appSecret);
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 15_000);
+  try {
+    const res = await fetch(apiBase, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
+      },
+      body: new URLSearchParams(params).toString(),
+      signal: ctrl.signal,
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as unknown;
+    const root = asRecord(data);
+    if (root["error_response"]) return null;
+    const resp = asRecord(root["aliexpress_affiliate_productdetail_get_response"]);
+    const result = asRecord(asRecord(resp["resp_result"])["result"]);
+    const productsRaw = asRecord(result["products"])["product"];
+    const list = Array.isArray(productsRaw)
+      ? productsRaw
+      : productsRaw
+        ? [productsRaw]
+        : [];
+    const p = asRecord(list[0]);
+    if (!p || Object.keys(p).length === 0) return null;
+    const title = decodeEntities(asString(p["product_title"]));
+    if (!title) return null;
+    const photos: string[] = [];
+    const main = asString(p["product_main_image_url"]);
+    if (main) photos.push(main);
+    const small = p["product_small_image_urls"];
+    const smallList: unknown[] = Array.isArray(small)
+      ? small
+      : Array.isArray(asRecord(small)["string"])
+        ? (asRecord(small)["string"] as unknown[])
+        : [];
+    for (const u of smallList) {
+      if (typeof u === "string" && u && !photos.includes(u) && photos.length < 20)
+        photos.push(u);
+    }
+    const sale = asString(p["target_sale_price"]) || asString(p["app_sale_price"]);
+    const orig =
+      asString(p["target_original_price"]) || asString(p["original_price"]);
+    const priceCents = parseMoneyToCents(sale);
+    let compareAtCents = parseMoneyToCents(orig);
+    if (compareAtCents <= priceCents) compareAtCents = 0;
+    const ratingNum = Number.parseFloat(asString(p["evaluate_rate"]));
+    return {
+      title,
+      photos,
+      priceCents,
+      compareAtCents,
+      rating:
+        Number.isFinite(ratingNum) && ratingNum > 0 ? String(ratingNum) : "",
+      detailUrl: asString(p["product_detail_url"]),
+    };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -4755,8 +5224,12 @@ export const Actions = {
       const s = await loadSettings(ctx);
       assertAdmin(s, args.pin);
       const url = args.url.trim();
+      const supplierGuess = detectSupplier(url);
       // O mesmo link nunca é importado duas vezes: devolve o produto que
-      // já está na lista, sem duplicar e sem tocar em nenhum outro.
+      // já está na lista, sem duplicar e sem tocar em nenhum outro. MAS
+      // uma importação que voltou VAZIA (sem título, sem preço e sem
+      // fotos) é refeita: se devolvêssemos o produto vazio, o dono ficaria
+      // preso a ele para sempre e nunca conseguiria importar de novo.
       {
         const db0 = ctx.db<typeof schema>();
         const existing = await db0
@@ -4764,39 +5237,138 @@ export const Actions = {
           .from(schema.importedProducts)
           .where(eq(schema.importedProducts.sourceUrl, url))
           .limit(1);
-        if (existing[0]) return { product: toImported(existing[0]) };
-      }
-      let html = "";
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 25_000);
-      try {
-        const res = await fetch(url, {
-          headers: {
-            "User-Agent":
-              "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
-            Accept: "text/html,application/xhtml+xml",
-            "Accept-Language": "pt-BR,pt;q=0.9,en;q=0.8",
-          },
-          redirect: "follow",
-          signal: ctrl.signal,
-        });
-        if (!res.ok) {
-          throw new Error(
-            `O fornecedor respondeu HTTP ${res.status} para esse link. Alguns fornecedores bloqueiam leitura automática; confira o link ou tente novamente.`,
-          );
+        if (existing[0]) {
+          const row = existing[0];
+          const isEmptyImport =
+            row.title === "Produto importado (sem título)" &&
+            row.priceCents === 0 &&
+            parsePhotosJson(row.photos).length === 0;
+          if (!isEmptyImport) return { product: toImported(row) };
+          await db0
+            .delete(schema.importedProducts)
+            .where(eq(schema.importedProducts.id, row.id));
         }
-        html = await res.text();
-      } catch (e) {
-        if (e instanceof Error && e.message.startsWith("O fornecedor")) throw e;
-        throw new Error(
-          "Não foi possível abrir o link do produto. Verifique se o link está correto e acessível.",
-        );
-      } finally {
-        clearTimeout(timer);
       }
-      const parsed = parseProductPage(html.slice(0, 2_000_000), url);
-      const supplier = detectSupplier(url);
+      // Resolve o link (curto ou não) até a URL final do produto, com
+      // pote de cookies — é o passo que faltava para os links curtos
+      // a.aliexpress.com, que morrem no meio da cadeia de redirecionamento.
+      const resolved = await resolveImportUrl(url);
+      const finalUrl = resolved.finalUrl;
+      const productId =
+        resolved.productId || extractAliExpressProductId(url);
+      // O fornecedor é detectado também na URL final: um link curto de
+      // outro encurtador (ex.: bit.ly) só revela o AliExpress depois de
+      // resolvido.
+      const isAliExpress =
+        supplierGuess === "aliexpress" || detectSupplier(finalUrl) === "aliexpress";
+      // Se o mesmo produto já foi importado pela URL final (ex.: o dono
+      // colou primeiro o link curto e agora o link completo), usa o
+      // registro que já existe em vez de duplicar.
+      if (finalUrl !== url) {
+        const db0 = ctx.db<typeof schema>();
+        const existingFinal = await db0
+          .select()
+          .from(schema.importedProducts)
+          .where(eq(schema.importedProducts.sourceUrl, finalUrl))
+          .limit(1);
+        if (existingFinal[0]) {
+          const row = existingFinal[0];
+          const isEmptyImport =
+            row.title === "Produto importado (sem título)" &&
+            row.priceCents === 0 &&
+            parsePhotosJson(row.photos).length === 0;
+          if (!isEmptyImport) return { product: toImported(row) };
+          await db0
+            .delete(schema.importedProducts)
+            .where(eq(schema.importedProducts.id, row.id));
+        }
+      }
+      // 1) API oficial do AliExpress primeiro, quando as chaves estão
+      // salvas no Admin (Produto & Loja → Fornecedores).
+      let apiProduct: AliExpressApiProduct | null = null;
+      if (isAliExpress && productId) {
+        apiProduct = await fetchAliExpressOfficialProduct(
+          s,
+          productId,
+          args.market,
+          args.language,
+        );
+      }
+      // 2) Página final do produto. Se ela veio bloqueada (anti-robô) e
+      // temos o ID do produto, tenta a versão móvel, que é mais leve.
+      let html = resolved.blocked ? "" : resolved.html;
+      let pageUrl = finalUrl;
+      if (
+        !apiProduct &&
+        resolved.blocked &&
+        productId &&
+        isAliExpress
+      ) {
+        const mobile = await resolveImportUrl(
+          `https://m.aliexpress.com/item/${productId}.html`,
+        );
+        if (!mobile.blocked && mobile.html) {
+          html = mobile.html;
+          pageUrl = mobile.finalUrl;
+        }
+      }
+      const parsed = html
+        ? parseProductPage(html.slice(0, 2_000_000), pageUrl)
+        : {
+            title: "",
+            description: "",
+            photos: [] as string[],
+            priceCents: 0,
+            compareAtCents: 0,
+            rating: "",
+            reviewsCount: 0,
+            specs: [] as SpecItem[],
+            importedReviews: [] as ImportedReview[],
+            notes: [] as string[],
+          };
+      // 3) JSON embutido da página (window.runParams) preenche — e, para
+      // o AliExpress, CORRIGE — o que o JSON-LD/metadados trouxeram: o
+      // runParams é onde o AliExpress guarda título, fotos, preço e
+      // características quando a página carrega, enquanto o <title> da
+      // página é só "AliExpress" e os metadados costumam vir vazios.
+      if (html && isAliExpress) {
+        const rp = parseAliExpressRunParams(html);
+        if (rp.title) parsed.title = rp.title;
+        if (rp.photos.length > 0) parsed.photos = rp.photos;
+        if (rp.priceCents > 0) parsed.priceCents = rp.priceCents;
+        if (rp.compareAtCents > 0) parsed.compareAtCents = rp.compareAtCents;
+        if (rp.specs.length > 0) parsed.specs = rp.specs;
+        if (rp.rating) parsed.rating = rp.rating;
+        if (rp.reviewsCount > 0) parsed.reviewsCount = rp.reviewsCount;
+        if (!parsed.description && rp.descriptionUrl) {
+          const desc = await fetchAliExpressDescription(
+            rp.descriptionUrl,
+            resolved.jar,
+          );
+          if (desc) parsed.description = desc;
+        }
+      }
+      // A API oficial é a fonte mais confiável quando respondeu: título,
+      // fotos e preço vêm dela, e descrição/características/avaliações
+      // continuam vindo da página, quando a página carregou.
+      if (apiProduct) {
+        parsed.title = apiProduct.title;
+        parsed.photos = apiProduct.photos;
+        parsed.priceCents = apiProduct.priceCents;
+        parsed.compareAtCents = apiProduct.compareAtCents;
+        if (apiProduct.rating) parsed.rating = apiProduct.rating;
+      }
+      const supplier = detectSupplier(finalUrl);
       const noteParts: string[] = [];
+      if (finalUrl !== url) {
+        noteParts.push(
+          productId
+            ? `link curto resolvido para aliexpress.com/item/${productId}.html`
+            : "link resolvido para a página final do produto",
+        );
+      }
+      if (apiProduct)
+        noteParts.push("importado pela API oficial do AliExpress");
       if (parsed.notes.length > 0) noteParts.push(...parsed.notes);
       if (parsed.photos.length > 0)
         noteParts.push(`${parsed.photos.length} foto(s) importada(s)`);
@@ -4804,12 +5376,27 @@ export const Actions = {
         noteParts.push(
           `${parsed.reviewsCount} avaliações no fornecedor (nota ${parsed.rating || "—"})`,
         );
+      // Sem nenhum dado, a nota tem que dizer EXATAMENTE o que fazer —
+      // nunca inventar título, preço, foto ou descrição.
+      if (!parsed.title && parsed.photos.length === 0 && parsed.priceCents === 0) {
+        if (supplier === "aliexpress") {
+          noteParts.push(
+            "O AliExpress bloqueou a leitura automática desta página. Para importar: abra o link no navegador, copie o endereço completo (aliexpress.com/item/...) e cole aqui; ou configure as chaves da API do AliExpress em Produto & Loja → Fornecedores; ou preencha título, preço e fotos à mão no editor da página do produto.",
+          );
+        } else {
+          noteParts.push(
+            "não foi possível ler os dados deste link — confira o link ou preencha título, preço e fotos à mão no editor da página do produto.",
+          );
+        }
+      }
       const db = ctx.db<typeof schema>();
       const inserted = await db
         .insert(schema.importedProducts)
         .values({
           supplier,
-          sourceUrl: url,
+          // Guarda a URL FINAL resolvida (não o link curto): é ela que
+          // aponta para a página real do produto.
+          sourceUrl: finalUrl,
           title: parsed.title || "Produto importado (sem título)",
           priceCents: parsed.priceCents,
           compareAtCents: parsed.compareAtCents,
