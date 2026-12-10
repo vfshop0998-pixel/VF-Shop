@@ -52,6 +52,13 @@ export const affiliates = pgTable("affiliates", {
   // Afiliado pendente não entra no painel nem tem venda creditada.
   // Afiliados criados direto pelo Admin já nascem aprovados (approved = 1).
   approved: integer("approved").notNull().default(0),
+  // Pixels próprios do afiliado (Meta, Google Ads, TikTok): ele cola os
+  // IDs no painel dele e eles só carregam nas páginas de venda abertas
+  // pelo link dele (?ref=CÓDIGO), junto com os pixels da loja. Vazios
+  // por padrão: sem ID, nada é carregado.
+  metaPixelId: text("meta_pixel_id").notNull().default(""),
+  googleAdsId: text("google_ads_id").notNull().default(""),
+  tiktokPixelId: text("tiktok_pixel_id").notNull().default(""),
   createdAt: timestamp("created_at", { mode: "date", withTimezone: true })
     .notNull()
     .defaultNow(),
@@ -96,6 +103,37 @@ export const importedProducts = pgTable("imported_products", {
  * (#/produto/<slug>). Nunca sobrescreve o produto principal (a escova,
  * que continua nas settings).
  */
+export const affiliateImports = pgTable("affiliate_imports", {
+  id: serial("id").primaryKey(),
+  // Dono da importação: só este afiliado vende este produto, só pelo
+  // link dele (?ref=CÓDIGO). Nunca entra na vitrine do Flavio nem no
+  // Admin como produto dele.
+  affiliateCode: text("affiliate_code").notNull(),
+  slug: text("slug").notNull(),
+  supplier: text("supplier").notNull().default(""),
+  sourceUrl: text("source_url").notNull(),
+  title: text("title").notNull().default(""),
+  priceCents: integer("price_cents").notNull().default(0),
+  compareAtCents: integer("compare_at_cents").notNull().default(0),
+  description: text("description").notNull().default(""),
+  photos: text("photos").notNull().default("[]"),
+  rating: text("rating").notNull().default(""),
+  reviewsCount: integer("reviews_count").notNull().default(0),
+  note: text("note").notNull().default(""),
+  specs: text("specs").notNull().default("[]"),
+  // Mídia da página dele (o afiliado preenche/edita no painel dele):
+  // imagem de descrição e Antes/Depois. O fornecedor não expõe isso,
+  // então nasce vazio.
+  descriptionImage: text("description_image").notNull().default(""),
+  beforeAfter: text("before_after").notNull().default(""),
+  importedReviews: text("imported_reviews").notNull().default("[]"),
+  market: text("market").notNull().default("br"),
+  language: text("language").notNull().default("auto"),
+  createdAt: timestamp("created_at", { mode: "date", withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
 export const catalogProducts = pgTable("catalog_products", {
   id: serial("id").primaryKey(),
   slug: text("slug").notNull().unique(),
@@ -211,6 +249,10 @@ export const orders = pgTable("orders", {
   paymentMethod: text("payment_method").notNull(),
   paymentStatus: text("payment_status").notNull().default("aguardando"),
   affiliateCode: text("affiliate_code").notNull().default(""),
+  // Comissão do afiliado já paga pelo dono (0 = a receber, 1 = paga):
+  // o dono marca no Admin, em Afiliados → vendas do afiliado, e o
+  // afiliado acompanha no painel dele (a receber × já paga).
+  commissionPaid: integer("commission_paid").notNull().default(0),
   paymentInfo: text("payment_info").notNull().default(""),
   status: text("status").notNull().default("confirmado"),
   trackingCode: text("tracking_code").notNull().default(""),

@@ -24,7 +24,7 @@
 
 import { defineAction, z, type ActionsModule, type Ctx } from "./sdk";
 import { createHash } from "node:crypto";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import * as schema from "./schema";
 import { REVIEWS_143, REVIEWS_143_SENTINEL } from "./reviews143";
 import {
@@ -1187,6 +1187,11 @@ const affiliateAdminShape = z.object({
   salesCount: z.number(),
   revenueCents: z.number(),
   commissionCents: z.number(),
+  // Comissão a receber (pedidos pagos, ainda não marcados como pagos) e
+  // já paga (marcada pelo dono aqui no Admin) — o afiliado vê o mesmo
+  // no painel dele.
+  commissionPendingCents: z.number(),
+  commissionPaidCents: z.number(),
   createdAt: z.string(),
 });
 
@@ -1309,6 +1314,58 @@ function toImported(row: ImportedRow): z.infer<typeof importedShape> {
   };
 }
 
+// Produto importado PELO AFILIADO no painel dele: a mesma forma do
+// importado do Admin, mais o slug da página dele e o código do afiliado
+// dono. A linha JÁ É a cópia dele — o preço/título/descrição/fotos
+// dela são editados por ele no painel dele, sem tabela de override.
+const affiliateImportShape = importedShape.extend({
+  slug: z.string(),
+  affiliateCode: z.string(),
+});
+
+type AffiliateImportRow = typeof schema.affiliateImports.$inferSelect;
+
+function toAffiliateImport(
+  row: AffiliateImportRow,
+): z.infer<typeof affiliateImportShape> {
+  return {
+    ...toImported({
+      ...row,
+      status: "importado",
+    } as ImportedRow),
+    slug: row.slug,
+    affiliateCode: row.affiliateCode,
+  };
+}
+
+/** Slug único da página do produto importado PELO AFILIADO: só precisa
+ * ser único entre os produtos importados DELE (a página só resolve com
+ * o ?ref=CÓDIGO dele). */
+async function uniqueAffiliateImportSlug(
+  ctx: Ctx,
+  affiliateCode: string,
+  title: string,
+): Promise<string> {
+  const db = ctx.db<typeof schema>();
+  const base = slugifyTitle(title) || "produto-importado";
+  let slug = base;
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const clash = await db
+      .select({ id: schema.affiliateImports.id })
+      .from(schema.affiliateImports)
+      .where(
+        and(
+          eq(schema.affiliateImports.affiliateCode, affiliateCode),
+          eq(schema.affiliateImports.slug, slug),
+        ),
+      )
+      .limit(1);
+    if (!clash[0]) return slug;
+    slug = `${base.slice(0, 50)}-${Math.random().toString(36).slice(2, 6)}`;
+  }
+  return slug;
+}
+
 // ---------------------------------------------------------------------------
 // Vitrine (loja completa) — cada produto importado tem sua própria página
 // de vendas (#/produto/<slug>), sem nunca tocar no produto principal (a
@@ -1424,6 +1481,30 @@ function affiliateEconomics(opts: {
   const gainCents = Math.max(0, markupCents + commissionCents - feeCents);
   const ownerProfitCents = opts.saleCents - feeCents - gainCents;
   return { commissionCents, feeCents, markupCents, gainCents, ownerProfitCents };
+}
+
+/**
+ * Ganho do afiliado registrado num pedido: usa o valor gravado na
+ * criação do pedido (affiliateGainCents) e, para pedidos antigos sem
+ * ele, recalcula como commissionPercent% do total.
+ */
+function affiliateGainOf(
+  o: { affiliateGainCents: number; totalCents: number },
+  commissionPercent: number,
+): number {
+  return o.affiliateGainCents > 0
+    ? o.affiliateGainCents
+    : Math.round((o.totalCents * commissionPercent) / 100);
+}
+
+/** Comissão a receber: só de pedidos com pagamento aprovado e ainda não
+ * marcados como pagos pelo dono. Pedidos com pagamento pendente/erro
+ * ainda não geram comissão a receber. */
+function isCommissionPending(o: {
+  paymentStatus: string;
+  commissionPaid: number;
+}): boolean {
+  return o.paymentStatus === "aprovado" && o.commissionPaid !== 1;
 }
 
 const economicsShape = z.object({
@@ -2555,6 +2636,180 @@ async function ensureReviewsSeeded(ctx: Ctx): Promise<void> {
   }
 }
 
+/**
+ * Lê UM produto do fornecedor pelo link e devolve os dados capturados
+ * (título, fotos, preço, descrição, características e avaliações) —
+ * sem salvar nada. Usado pelo Admin (importProduct, salva em
+ * importedProducts) e pelo afiliado (importAffiliateProduct, salva em
+ * affiliateImports, só dele). Nunca inventa dados: quando o fornecedor
+ * bloqueia a leitura, os campos voltam vazios e a nota diz exatamente
+ * o que fazer.
+ */
+type FetchedSupplierProduct = {
+  supplier: string;
+  finalUrl: string;
+  title: string;
+  priceCents: number;
+  compareAtCents: number;
+  description: string;
+  photos: string[];
+  rating: string;
+  reviewsCount: number;
+  specs: SpecItem[];
+  importedReviews: ImportedReview[];
+  note: string;
+};
+
+async function fetchSupplierProduct(
+  s: StoreSettings,
+  url: string,
+  market: "br" | "intl" | "both",
+  language: "auto" | "en" | "es",
+  opts: {
+    /** Onde completar à mão quando o fornecedor bloquear a leitura. */
+    editorHint: string;
+    /** Se quem importa pode configurar as chaves da API do fornecedor
+     * (só o dono, no Admin); o afiliado tem que pedir para o dono. */
+    canConfigureApiKeys: boolean;
+  },
+): Promise<FetchedSupplierProduct> {
+  const supplierGuess = detectSupplier(url);
+  // Resolve o link (curto ou não) até a URL final do produto, com
+  // pote de cookies — é o passo que faltava para os links curtos
+  // a.aliexpress.com, que morrem no meio da cadeia de redirecionamento.
+  const resolved = await resolveImportUrl(url);
+  const finalUrl = resolved.finalUrl;
+  const productId =
+    resolved.productId || extractAliExpressProductId(url);
+  // O fornecedor é detectado também na URL final: um link curto de
+  // outro encurtador (ex.: bit.ly) só revela o AliExpress depois de
+  // resolvido.
+  const isAliExpress =
+    supplierGuess === "aliexpress" || detectSupplier(finalUrl) === "aliexpress";
+  // 1) API oficial do AliExpress primeiro, quando as chaves estão
+  // salvas no Admin (Produto & Loja → Fornecedores).
+  let apiProduct: AliExpressApiProduct | null = null;
+  if (isAliExpress && productId) {
+    apiProduct = await fetchAliExpressOfficialProduct(
+      s,
+      productId,
+      market,
+      language,
+    );
+  }
+  // 2) Página final do produto. Se ela veio bloqueada (anti-robô) e
+  // temos o ID do produto, tenta a versão móvel, que é mais leve.
+  let html = resolved.blocked ? "" : resolved.html;
+  let pageUrl = finalUrl;
+  if (
+    !apiProduct &&
+    resolved.blocked &&
+    productId &&
+    isAliExpress
+  ) {
+    const mobile = await resolveImportUrl(
+      `https://m.aliexpress.com/item/${productId}.html`,
+    );
+    if (!mobile.blocked && mobile.html) {
+      html = mobile.html;
+      pageUrl = mobile.finalUrl;
+    }
+  }
+  const parsed = html
+    ? parseProductPage(html.slice(0, 2_000_000), pageUrl)
+    : {
+        title: "",
+        description: "",
+        photos: [] as string[],
+        priceCents: 0,
+        compareAtCents: 0,
+        rating: "",
+        reviewsCount: 0,
+        specs: [] as SpecItem[],
+        importedReviews: [] as ImportedReview[],
+        notes: [] as string[],
+      };
+  // 3) JSON embutido da página (window.runParams) preenche — e, para
+  // o AliExpress, CORRIGE — o que o JSON-LD/metadados trouxeram: o
+  // runParams é onde o AliExpress guarda título, fotos, preço e
+  // características quando a página carrega, enquanto o <title> da
+  // página é só "AliExpress" e os metadados costumam vir vazios.
+  if (html && isAliExpress) {
+    const rp = parseAliExpressRunParams(html);
+    if (rp.title) parsed.title = rp.title;
+    if (rp.photos.length > 0) parsed.photos = rp.photos;
+    if (rp.priceCents > 0) parsed.priceCents = rp.priceCents;
+    if (rp.compareAtCents > 0) parsed.compareAtCents = rp.compareAtCents;
+    if (rp.specs.length > 0) parsed.specs = rp.specs;
+    if (rp.rating) parsed.rating = rp.rating;
+    if (rp.reviewsCount > 0) parsed.reviewsCount = rp.reviewsCount;
+    if (!parsed.description && rp.descriptionUrl) {
+      const desc = await fetchAliExpressDescription(
+        rp.descriptionUrl,
+        resolved.jar,
+      );
+      if (desc) parsed.description = desc;
+    }
+  }
+  // A API oficial é a fonte mais confiável quando respondeu: título,
+  // fotos e preço vêm dela, e descrição/características/avaliações
+  // continuam vindo da página, quando a página carregou.
+  if (apiProduct) {
+    parsed.title = apiProduct.title;
+    parsed.photos = apiProduct.photos;
+    parsed.priceCents = apiProduct.priceCents;
+    parsed.compareAtCents = apiProduct.compareAtCents;
+    if (apiProduct.rating) parsed.rating = apiProduct.rating;
+  }
+  const supplier = detectSupplier(finalUrl);
+  const noteParts: string[] = [];
+  if (finalUrl !== url) {
+    noteParts.push(
+      productId
+        ? `link curto resolvido para aliexpress.com/item/${productId}.html`
+        : "link resolvido para a página final do produto",
+    );
+  }
+  if (apiProduct)
+    noteParts.push("importado pela API oficial do AliExpress");
+  if (parsed.notes.length > 0) noteParts.push(...parsed.notes);
+  if (parsed.photos.length > 0)
+    noteParts.push(`${parsed.photos.length} foto(s) importada(s)`);
+  if (parsed.reviewsCount > 0)
+    noteParts.push(
+      `${parsed.reviewsCount} avaliações no fornecedor (nota ${parsed.rating || "—"})`,
+    );
+  // Sem nenhum dado, a nota tem que dizer EXATAMENTE o que fazer —
+  // nunca inventar título, preço, foto ou descrição.
+  if (!parsed.title && parsed.photos.length === 0 && parsed.priceCents === 0) {
+    if (supplier === "aliexpress") {
+      noteParts.push(
+        opts.canConfigureApiKeys
+          ? "O AliExpress bloqueou a leitura automática desta página. Para importar: abra o link no navegador, copie o endereço completo (aliexpress.com/item/...) e cole aqui; ou configure as chaves da API do AliExpress em Produto & Loja → Fornecedores; ou preencha título, preço e fotos à mão no editor da página do produto."
+          : "O AliExpress bloqueou a leitura automática desta página. Para importar: abra o link no navegador, copie o endereço completo (aliexpress.com/item/...) e cole aqui; ou peça para o dono da loja configurar as chaves da API do AliExpress; ou preencha título, preço e fotos à mão no editor do seu painel de afiliado.",
+      );
+    } else {
+      noteParts.push(
+        `não foi possível ler os dados deste link — confira o link ou preencha título, preço e fotos à mão ${opts.editorHint}.`,
+      );
+    }
+  }
+  return {
+    supplier,
+    finalUrl,
+    title: parsed.title,
+    priceCents: parsed.priceCents,
+    compareAtCents: parsed.compareAtCents,
+    description: parsed.description,
+    photos: parsed.photos,
+    rating: parsed.rating,
+    reviewsCount: parsed.reviewsCount,
+    specs: parsed.specs,
+    importedReviews: parsed.importedReviews,
+    note: noteParts.join(" · "),
+  };
+}
+
 export const Actions = {
   getStore: defineAction({
     description: "Returns the public store settings and all customer reviews.",
@@ -2816,38 +3071,68 @@ export const Actions = {
           .limit(1);
         const prod = rows[0];
         if (!prod || prod.active !== 1) {
-          throw new Error("Produto não encontrado ou indisponível na vitrine.");
+          // Produto importado PELO AFILIADO: não está na vitrine — só
+          // vende pelo link dele, com o preço que ele definiu.
+          if (!affiliateUsed) {
+            throw new Error("Produto não encontrado ou indisponível na vitrine.");
+          }
+          const impRows = await db
+            .select()
+            .from(schema.affiliateImports)
+            .where(
+              and(
+                eq(schema.affiliateImports.affiliateCode, affiliateUsed),
+                eq(schema.affiliateImports.slug, wantedSlug),
+              ),
+            )
+            .limit(1);
+          const imp = impRows[0];
+          if (!imp) {
+            throw new Error("Produto não encontrado ou indisponível na vitrine.");
+          }
+          if (imp.priceCents <= 0) {
+            throw new Error(
+              "Este produto ainda está sem preço definido — o afiliado define o preço no painel dele antes de vender.",
+            );
+          }
+          productSlug = imp.slug;
+          productMarket = imp.market || "br";
+          baseUnitPrice = imp.priceCents;
+          unitPrice = imp.priceCents;
+          productTitle = imp.title;
+          productImage = parsePhotosJson(imp.photos)[0] ?? "";
+        } else {
+          if (prod.priceCents <= 0) {
+            throw new Error(
+              "Este produto ainda está sem preço definido — o dono define o preço no Admin, na seção Vitrine, antes de vender.",
+            );
+          }
+          const sellable: SellableProduct = {
+            slug: prod.slug,
+            title: prod.title,
+            subtitle: prod.subtitle,
+            basePriceCents: prod.priceCents,
+            compareAtCents: prod.compareAtCents,
+            description: prod.description,
+            photos: parsePhotosJson(prod.photos),
+            supplier: prod.supplier,
+            rating: prod.rating,
+            reviewsCount: prod.reviewsCount,
+            market: prod.market || "br",
+            language: prod.language || "auto",
+            specs: parseJsonList(prod.specs ?? "[]", isSpecItem),
+            descriptionImage: prod.descriptionImage ?? "",
+            beforeAfter: parseBeforeAfter(prod.beforeAfter ?? ""),
+            importedReviews: parseJsonList(prod.importedReviews ?? "[]", isImportedReview),
+          };
+          const applied = applyOverride(sellable, overrides.get(prod.slug));
+          productSlug = prod.slug;
+          productMarket = prod.market || "br";
+          baseUnitPrice = prod.priceCents;
+          unitPrice = applied.salePriceCents;
+          productTitle = applied.title;
+          productImage = applied.photos[0] ?? "";
         }
-        if (prod.priceCents <= 0) {
-          throw new Error(
-            "Este produto ainda está sem preço definido — o dono define o preço no Admin, na seção Vitrine, antes de vender.",
-          );
-        }
-        const sellable: SellableProduct = {
-          slug: prod.slug,
-          title: prod.title,
-          subtitle: prod.subtitle,
-          basePriceCents: prod.priceCents,
-          compareAtCents: prod.compareAtCents,
-          description: prod.description,
-          photos: parsePhotosJson(prod.photos),
-          supplier: prod.supplier,
-          rating: prod.rating,
-          reviewsCount: prod.reviewsCount,
-          market: prod.market || "br",
-          language: prod.language || "auto",
-          specs: parseJsonList(prod.specs ?? "[]", isSpecItem),
-          descriptionImage: prod.descriptionImage ?? "",
-          beforeAfter: parseBeforeAfter(prod.beforeAfter ?? ""),
-          importedReviews: parseJsonList(prod.importedReviews ?? "[]", isImportedReview),
-        };
-        const applied = applyOverride(sellable, overrides.get(prod.slug));
-        productSlug = prod.slug;
-        productMarket = prod.market || "br";
-        baseUnitPrice = prod.priceCents;
-        unitPrice = applied.salePriceCents;
-        productTitle = applied.title;
-        productImage = applied.photos[0] ?? "";
       } else {
         const applied = applyOverride(
           {
@@ -4630,22 +4915,50 @@ export const Actions = {
           feePercent: z.number(),
           clicks: z.number(),
           active: z.boolean(),
+          // Pixels próprios do afiliado (Meta, Google Ads, TikTok) que
+          // ele cola no painel dele; só valem no link dele.
+          pixels: adPixelsSchema,
         })
         .nullable(),
       totals: z.object({
         salesCount: z.number(),
         revenueCents: z.number(),
         commissionCents: z.number(),
+        // Comissão a receber (pedidos pagos, ainda não marcados como
+        // pagos pelo dono) e já paga (marcada pelo dono no Admin).
+        commissionPendingCents: z.number(),
+        commissionPaidCents: z.number(),
+        // Vendas do mês corrente (pelo mês da criação do pedido).
+        monthSalesCount: z.number(),
+        monthRevenueCents: z.number(),
+        monthCommissionCents: z.number(),
       }),
       sales: z.array(
         z.object({
           code: z.string(),
+          productTitle: z.string(),
+          productSlug: z.string(),
           totalCents: z.number(),
           commissionCents: z.number(),
           status: z.string(),
+          paymentStatus: z.string(),
+          commissionPaid: z.boolean(),
           createdAt: z.string(),
         }),
       ),
+      // Ganhos por produto vendido pelo link dele.
+      byProduct: z.array(
+        z.object({
+          slug: z.string(),
+          title: z.string(),
+          salesCount: z.number(),
+          revenueCents: z.number(),
+          commissionCents: z.number(),
+        }),
+      ),
+      // Produtos que ELE importou do fornecedor no painel dele: só
+      // dele, só vendidos pelo link dele. Não entram na vitrine do dono.
+      imports: z.array(affiliateImportShape),
       products: z.array(
         z.object({
           slug: z.string(),
@@ -4687,8 +5000,19 @@ export const Actions = {
       if (!aff || aff.approved !== 1) {
         return {
           affiliate: null,
-          totals: { salesCount: 0, revenueCents: 0, commissionCents: 0 },
+          totals: {
+            salesCount: 0,
+            revenueCents: 0,
+            commissionCents: 0,
+            commissionPendingCents: 0,
+            commissionPaidCents: 0,
+            monthSalesCount: 0,
+            monthRevenueCents: 0,
+            monthCommissionCents: 0,
+          },
           sales: [],
+          byProduct: [],
+          imports: [],
           products: [],
         };
       }
@@ -4698,18 +5022,48 @@ export const Actions = {
         .where(eq(schema.orders.affiliateCode, aff.code))
         .orderBy(desc(schema.orders.id))
         .limit(200);
-      const gainOf = (o: OrderRow): number =>
-        o.affiliateGainCents > 0
-          ? o.affiliateGainCents
-          : Math.round((o.totalCents * aff.commissionPercent) / 100);
       const sales = orderRows.map((o) => ({
         code: o.code,
+        productTitle: o.productTitle,
+        productSlug: o.productSlug,
         totalCents: o.totalCents,
-        commissionCents: gainOf(o),
+        commissionCents: affiliateGainOf(o, aff.commissionPercent),
         status: o.status,
+        paymentStatus: o.paymentStatus,
+        commissionPaid: o.commissionPaid === 1,
         createdAt: o.createdAt.toISOString(),
       }));
+      const monthStart = new Date();
+      monthStart.setUTCDate(1);
+      monthStart.setUTCHours(0, 0, 0, 0);
+      const monthRows = orderRows.filter((o) => o.createdAt >= monthStart);
+      const byProductMap = new Map<
+        string,
+        { slug: string; title: string; salesCount: number; revenueCents: number; commissionCents: number }
+      >();
+      for (const o of orderRows) {
+        const cur = byProductMap.get(o.productSlug) ?? {
+          slug: o.productSlug,
+          title: o.productTitle,
+          salesCount: 0,
+          revenueCents: 0,
+          commissionCents: 0,
+        };
+        cur.salesCount += 1;
+        cur.revenueCents += o.totalCents;
+        cur.commissionCents += affiliateGainOf(o, aff.commissionPercent);
+        byProductMap.set(o.productSlug, cur);
+      }
+      const byProduct = [...byProductMap.values()].sort(
+        (a, b) => b.revenueCents - a.revenueCents,
+      );
       const overrides = await loadAffiliateOverrides(ctx, aff.code);
+      const importRows = await db
+        .select()
+        .from(schema.affiliateImports)
+        .where(eq(schema.affiliateImports.affiliateCode, aff.code))
+        .orderBy(desc(schema.affiliateImports.id))
+        .limit(100);
       const sellable = await listSellableProducts(ctx, s);
       const products = sellable.map((p) => {
         const applied = applyOverride(p, overrides.get(p.slug));
@@ -4752,15 +5106,373 @@ export const Actions = {
           feePercent: s.feePercent,
           clicks: aff.clicks,
           active: aff.active === 1,
+          pixels: {
+            metaPixelId: aff.metaPixelId,
+            googleAdsId: aff.googleAdsId,
+            tiktokPixelId: aff.tiktokPixelId,
+          },
         },
         totals: {
           salesCount: sales.length,
           revenueCents: sales.reduce((a, x) => a + x.totalCents, 0),
           commissionCents: sales.reduce((a, x) => a + x.commissionCents, 0),
+          commissionPendingCents: orderRows
+            .filter((o) => isCommissionPending(o))
+            .reduce((a, o) => a + affiliateGainOf(o, aff.commissionPercent), 0),
+          commissionPaidCents: orderRows
+            .filter((o) => o.commissionPaid === 1)
+            .reduce((a, o) => a + affiliateGainOf(o, aff.commissionPercent), 0),
+          monthSalesCount: monthRows.length,
+          monthRevenueCents: monthRows.reduce((a, o) => a + o.totalCents, 0),
+          monthCommissionCents: monthRows.reduce(
+            (a, o) => a + affiliateGainOf(o, aff.commissionPercent),
+            0,
+          ),
         },
         sales: sales.slice(0, 50),
+        byProduct,
+        imports: importRows.map(toAffiliateImport),
         products,
       };
+    },
+  }),
+
+  getAffiliatePixels: defineAction({
+    description:
+      "Pixels próprios de um afiliado (Meta, Google Ads, TikTok), para carregar nas páginas de venda abertas pelo link dele (?ref=CÓDIGO), junto com os pixels da loja. Só devolve os IDs de afiliado aprovado e ativo — de qualquer outro código, devolve os três vazios e nada é carregado.",
+    request: z.object({ code: z.string().trim().min(2).max(40) }),
+    response: z.object({ pixels: adPixelsSchema }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const rows = await db
+        .select()
+        .from(schema.affiliates)
+        .where(eq(schema.affiliates.code, args.code.trim().toUpperCase()))
+        .limit(1);
+      const aff = rows[0];
+      if (!aff || aff.approved !== 1 || aff.active !== 1) {
+        return { pixels: { ...DEFAULT_AD_PIXELS } };
+      }
+      return {
+        pixels: {
+          metaPixelId: aff.metaPixelId,
+          googleAdsId: aff.googleAdsId,
+          tiktokPixelId: aff.tiktokPixelId,
+        },
+      };
+    },
+  }),
+
+  saveAffiliatePixels: defineAction({
+    description:
+      "Salva os pixels próprios do afiliado (Meta Pixel, Google Ads e TikTok Ads) no painel dele. Só o próprio afiliado, com o código dele, pode salvar — nunca o Admin nem outro afiliado. IDs inválidos são rejeitados com a mesma validação dos pixels da loja; vazio = pixel desligado.",
+    request: z.object({
+      code: z.string().trim().min(2).max(40),
+      metaPixelId: z.string().max(30).default(""),
+      googleAdsId: z.string().max(30).default(""),
+      tiktokPixelId: z.string().max(30).default(""),
+    }),
+    response: okResponse,
+    async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
+      const db = ctx.db<typeof schema>();
+      const code = args.code.trim().toUpperCase();
+      const rows = await db
+        .select()
+        .from(schema.affiliates)
+        .where(eq(schema.affiliates.code, code))
+        .limit(1);
+      const aff = rows[0];
+      if (!aff || aff.approved !== 1) {
+        throw new Error("Código de afiliado não encontrado.");
+      }
+      const pixels = {
+        metaPixelId: args.metaPixelId.trim(),
+        googleAdsId: args.googleAdsId.trim(),
+        tiktokPixelId: args.tiktokPixelId.trim(),
+      };
+      const err = validateAdPixels(pixels);
+      if (err) throw new Error(err);
+      await db
+        .update(schema.affiliates)
+        .set(pixels)
+        .where(eq(schema.affiliates.id, aff.id));
+      return { ok: true };
+    },
+  }),
+
+  importAffiliateProduct: defineAction({
+    description:
+      "O afiliado importa um produto do fornecedor (AliExpress, CJ Dropshipping ou qualquer link) no painel dele: lê a página do produto (fotos, descrição, características, avaliações, preço) exatamente como a importação do Admin. O produto é SÓ DELE — entra na lista dele com a página própria dele e só vende pelo link dele (?ref=CÓDIGO); nunca entra na vitrine do Flavio nem no Admin como produto dele. Se o fornecedor bloquear a leitura, o campo fica pendente e o afiliado completa à mão no editor dele, sem inventar dados.",
+    request: z.object({
+      code: z.string().trim().min(2).max(40),
+      url: z.string().trim().url().max(2000),
+      market: z.enum(["br", "intl", "both"]).default("br"),
+      language: z.enum(["auto", "en", "es"]).default("auto"),
+    }),
+    response: z.object({ product: affiliateImportShape }),
+    async handler(ctx, args) {
+      const s = await loadSettings(ctx);
+      const db = ctx.db<typeof schema>();
+      const code = args.code.trim().toUpperCase();
+      const affRows = await db
+        .select()
+        .from(schema.affiliates)
+        .where(eq(schema.affiliates.code, code))
+        .limit(1);
+      const aff = affRows[0];
+      if (!aff || aff.approved !== 1) {
+        throw new Error("Código de afiliado não encontrado.");
+      }
+      const url = args.url.trim();
+      // O mesmo link nunca é importado duas vezes PELO MESMO afiliado
+      // (outro afiliado pode importar o mesmo produto para ele). Uma
+      // importação que voltou VAZIA é refeita, como no Admin.
+      const isEmptyRow = (row: AffiliateImportRow): boolean =>
+        row.title === "Produto importado (sem título)" &&
+        row.priceCents === 0 &&
+        parsePhotosJson(row.photos).length === 0;
+      {
+        const existing = await db
+          .select()
+          .from(schema.affiliateImports)
+          .where(
+            and(
+              eq(schema.affiliateImports.affiliateCode, code),
+              eq(schema.affiliateImports.sourceUrl, url),
+            ),
+          )
+          .limit(1);
+        if (existing[0]) {
+          if (!isEmptyRow(existing[0])) {
+            return { product: toAffiliateImport(existing[0]) };
+          }
+          await db
+            .delete(schema.affiliateImports)
+            .where(eq(schema.affiliateImports.id, existing[0].id));
+        }
+      }
+      const fetched = await fetchSupplierProduct(s, url, args.market, args.language, {
+        editorHint: "no editor do seu painel de afiliado",
+        canConfigureApiKeys: false,
+      });
+      const finalUrl = fetched.finalUrl;
+      if (finalUrl !== url) {
+        const existingFinal = await db
+          .select()
+          .from(schema.affiliateImports)
+          .where(
+            and(
+              eq(schema.affiliateImports.affiliateCode, code),
+              eq(schema.affiliateImports.sourceUrl, finalUrl),
+            ),
+          )
+          .limit(1);
+        if (existingFinal[0]) {
+          if (!isEmptyRow(existingFinal[0])) {
+            return { product: toAffiliateImport(existingFinal[0]) };
+          }
+          await db
+            .delete(schema.affiliateImports)
+            .where(eq(schema.affiliateImports.id, existingFinal[0].id));
+        }
+      }
+      const slug = await uniqueAffiliateImportSlug(
+        ctx,
+        code,
+        fetched.title || "Produto importado",
+      );
+      const inserted = await db
+        .insert(schema.affiliateImports)
+        .values({
+          affiliateCode: code,
+          slug,
+          supplier: fetched.supplier,
+          sourceUrl: finalUrl,
+          title: fetched.title || "Produto importado (sem título)",
+          priceCents: fetched.priceCents,
+          compareAtCents: fetched.compareAtCents,
+          description: fetched.description,
+          photos: JSON.stringify(fetched.photos),
+          rating: fetched.rating,
+          reviewsCount: fetched.reviewsCount,
+          note: fetched.note,
+          market: args.market,
+          language: args.language,
+          specs: JSON.stringify(fetched.specs),
+          descriptionImage: "",
+          beforeAfter: "",
+          importedReviews: JSON.stringify(fetched.importedReviews),
+        })
+        .returning();
+      const row = inserted[0];
+      if (!row) throw new Error("Não foi possível salvar o produto importado.");
+      ctx.invalidateQueries();
+      return { product: toAffiliateImport(row) };
+    },
+  }),
+
+  saveAffiliateImport: defineAction({
+    description:
+      "O afiliado edita a página do produto que ELE importou (preço, título, descrição, fotos, imagem de descrição, Antes e Depois). Só a cópia dele muda — nunca o produto do dono nem o de outro afiliado. O preço vazio/zero deixa o produto como 'Preço em definição' com o checkout bloqueado até ele definir o preço.",
+    request: z.object({
+      code: z.string().trim().min(2).max(40),
+      slug: z.string().trim().min(1).max(80),
+      priceCents: z.number().int().min(0).max(100_000_000).nullable(),
+      title: z.string().max(200).default(""),
+      description: z.string().max(4000).default(""),
+      photos: z.array(z.string().max(2000)).max(20).default([]),
+      descriptionImage: z.string().max(2000).default(""),
+      beforeAfter: beforeAfterShape.nullable().default(null),
+    }),
+    response: okResponse,
+    async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
+      const db = ctx.db<typeof schema>();
+      const code = args.code.trim().toUpperCase();
+      const rows = await db
+        .select()
+        .from(schema.affiliateImports)
+        .where(
+          and(
+            eq(schema.affiliateImports.affiliateCode, code),
+            eq(schema.affiliateImports.slug, args.slug.trim()),
+          ),
+        )
+        .limit(1);
+      const row = rows[0];
+      if (!row) throw new Error("Produto importado não encontrado.");
+      // A busca por (código do afiliado, slug) já garante que a linha é
+      // deste afiliado — nenhum outro afiliado nem o dono é tocado.
+      await db
+        .update(schema.affiliateImports)
+        .set({
+          priceCents: args.priceCents ?? 0,
+          title: args.title.trim() || row.title,
+          description: args.description,
+          photos: JSON.stringify(args.photos.filter((u) => u.trim())),
+          descriptionImage: args.descriptionImage.trim(),
+          beforeAfter: args.beforeAfter
+            ? JSON.stringify(args.beforeAfter)
+            : "",
+        })
+        .where(eq(schema.affiliateImports.id, row.id));
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  deleteAffiliateImport: defineAction({
+    description:
+      "O afiliado exclui um produto que ELE importou. Só a cópia dele é excluída — nada do dono nem de outro afiliado é tocado.",
+    request: z.object({
+      code: z.string().trim().min(2).max(40),
+      slug: z.string().trim().min(1).max(80),
+    }),
+    response: okResponse,
+    async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
+      const db = ctx.db<typeof schema>();
+      const code = args.code.trim().toUpperCase();
+      const rows = await db
+        .select({ id: schema.affiliateImports.id })
+        .from(schema.affiliateImports)
+        .where(
+          and(
+            eq(schema.affiliateImports.affiliateCode, code),
+            eq(schema.affiliateImports.slug, args.slug.trim()),
+          ),
+        )
+        .limit(1);
+      if (!rows[0]) throw new Error("Produto importado não encontrado.");
+      await db
+        .delete(schema.affiliateImports)
+        .where(eq(schema.affiliateImports.id, rows[0].id));
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  listAffiliateSales: defineAction({
+    description:
+      "Vendas de um afiliado para o Admin (PIN required): código do pedido, produto, total, comissão, status do pagamento e se a comissão já foi paga — é aqui que o dono marca cada comissão como paga.",
+    request: z.object({
+      pin: z.string().min(1).max(40),
+      code: z.string().trim().min(2).max(40),
+    }),
+    response: z.object({
+      sales: z.array(
+        z.object({
+          code: z.string(),
+          productTitle: z.string(),
+          productSlug: z.string(),
+          totalCents: z.number(),
+          commissionCents: z.number(),
+          status: z.string(),
+          paymentStatus: z.string(),
+          commissionPaid: z.boolean(),
+          createdAt: z.string(),
+        }),
+      ),
+    }),
+    async handler(ctx, args) {
+      const s = await loadSettings(ctx);
+      assertAdmin(s, args.pin);
+      const db = ctx.db<typeof schema>();
+      const affRows = await db
+        .select()
+        .from(schema.affiliates)
+        .where(eq(schema.affiliates.code, args.code.trim().toUpperCase()))
+        .limit(1);
+      const aff = affRows[0];
+      if (!aff) throw new Error("Afiliado não encontrado.");
+      const orderRows = await db
+        .select()
+        .from(schema.orders)
+        .where(eq(schema.orders.affiliateCode, aff.code))
+        .orderBy(desc(schema.orders.id))
+        .limit(200);
+      return {
+        sales: orderRows.map((o) => ({
+          code: o.code,
+          productTitle: o.productTitle,
+          productSlug: o.productSlug,
+          totalCents: o.totalCents,
+          commissionCents: affiliateGainOf(o, aff.commissionPercent),
+          status: o.status,
+          paymentStatus: o.paymentStatus,
+          commissionPaid: o.commissionPaid === 1,
+          createdAt: o.createdAt.toISOString(),
+        })),
+      };
+    },
+  }),
+
+  setAffiliateCommissionPaid: defineAction({
+    description:
+      "Marca a comissão de um pedido de afiliado como paga (ou volta para a receber) — Admin (PIN required). O afiliado vê a mudança no painel dele na hora.",
+    request: z.object({
+      pin: z.string().min(1).max(40),
+      orderCode: z.string().trim().min(3).max(40),
+      paid: z.boolean(),
+    }),
+    response: okResponse,
+    async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
+      const s = await loadSettings(ctx);
+      assertAdmin(s, args.pin);
+      const db = ctx.db<typeof schema>();
+      const rows = await db
+        .select()
+        .from(schema.orders)
+        .where(eq(schema.orders.code, args.orderCode.trim().toUpperCase()))
+        .limit(1);
+      const order = rows[0];
+      if (!order) throw new Error("Pedido não encontrado.");
+      if (!order.affiliateCode) {
+        throw new Error("Este pedido não foi feito pelo link de um afiliado.");
+      }
+      await db
+        .update(schema.orders)
+        .set({ commissionPaid: args.paid ? 1 : 0 })
+        .where(eq(schema.orders.id, order.id));
+      return { ok: true };
     },
   }),
 
@@ -4856,19 +5568,51 @@ export const Actions = {
         .select({
           affiliateCode: schema.orders.affiliateCode,
           totalCents: schema.orders.totalCents,
+          affiliateGainCents: schema.orders.affiliateGainCents,
+          paymentStatus: schema.orders.paymentStatus,
+          commissionPaid: schema.orders.commissionPaid,
         })
         .from(schema.orders)
         .limit(2000);
-      const stats = new Map<string, { count: number; revenue: number }>();
+      const commissionByCode = new Map(
+        affs.map((a) => [a.code, a.commissionPercent] as const),
+      );
+      const stats = new Map<
+        string,
+        {
+          count: number;
+          revenue: number;
+          commission: number;
+          pending: number;
+          paid: number;
+        }
+      >();
       for (const o of orderRows) {
         if (!o.affiliateCode) continue;
-        const cur = stats.get(o.affiliateCode) ?? { count: 0, revenue: 0 };
+        const pct = commissionByCode.get(o.affiliateCode) ?? 10;
+        const gain = affiliateGainOf(o, pct);
+        const cur = stats.get(o.affiliateCode) ?? {
+          count: 0,
+          revenue: 0,
+          commission: 0,
+          pending: 0,
+          paid: 0,
+        };
         cur.count += 1;
         cur.revenue += o.totalCents;
+        cur.commission += gain;
+        if (o.commissionPaid === 1) cur.paid += gain;
+        else if (o.paymentStatus === "aprovado") cur.pending += gain;
         stats.set(o.affiliateCode, cur);
       }
       const toAdmin = (a: AffiliateRow): z.infer<typeof affiliateAdminShape> => {
-        const st = stats.get(a.code) ?? { count: 0, revenue: 0 };
+        const st = stats.get(a.code) ?? {
+          count: 0,
+          revenue: 0,
+          commission: 0,
+          pending: 0,
+          paid: 0,
+        };
         return {
           id: a.id,
           code: a.code,
@@ -4881,7 +5625,9 @@ export const Actions = {
           pending: a.approved !== 1,
           salesCount: st.count,
           revenueCents: st.revenue,
-          commissionCents: Math.round((st.revenue * a.commissionPercent) / 100),
+          commissionCents: st.commission,
+          commissionPendingCents: st.pending,
+          commissionPaidCents: st.paid,
           createdAt: a.createdAt.toISOString(),
         };
       };
@@ -5205,6 +5951,7 @@ export const Actions = {
     },
   }),
 
+
   importProduct: defineAction({
     description:
       "Imports a supplier product by link: fetches the product page (AliExpress, CJ Dropshipping, Dropi or any store link) and extracts title, photos, price, description and rating into the imported-products list (PIN required).",
@@ -5224,7 +5971,6 @@ export const Actions = {
       const s = await loadSettings(ctx);
       assertAdmin(s, args.pin);
       const url = args.url.trim();
-      const supplierGuess = detectSupplier(url);
       // O mesmo link nunca é importado duas vezes: devolve o produto que
       // já está na lista, sem duplicar e sem tocar em nenhum outro. MAS
       // uma importação que voltou VAZIA (sem título, sem preço e sem
@@ -5249,18 +5995,11 @@ export const Actions = {
             .where(eq(schema.importedProducts.id, row.id));
         }
       }
-      // Resolve o link (curto ou não) até a URL final do produto, com
-      // pote de cookies — é o passo que faltava para os links curtos
-      // a.aliexpress.com, que morrem no meio da cadeia de redirecionamento.
-      const resolved = await resolveImportUrl(url);
-      const finalUrl = resolved.finalUrl;
-      const productId =
-        resolved.productId || extractAliExpressProductId(url);
-      // O fornecedor é detectado também na URL final: um link curto de
-      // outro encurtador (ex.: bit.ly) só revela o AliExpress depois de
-      // resolvido.
-      const isAliExpress =
-        supplierGuess === "aliexpress" || detectSupplier(finalUrl) === "aliexpress";
+      const fetched = await fetchSupplierProduct(s, url, args.market, args.language, {
+        editorHint: "no editor da página do produto",
+        canConfigureApiKeys: true,
+      });
+      const finalUrl = fetched.finalUrl;
       // Se o mesmo produto já foi importado pela URL final (ex.: o dono
       // colou primeiro o link curto e agora o link completo), usa o
       // registro que já existe em vez de duplicar.
@@ -5283,135 +6022,29 @@ export const Actions = {
             .where(eq(schema.importedProducts.id, row.id));
         }
       }
-      // 1) API oficial do AliExpress primeiro, quando as chaves estão
-      // salvas no Admin (Produto & Loja → Fornecedores).
-      let apiProduct: AliExpressApiProduct | null = null;
-      if (isAliExpress && productId) {
-        apiProduct = await fetchAliExpressOfficialProduct(
-          s,
-          productId,
-          args.market,
-          args.language,
-        );
-      }
-      // 2) Página final do produto. Se ela veio bloqueada (anti-robô) e
-      // temos o ID do produto, tenta a versão móvel, que é mais leve.
-      let html = resolved.blocked ? "" : resolved.html;
-      let pageUrl = finalUrl;
-      if (
-        !apiProduct &&
-        resolved.blocked &&
-        productId &&
-        isAliExpress
-      ) {
-        const mobile = await resolveImportUrl(
-          `https://m.aliexpress.com/item/${productId}.html`,
-        );
-        if (!mobile.blocked && mobile.html) {
-          html = mobile.html;
-          pageUrl = mobile.finalUrl;
-        }
-      }
-      const parsed = html
-        ? parseProductPage(html.slice(0, 2_000_000), pageUrl)
-        : {
-            title: "",
-            description: "",
-            photos: [] as string[],
-            priceCents: 0,
-            compareAtCents: 0,
-            rating: "",
-            reviewsCount: 0,
-            specs: [] as SpecItem[],
-            importedReviews: [] as ImportedReview[],
-            notes: [] as string[],
-          };
-      // 3) JSON embutido da página (window.runParams) preenche — e, para
-      // o AliExpress, CORRIGE — o que o JSON-LD/metadados trouxeram: o
-      // runParams é onde o AliExpress guarda título, fotos, preço e
-      // características quando a página carrega, enquanto o <title> da
-      // página é só "AliExpress" e os metadados costumam vir vazios.
-      if (html && isAliExpress) {
-        const rp = parseAliExpressRunParams(html);
-        if (rp.title) parsed.title = rp.title;
-        if (rp.photos.length > 0) parsed.photos = rp.photos;
-        if (rp.priceCents > 0) parsed.priceCents = rp.priceCents;
-        if (rp.compareAtCents > 0) parsed.compareAtCents = rp.compareAtCents;
-        if (rp.specs.length > 0) parsed.specs = rp.specs;
-        if (rp.rating) parsed.rating = rp.rating;
-        if (rp.reviewsCount > 0) parsed.reviewsCount = rp.reviewsCount;
-        if (!parsed.description && rp.descriptionUrl) {
-          const desc = await fetchAliExpressDescription(
-            rp.descriptionUrl,
-            resolved.jar,
-          );
-          if (desc) parsed.description = desc;
-        }
-      }
-      // A API oficial é a fonte mais confiável quando respondeu: título,
-      // fotos e preço vêm dela, e descrição/características/avaliações
-      // continuam vindo da página, quando a página carregou.
-      if (apiProduct) {
-        parsed.title = apiProduct.title;
-        parsed.photos = apiProduct.photos;
-        parsed.priceCents = apiProduct.priceCents;
-        parsed.compareAtCents = apiProduct.compareAtCents;
-        if (apiProduct.rating) parsed.rating = apiProduct.rating;
-      }
-      const supplier = detectSupplier(finalUrl);
-      const noteParts: string[] = [];
-      if (finalUrl !== url) {
-        noteParts.push(
-          productId
-            ? `link curto resolvido para aliexpress.com/item/${productId}.html`
-            : "link resolvido para a página final do produto",
-        );
-      }
-      if (apiProduct)
-        noteParts.push("importado pela API oficial do AliExpress");
-      if (parsed.notes.length > 0) noteParts.push(...parsed.notes);
-      if (parsed.photos.length > 0)
-        noteParts.push(`${parsed.photos.length} foto(s) importada(s)`);
-      if (parsed.reviewsCount > 0)
-        noteParts.push(
-          `${parsed.reviewsCount} avaliações no fornecedor (nota ${parsed.rating || "—"})`,
-        );
-      // Sem nenhum dado, a nota tem que dizer EXATAMENTE o que fazer —
-      // nunca inventar título, preço, foto ou descrição.
-      if (!parsed.title && parsed.photos.length === 0 && parsed.priceCents === 0) {
-        if (supplier === "aliexpress") {
-          noteParts.push(
-            "O AliExpress bloqueou a leitura automática desta página. Para importar: abra o link no navegador, copie o endereço completo (aliexpress.com/item/...) e cole aqui; ou configure as chaves da API do AliExpress em Produto & Loja → Fornecedores; ou preencha título, preço e fotos à mão no editor da página do produto.",
-          );
-        } else {
-          noteParts.push(
-            "não foi possível ler os dados deste link — confira o link ou preencha título, preço e fotos à mão no editor da página do produto.",
-          );
-        }
-      }
       const db = ctx.db<typeof schema>();
       const inserted = await db
         .insert(schema.importedProducts)
         .values({
-          supplier,
+          supplier: fetched.supplier,
           // Guarda a URL FINAL resolvida (não o link curto): é ela que
           // aponta para a página real do produto.
           sourceUrl: finalUrl,
-          title: parsed.title || "Produto importado (sem título)",
-          priceCents: parsed.priceCents,
-          compareAtCents: parsed.compareAtCents,
-          description: parsed.description,
-          photos: JSON.stringify(parsed.photos),
-          rating: parsed.rating,
-          reviewsCount: parsed.reviewsCount,
+          title: fetched.title || "Produto importado (sem título)",
+          priceCents: fetched.priceCents,
+          compareAtCents: fetched.compareAtCents,
+          description: fetched.description,
+          photos: JSON.stringify(fetched.photos),
+          rating: fetched.rating,
+          reviewsCount: fetched.reviewsCount,
           status: "importado",
-          note: noteParts.join(" · "),
+          note: fetched.note,
           market: args.market,
           language: args.language,
-          specs: JSON.stringify(parsed.specs),
+          specs: JSON.stringify(fetched.specs),
           descriptionImage: "",
           beforeAfter: "",
-          importedReviews: JSON.stringify(parsed.importedReviews),
+          importedReviews: JSON.stringify(fetched.importedReviews),
         })
         .returning();
       const row = inserted[0];
@@ -5531,13 +6164,6 @@ export const Actions = {
     async handler(ctx, args) {
       const s = await loadSettings(ctx);
       const db = ctx.db<typeof schema>();
-      const rows = await db
-        .select()
-        .from(schema.catalogProducts)
-        .where(eq(schema.catalogProducts.slug, args.slug.trim()))
-        .limit(1);
-      const prod = rows[0];
-      if (!prod || prod.active !== 1) return { product: null };
       let affiliateCode = "";
       let commissionPercent = s.defaultCommissionPercent;
       if (args.refCode.trim()) {
@@ -5553,6 +6179,61 @@ export const Actions = {
           commissionPercent = aff[0].commissionPercent;
         }
       }
+      // Produto importado PELO AFILIADO: só existe no link dele — sem
+      // ref válido, ele não aparece (não está na vitrine nem na loja).
+      // A linha JÁ É a cópia dele (preço/título/fotos dele), então não
+      // há override: o preço dele é o preço de venda.
+      // Checado ANTES do catálogo: o produto do afiliado não está no
+      // catálogo do dono, e o retorno nulo de lá o esconderia.
+      if (affiliateCode) {
+        const impRows = await db
+          .select()
+          .from(schema.affiliateImports)
+          .where(
+            and(
+              eq(schema.affiliateImports.affiliateCode, affiliateCode),
+              eq(schema.affiliateImports.slug, args.slug.trim()),
+            ),
+          )
+          .limit(1);
+        const imp = impRows[0];
+        if (imp) {
+          return {
+            product: {
+              slug: imp.slug,
+              supplier: imp.supplier,
+              title: imp.title,
+              subtitle: "",
+              basePriceCents: imp.priceCents,
+              priceCents: imp.priceCents,
+              compareAtCents: imp.compareAtCents,
+              description: imp.description,
+              photos: parsePhotosJson(imp.photos),
+              rating: imp.rating,
+              reviewsCount: imp.reviewsCount,
+              affiliateCode,
+              commissionPercent,
+              feePercent: s.feePercent,
+              market: imp.market || "br",
+              language: imp.language || "auto",
+              specs: parseJsonList(imp.specs ?? "[]", isSpecItem),
+              descriptionImage: imp.descriptionImage ?? "",
+              beforeAfter: parseBeforeAfter(imp.beforeAfter ?? ""),
+              importedReviews: parseJsonList(
+                imp.importedReviews ?? "[]",
+                isImportedReview,
+              ),
+            },
+          };
+        }
+      }
+      const rows = await db
+        .select()
+        .from(schema.catalogProducts)
+        .where(eq(schema.catalogProducts.slug, args.slug.trim()))
+        .limit(1);
+      const prod = rows[0];
+      if (!prod || prod.active !== 1) return { product: null };
       const sellable: SellableProduct = {
         slug: prod.slug,
         title: prod.title,

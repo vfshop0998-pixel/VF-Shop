@@ -1760,6 +1760,129 @@ function CopyTextButton({ text, label }: { text: string; label: string }) {
 
 type AffiliateAdmin = ApiResponse<typeof api, "listAffiliates">["affiliates"][number];
 
+/**
+ * Vendas e comissões de UM afiliado no Admin: o dono vê cada venda
+ * (produto, total, comissão, pagamento) e marca a comissão como paga —
+ * o afiliado vê a mudança no painel dele na hora (a receber × já paga).
+ */
+function AffiliateSalesAdmin({
+  pin,
+  affiliate,
+}: {
+  pin: string;
+  affiliate: AffiliateAdmin;
+}) {
+  const { t, dateTime } = useLocale();
+  const queryClient = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [msg, setMsg] = useState("");
+  const sales = useQuery({
+    queryKey: ["admin-affiliate-sales", pin, affiliate.code],
+    queryFn: () => api.listAffiliateSales({ pin, code: affiliate.code }),
+    enabled: open,
+  });
+  const markPaid = useMutation({
+    mutationFn: (v: { orderCode: string; paid: boolean }) =>
+      api.setAffiliateCommissionPaid({ pin, ...v }),
+    onSuccess: (_r, v) => {
+      setMsg(
+        v.paid ? t("admin.affPaidMarked") : t("admin.affPaidUnmarked"),
+      );
+      void queryClient.invalidateQueries({
+        queryKey: ["admin-affiliate-sales"],
+      });
+      void queryClient.invalidateQueries({ queryKey: ["admin-affiliates"] });
+    },
+    onError: (e) =>
+      setMsg(e instanceof Error ? e.message : t("admin.affPaidError")),
+  });
+
+  return (
+    <div className="mt-3 rounded-xl border border-[var(--border)]">
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        className="flex w-full items-center justify-between px-4 py-3 text-left text-sm font-bold"
+      >
+        <span>
+          {t("admin.affSalesTitle")} · {t("admin.affPendingLabel")}{" "}
+          {fmtBRL(affiliate.commissionPendingCents)} ·{" "}
+          {t("admin.affPaidLabel")} {fmtBRL(affiliate.commissionPaidCents)}
+        </span>
+        <span className="text-[var(--accent)]">{open ? "▲" : "▼"}</span>
+      </button>
+      {open && (
+        <div className="border-t border-[var(--border)] px-4 py-3">
+          {sales.isPending && (
+            <p className="py-2 text-sm text-[var(--dim)]">{t("admin.affLoading")}</p>
+          )}
+          {sales.isError && (
+            <p role="alert" className="rounded-xl bg-red-50 px-4 py-2.5 text-sm font-semibold text-red-700">
+              {t("admin.affError")}
+            </p>
+          )}
+          {sales.data && sales.data.sales.length === 0 && (
+            <p className="py-2 text-sm text-[var(--dim)]">
+              {t("admin.affSalesEmpty")}
+            </p>
+          )}
+          <ul className="divide-y divide-[var(--border)]">
+            {sales.data?.sales.map((s) => (
+              <li key={s.code} className="flex flex-wrap items-center gap-2 py-3">
+                <div className="min-w-0 flex-1">
+                  <p className="font-display font-extrabold">{s.code}</p>
+                  <p className="truncate text-sm">{s.productTitle}</p>
+                  <p className="text-xs text-[var(--dim)]">
+                    {dateTime(s.createdAt)} ·{" "}
+                    {s.paymentStatus === "aprovado"
+                      ? t("admin.affPaymentApproved")
+                      : s.paymentStatus === "aguardando"
+                        ? t("admin.affPaymentWaiting")
+                        : s.paymentStatus}
+                  </p>
+                </div>
+                <p className="text-sm font-semibold">{fmtBRL(s.totalCents)}</p>
+                <p className="rounded-full bg-emerald-50 px-2.5 py-1 text-sm font-bold text-emerald-700">
+                  + {fmtBRL(s.commissionCents)}
+                </p>
+                <span
+                  className={`rounded-full px-2.5 py-1 text-xs font-bold ${
+                    s.commissionPaid
+                      ? "bg-emerald-100 text-emerald-800"
+                      : "bg-amber-50 text-amber-800"
+                  }`}
+                >
+                  {s.commissionPaid
+                    ? t("admin.affPaidTag")
+                    : t("admin.affPendingTag2")}
+                </span>
+                <button
+                  type="button"
+                  disabled={markPaid.isPending}
+                  onClick={() =>
+                    markPaid.mutate({
+                      orderCode: s.code,
+                      paid: !s.commissionPaid,
+                    })
+                  }
+                  className="min-h-9 rounded-full border-2 border-[var(--accent)] px-3 text-xs font-bold text-[var(--accent)] disabled:opacity-50"
+                >
+                  {s.commissionPaid
+                    ? t("admin.affUnmarkPaid")
+                    : t("admin.affMarkPaid")}
+                </button>
+              </li>
+            ))}
+          </ul>
+          {msg && (
+            <p className="mt-2 text-sm font-semibold text-emerald-700">{msg}</p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function AffiliatesPanel({ pin }: { pin: string }) {
   const { t } = useLocale();
   const queryClient = useQueryClient();
@@ -1982,6 +2105,9 @@ function AffiliatesPanel({ pin }: { pin: string }) {
                   <strong>#/?ref={a.code}</strong> — funciona em posts, stories, anúncios e
                   tráfego pago. Painel do afiliado: endereço da loja + <strong>#/afiliado/{a.code}</strong>.
                 </p>
+              )}
+              {!a.pending && a.salesCount > 0 && (
+                <AffiliateSalesAdmin pin={pin} affiliate={a} />
               )}
             </article>
           ))}

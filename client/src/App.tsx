@@ -69,10 +69,34 @@ export function App() {
     googleAdsId: "",
     tiktokPixelId: "",
   };
+  // Pixels do afiliado do link (?ref=CÓDIGO): quando o visitante chega
+  // pelo link de um afiliado, os pixels DELE também carregam nas
+  // páginas de venda (junto com os da loja) — PageView, Lead e
+  // Purchase vão para os dois. Sem ref, só os da loja. O código fica
+  // guardado em localStorage (vf-ref) pela sessão inteira da compra.
+  const refCode = (() => {
+    try {
+      return localStorage.getItem("vf-ref") ?? "";
+    } catch {
+      return "";
+    }
+  })();
+  const affPixelsQuery = useQuery({
+    queryKey: ["affiliate-pixels", refCode],
+    queryFn: () => api.getAffiliatePixels({ code: refCode }),
+    enabled: refCode.trim().length >= 2,
+    staleTime: 5 * 60_000,
+  });
+  const affPixels: AdPixels = affPixelsQuery.data?.pixels ?? {
+    metaPixelId: "",
+    googleAdsId: "",
+    tiktokPixelId: "",
+  };
+  const allPixels: AdPixels[] = [pixels, affPixels];
   useEffect(() => {
-    if (store.data) trackPageView(pixels);
+    if (store.data) trackPageView(allPixels);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [route, store.data?.settings.adPixels?.metaPixelId, store.data?.settings.adPixels?.googleAdsId, store.data?.settings.adPixels?.tiktokPixelId]);
+  }, [route, store.data?.settings.adPixels?.metaPixelId, store.data?.settings.adPixels?.googleAdsId, store.data?.settings.adPixels?.tiktokPixelId, affPixels.metaPixelId, affPixels.googleAdsId, affPixels.tiktokPixelId]);
 
   let content: ReactNode;
   if (route.startsWith("#/admin")) {
@@ -139,9 +163,9 @@ export function App() {
         <>
           {store.data.settings.showWelcomePopup &&
             (route === "#/" || route.startsWith("#/produto/")) && (
-              <WelcomePopup pixels={pixels} />
+              <WelcomePopup pixels={allPixels} />
             )}
-          <CookieBanner pixels={pixels} />
+          <CookieBanner pixels={allPixels} />
         </>
       ) : null}
     </LocaleProvider>

@@ -91,6 +91,13 @@ CREATE UNIQUE INDEX IF NOT EXISTS affiliates_code_unique ON affiliates (code);
 -- existiam foram criados pelo Flavio no Admin, então já são aprovados.
 ALTER TABLE affiliates ADD COLUMN IF NOT EXISTS approved integer NOT NULL DEFAULT 0;
 UPDATE affiliates SET approved = 1 WHERE active = 1 AND approved = 0;
+-- Pixels próprios do afiliado (2026-12-09): Meta, Google Ads e TikTok
+-- que ele cola no painel dele; só carregam nas vendas pelo link dele.
+ALTER TABLE affiliates ADD COLUMN IF NOT EXISTS meta_pixel_id text NOT NULL DEFAULT '';
+ALTER TABLE affiliates ADD COLUMN IF NOT EXISTS google_ads_id text NOT NULL DEFAULT '';
+ALTER TABLE affiliates ADD COLUMN IF NOT EXISTS tiktok_pixel_id text NOT NULL DEFAULT '';
+-- Comissão do afiliado já paga pelo dono (0 = a receber, 1 = paga).
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS commission_paid integer NOT NULL DEFAULT 0;
 
 CREATE TABLE IF NOT EXISTS imported_products (
   id serial PRIMARY KEY,
@@ -170,6 +177,34 @@ ALTER TABLE affiliate_products ADD COLUMN IF NOT EXISTS custom_photos text NOT N
 ALTER TABLE affiliate_products ADD COLUMN IF NOT EXISTS custom_description_image text NOT NULL DEFAULT '';
 ALTER TABLE affiliate_products ADD COLUMN IF NOT EXISTS custom_before_after text NOT NULL DEFAULT '';
 
+-- Produtos importados PELO AFILIADO no painel dele (2026-12-09): só
+-- dele, só vendidos pelo link dele (?ref=CÓDIGO). Nunca entram na
+-- vitrine do Flavio nem no Admin como produto dele.
+CREATE TABLE IF NOT EXISTS affiliate_imports (
+  id serial PRIMARY KEY,
+  affiliate_code text NOT NULL,
+  slug text NOT NULL,
+  supplier text NOT NULL DEFAULT '',
+  source_url text NOT NULL,
+  title text NOT NULL DEFAULT '',
+  price_cents integer NOT NULL DEFAULT 0,
+  compare_at_cents integer NOT NULL DEFAULT 0,
+  description text NOT NULL DEFAULT '',
+  photos text NOT NULL DEFAULT '[]',
+  rating text NOT NULL DEFAULT '',
+  reviews_count integer NOT NULL DEFAULT 0,
+  note text NOT NULL DEFAULT '',
+  specs text NOT NULL DEFAULT '[]',
+  description_image text NOT NULL DEFAULT '',
+  before_after text NOT NULL DEFAULT '',
+  imported_reviews text NOT NULL DEFAULT '[]',
+  market text NOT NULL DEFAULT 'br',
+  language text NOT NULL DEFAULT 'auto',
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS affiliate_imports_affiliate_code_slug_unique
+  ON affiliate_imports (affiliate_code, slug);
+
 -- Leads do popup de boas-vindas ("Cadastre-se e ganhe um cupom"):
 -- nome/e-mail/WhatsApp de quem se cadastrou para ganhar o VFSHOP10.
 CREATE TABLE IF NOT EXISTS coupon_leads (
@@ -191,5 +226,6 @@ export const PG_TABLES = [
   "imported_products",
   "catalog_products",
   "affiliate_products",
+  "affiliate_imports",
   "coupon_leads",
 ] as const;

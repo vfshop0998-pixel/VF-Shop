@@ -22,7 +22,7 @@ type OrderT,
 type Settings,
 } from "./lib";
 import { useLocale } from "./i18n";
-import { trackPurchase } from "./pixels";
+import { EMPTY_PIXELS, trackPurchase } from "./pixels";
 
 const FIELDS = actionFields<typeof Actions>();
 
@@ -539,8 +539,21 @@ export function OrderPage({ code, settings }: { code: string; settings: Settings
   // refetch de 30s ou ao recarregar a página.
   const order = q.data?.order ?? null;
   const awaitingPayment = order ? isAwaitingPayment(order) : false;
+  // Pixels do afiliado da venda (se o pedido veio do link dele): o
+  // Purchase vai também para os pixels dele, não só para os da loja.
+  const affPixelsQuery = useQuery({
+    queryKey: ["affiliate-pixels", order?.affiliateCode ?? ""],
+    queryFn: () =>
+      api.getAffiliatePixels({ code: order?.affiliateCode ?? "" }),
+    enabled: !!order?.affiliateCode,
+    staleTime: 5 * 60_000,
+  });
+  const affPixelsReady =
+    !order?.affiliateCode ||
+    affPixelsQuery.isSuccess ||
+    affPixelsQuery.isError;
   useEffect(() => {
-    if (!order || awaitingPayment) return;
+    if (!order || awaitingPayment || !affPixelsReady) return;
     const key = `vf-purchase-${order.code}`;
     try {
       if (sessionStorage.getItem(key)) return;
@@ -548,12 +561,15 @@ export function OrderPage({ code, settings }: { code: string; settings: Settings
     } catch {
       /* sem storage, dispara mesmo assim uma vez por montagem */
     }
-    trackPurchase(settings.adPixels, {
-      valueBRL: order.totalCents / 100,
-      currency: "BRL",
-      transactionId: order.code,
-    });
-  }, [order?.code, awaitingPayment]);
+    trackPurchase(
+      [settings.adPixels, affPixelsQuery.data?.pixels ?? EMPTY_PIXELS],
+      {
+        valueBRL: order.totalCents / 100,
+        currency: "BRL",
+        transactionId: order.code,
+      },
+    );
+  }, [order?.code, awaitingPayment, affPixelsReady]);
   return (
     <PageShell settings={settings}>
       {q.isPending && <p className="py-10 text-center text-[var(--dim)]">{t("track.loading")}</p>}

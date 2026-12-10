@@ -124,74 +124,87 @@ function loadScript(src: string, id: string): boolean {
   }
 }
 
-const loaded = { meta: "", google: "", tiktok: "" };
+const loaded = {
+  meta: new Set<string>(),
+  google: new Set<string>(),
+  tiktok: new Set<string>(),
+};
+
+/** Normaliza um ou vários conjuntos de pixels (loja + afiliado). */
+function asPixelList(pixels: AdPixels | AdPixels[]): AdPixels[] {
+  return Array.isArray(pixels) ? pixels : [pixels];
+}
 
 /** Carrega os scripts dos pixels configurados (só uma vez por ID).
+ *  Aceita vários conjuntos (ex.: pixels da loja + pixels do afiliado
+ *  do link): cada ID distinto é carregado e recebe os eventos.
  *  Sem aceite de cookies, não carrega nada (ver getCookieConsent). */
-export function initAdPixels(pixels: AdPixels): void {
+export function initAdPixels(pixels: AdPixels | AdPixels[]): void {
   try {
     if (!hasCookieConsent()) return;
-    const meta = pixels.metaPixelId.trim();
-    if (meta && loaded.meta !== meta) {
-      loaded.meta = meta;
-      // Snippet oficial do Meta Pixel (fbevents.js).
-      const w = window as unknown as Record<string, unknown>;
-      if (!w.fbq) {
-        const fbq = ((...args: unknown[]) => {
-          const q = (fbq as unknown as { queue?: unknown[][] }).queue ?? [];
-          q.push(args);
-          (fbq as unknown as { queue?: unknown[][] }).queue = q;
-        }) as FbqFn;
-        (fbq as unknown as { queue?: unknown[][] }).queue = [];
-        w.fbq = fbq;
-      }
-      loadScript(
-        "https://connect.facebook.net/en_US/fbevents.js",
-        "vf-meta-pixel",
-      );
-      window.fbq?.("init", meta);
-    }
-    const google = pixels.googleAdsId.trim();
-    if (google && loaded.google !== google) {
-      loaded.google = google;
-      window.dataLayer = window.dataLayer ?? [];
-      const gtag: GtagFn = (...args: unknown[]) => {
-        (window.dataLayer as unknown[]).push(args);
-      };
-      window.gtag = window.gtag ?? gtag;
-      loadScript(
-        `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(google)}`,
-        "vf-google-tag",
-      );
-      window.gtag?.("js", new Date());
-      window.gtag?.("config", google);
-    }
-    const tiktok = pixels.tiktokPixelId.trim();
-    if (tiktok && loaded.tiktok !== tiktok) {
-      loaded.tiktok = tiktok;
-      // Snippet oficial do TikTok Pixel: ttq é uma fila — cada chamada
-      // empilha [método, ...args] e o events.js processa a fila ao
-      // carregar. É o mesmo padrão do código de instalação do TikTok.
-      const w = window as unknown as Record<string, unknown>;
-      if (!w.ttq) {
-        const methods = ["page", "track", "identify", "ready"];
-        const ttq = [] as unknown as TtqFn & unknown[];
-        for (const m of methods) {
-          (ttq as unknown as Record<string, unknown>)[m] =
-            (...args: unknown[]) => {
-              (ttq as unknown as unknown[]).push([m, ...args]);
-              return ttq;
-            };
+    for (const set of asPixelList(pixels)) {
+      const meta = set.metaPixelId.trim();
+      if (meta && !loaded.meta.has(meta)) {
+        loaded.meta.add(meta);
+        // Snippet oficial do Meta Pixel (fbevents.js).
+        const w = window as unknown as Record<string, unknown>;
+        if (!w.fbq) {
+          const fbq = ((...args: unknown[]) => {
+            const q = (fbq as unknown as { queue?: unknown[][] }).queue ?? [];
+            q.push(args);
+            (fbq as unknown as { queue?: unknown[][] }).queue = q;
+          }) as FbqFn;
+          (fbq as unknown as { queue?: unknown[][] }).queue = [];
+          w.fbq = fbq;
         }
-        (ttq as unknown as Record<string, unknown>).load = (id: string) => {
-          loadScript(
-            `https://analytics.tiktok.com/i18n/pixel/events.js?sdkid=${encodeURIComponent(id)}`,
-            "vf-tiktok-pixel",
-          );
-        };
-        w.ttq = ttq;
+        loadScript(
+          "https://connect.facebook.net/en_US/fbevents.js",
+          "vf-meta-pixel",
+        );
+        window.fbq?.("init", meta);
       }
-      (window.ttq as unknown as { load?: (id: string) => void })?.load?.(tiktok);
+      const google = set.googleAdsId.trim();
+      if (google && !loaded.google.has(google)) {
+        loaded.google.add(google);
+        window.dataLayer = window.dataLayer ?? [];
+        const gtag: GtagFn = (...args: unknown[]) => {
+          (window.dataLayer as unknown[]).push(args);
+        };
+        window.gtag = window.gtag ?? gtag;
+        loadScript(
+          `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(google)}`,
+          `vf-google-tag-${google}`,
+        );
+        window.gtag?.("js", new Date());
+        window.gtag?.("config", google);
+      }
+      const tiktok = set.tiktokPixelId.trim();
+      if (tiktok && !loaded.tiktok.has(tiktok)) {
+        loaded.tiktok.add(tiktok);
+        // Snippet oficial do TikTok Pixel: ttq é uma fila — cada chamada
+        // empilha [método, ...args] e o events.js processa a fila ao
+        // carregar. É o mesmo padrão do código de instalação do TikTok.
+        const w = window as unknown as Record<string, unknown>;
+        if (!w.ttq) {
+          const methods = ["page", "track", "identify", "ready"];
+          const ttq = [] as unknown as TtqFn & unknown[];
+          for (const m of methods) {
+            (ttq as unknown as Record<string, unknown>)[m] =
+              (...args: unknown[]) => {
+                (ttq as unknown as unknown[]).push([m, ...args]);
+                return ttq;
+              };
+          }
+          (ttq as unknown as Record<string, unknown>).load = (id: string) => {
+            loadScript(
+              `https://analytics.tiktok.com/i18n/pixel/events.js?sdkid=${encodeURIComponent(id)}`,
+              `vf-tiktok-pixel-${id}`,
+            );
+          };
+          w.ttq = ttq;
+        }
+        (window.ttq as unknown as { load?: (id: string) => void })?.load?.(tiktok);
+      }
     }
   } catch {
     /* pixel nunca pode quebrar a loja */
@@ -199,16 +212,17 @@ export function initAdPixels(pixels: AdPixels): void {
 }
 
 /** PageView em todos os pixels configurados (cada mudança de página). */
-export function trackPageView(pixels: AdPixels): void {
+export function trackPageView(pixels: AdPixels | AdPixels[]): void {
   try {
     initAdPixels(pixels);
-    if (pixels.metaPixelId.trim()) window.fbq?.("track", "PageView");
-    if (pixels.googleAdsId.trim()) {
+    const list = asPixelList(pixels);
+    if (list.some((p) => p.metaPixelId.trim())) window.fbq?.("track", "PageView");
+    if (list.some((p) => p.googleAdsId.trim())) {
       window.gtag?.("event", "page_view", {
         page_path: window.location.hash || "/",
       });
     }
-    if (pixels.tiktokPixelId.trim()) window.ttq?.page();
+    if (list.some((p) => p.tiktokPixelId.trim())) window.ttq?.page();
   } catch {
     /* ignorar */
   }
@@ -216,17 +230,18 @@ export function trackPageView(pixels: AdPixels): void {
 
 /** Compra confirmada: valor em reais, moeda BRL, nº do pedido. */
 export function trackPurchase(
-  pixels: AdPixels,
+  pixels: AdPixels | AdPixels[],
   opts: { valueBRL: number; currency?: string; transactionId: string },
 ): void {
   try {
     initAdPixels(pixels);
+    const list = asPixelList(pixels);
     const value = Math.round(opts.valueBRL * 100) / 100;
     const currency = opts.currency ?? "BRL";
-    if (pixels.metaPixelId.trim()) {
+    if (list.some((p) => p.metaPixelId.trim())) {
       window.fbq?.("track", "Purchase", { value, currency });
     }
-    if (pixels.googleAdsId.trim()) {
+    if (list.some((p) => p.googleAdsId.trim())) {
       // Google Tag (G-): evento purchase; Google Ads (AW-): o mesmo
       // evento purchase é enviado para a tag configurada. A contagem
       // como conversão no Google Ads depende da conversão configurada
@@ -237,7 +252,7 @@ export function trackPurchase(
         currency,
       });
     }
-    if (pixels.tiktokPixelId.trim()) {
+    if (list.some((p) => p.tiktokPixelId.trim())) {
       window.ttq?.track("Purchase", {
         value,
         currency,
@@ -251,17 +266,18 @@ export function trackPurchase(
 
 /** Cadastro no popup de boas-vindas: Lead / CompleteRegistration.
  *  Só dispara com aceite de cookies (initAdPixels é a trava). */
-export function trackLead(pixels: AdPixels): void {
+export function trackLead(pixels: AdPixels | AdPixels[]): void {
   try {
     initAdPixels(pixels);
-    if (pixels.metaPixelId.trim()) {
+    const list = asPixelList(pixels);
+    if (list.some((p) => p.metaPixelId.trim())) {
       window.fbq?.("track", "Lead");
       window.fbq?.("track", "CompleteRegistration");
     }
-    if (pixels.googleAdsId.trim()) {
+    if (list.some((p) => p.googleAdsId.trim())) {
       window.gtag?.("event", "generate_lead");
     }
-    if (pixels.tiktokPixelId.trim()) {
+    if (list.some((p) => p.tiktokPixelId.trim())) {
       window.ttq?.track("CompleteRegistration");
     }
   } catch {

@@ -84,7 +84,7 @@ export function markWelcomePopup(state: "closed" | "registered"): void {
   }
 }
 
-export function WelcomePopup({ pixels }: { pixels: AdPixels }) {
+export function WelcomePopup({ pixels }: { pixels: AdPixels | AdPixels[] }) {
   const { t } = useLocale();
   const [visible, setVisible] = useState(false);
   const [name, setName] = useState("");
@@ -269,7 +269,7 @@ export function WelcomePopup({ pixels }: { pixels: AdPixels }) {
   );
 }
 
-export function CookieBanner({ pixels }: { pixels: AdPixels }) {
+export function CookieBanner({ pixels }: { pixels: AdPixels | AdPixels[] }) {
   const { t } = useLocale();
   const [visible, setVisible] = useState(false);
 

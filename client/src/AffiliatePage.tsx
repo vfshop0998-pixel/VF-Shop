@@ -2,7 +2,9 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Check,
+  Clock,
   Copy,
+  Download,
   LayoutGrid,
   Link2,
   MousePointerClick,
@@ -11,6 +13,7 @@ import {
   Save,
   Search,
   ShoppingBag,
+  Trash2,
   TrendingUp,
   X,
 } from "lucide-react";
@@ -19,11 +22,17 @@ import { actionFields } from "./fields";
 import type { Actions } from "../../server/src/actions";
 import { Footer, Logo, fmtBRL, resolveMedia } from "./lib";
 import { useLocale } from "./i18n";
+import { validateAdPixels, type AdPixels } from "./pixels";
 
 type AffiliateProduct = ApiResponse<
   typeof api,
   "getAffiliatePanel"
 >["products"][number];
+
+type AffiliateImport = ApiResponse<
+  typeof api,
+  "getAffiliatePanel"
+>["imports"][number];
 
 const affInputCls =
   "w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-[15px] outline-none focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent)]/25";
@@ -323,6 +332,558 @@ function AffiliateProductEditor({
   );
 }
 
+/**
+ * Pixels próprios do afiliado (Meta, Google Ads, TikTok): ele cola os
+ * IDs dele e eles só carregam nas páginas de venda abertas pelo link
+ * dele (?ref=CÓDIGO), junto com os pixels da loja. Sem ID, nada é
+ * carregado. Os eventos do link dele (PageView e Purchase) vão para os
+ * pixels dele; os de outros afiliados nunca se misturam.
+ */
+function AffiliatePixelsForm({
+  code,
+  initial,
+}: {
+  code: string;
+  initial: AdPixels;
+}) {
+  const { t } = useLocale();
+  const queryClient = useQueryClient();
+  const [meta, setMeta] = useState(initial.metaPixelId);
+  const [google, setGoogle] = useState(initial.googleAdsId);
+  const [tiktok, setTiktok] = useState(initial.tiktokPixelId);
+  const [msg, setMsg] = useState("");
+  const errors = validateAdPixels({
+    metaPixelId: meta,
+    googleAdsId: google,
+    tiktokPixelId: tiktok,
+  });
+  const hasError = !!(errors.metaPixelId || errors.googleAdsId || errors.tiktokPixelId);
+  const save = useMutation({
+    mutationFn: () =>
+      api.saveAffiliatePixels({
+        code,
+        metaPixelId: meta.trim(),
+        googleAdsId: google.trim(),
+        tiktokPixelId: tiktok.trim(),
+      }),
+    onSuccess: () => {
+      setMsg(t("aff.pixelsSaved"));
+      void queryClient.invalidateQueries({ queryKey: ["affiliate-panel"] });
+    },
+    onError: (e) =>
+      setMsg(e instanceof Error ? e.message : t("aff.pixelsError")),
+  });
+
+  return (
+    <div className="space-y-4">
+      <div>
+        <label htmlFor="aff-pixel-meta" className={affLabelCls}>
+          {t("aff.pixelsMeta")}
+        </label>
+        <input
+          id="aff-pixel-meta"
+          value={meta}
+          onChange={(e) => setMeta(e.target.value.trim())}
+          placeholder="123456789012345"
+          inputMode="numeric"
+          className={affInputCls}
+        />
+        {errors.metaPixelId && (
+          <p className="mt-1 text-xs font-semibold text-red-600">{errors.metaPixelId}</p>
+        )}
+      </div>
+      <div>
+        <label htmlFor="aff-pixel-google" className={affLabelCls}>
+          {t("aff.pixelsGoogle")}
+        </label>
+        <input
+          id="aff-pixel-google"
+          value={google}
+          onChange={(e) => setGoogle(e.target.value.trim())}
+          placeholder="AW-123456789"
+          className={affInputCls}
+        />
+        {errors.googleAdsId && (
+          <p className="mt-1 text-xs font-semibold text-red-600">{errors.googleAdsId}</p>
+        )}
+      </div>
+      <div>
+        <label htmlFor="aff-pixel-tiktok" className={affLabelCls}>
+          {t("aff.pixelsTiktok")}
+        </label>
+        <input
+          id="aff-pixel-tiktok"
+          value={tiktok}
+          onChange={(e) => setTiktok(e.target.value.trim())}
+          placeholder="C1234567890123456"
+          className={affInputCls}
+        />
+        {errors.tiktokPixelId && (
+          <p className="mt-1 text-xs font-semibold text-red-600">{errors.tiktokPixelId}</p>
+        )}
+      </div>
+      <div className="flex items-center gap-3">
+        <button
+          type="button"
+          disabled={save.isPending || hasError}
+          onClick={() => save.mutate()}
+          className="font-display flex min-h-11 items-center gap-2 rounded-full bg-[var(--accent)] px-5 font-extrabold text-white disabled:opacity-50"
+        >
+          <Save size={16} /> {save.isPending ? t("aff.pixelsSaving") : t("aff.pixelsSave")}
+        </button>
+        {msg && (
+          <p className="text-sm font-semibold text-emerald-700">{msg}</p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Editor de UM produto importado PELO AFILIADO: a linha já é a cópia
+ * dele (preço, título, descrição, fotos, imagem de descrição e
+ * Antes/Depois dele) — ele edita direto nela, sem tocar no produto do
+ * dono nem no de outro afiliado. O ganho por venda é comissão − taxa
+ * sobre o preço dele (não há preço base da loja aqui).
+ */
+function AffiliateImportEditor({
+  code,
+  product,
+  commissionPercent,
+  feePercent,
+}: {
+  code: string;
+  product: AffiliateImport;
+  commissionPercent: number;
+  feePercent: number;
+}) {
+  const { t } = useLocale();
+  const queryClient = useQueryClient();
+  const [price, setPrice] = useState(
+    product.priceCents > 0
+      ? String(product.priceCents / 100).replace(".", ",")
+      : "",
+  );
+  const [title, setTitle] = useState(product.title);
+  const [description, setDescription] = useState(product.description);
+  const [photos, setPhotos] = useState<string[]>(product.photos);
+  const [newPhotoUrl, setNewPhotoUrl] = useState("");
+  const [descImage, setDescImage] = useState(product.descriptionImage);
+  const [beforeUrl, setBeforeUrl] = useState(product.beforeAfter?.before ?? "");
+  const [afterUrl, setAfterUrl] = useState(product.beforeAfter?.after ?? "");
+  const [msg, setMsg] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  const parsedPrice = (() => {
+    const v = Number(price.replace(/\./g, "").replace(",", "."));
+    return price.trim() && Number.isFinite(v) && v > 0
+      ? Math.round(v * 100)
+      : null;
+  })();
+  const salePrice = parsedPrice ?? product.priceCents;
+  const commission = Math.round((salePrice * commissionPercent) / 100);
+  const fee = Math.round((salePrice * feePercent) / 100);
+  const gain = Math.max(0, commission - fee);
+
+  const link = `#/produto/${product.slug}?ref=${code}`;
+
+  const save = useMutation({
+    mutationFn: () =>
+      api.saveAffiliateImport({
+        code,
+        slug: product.slug,
+        priceCents: parsedPrice,
+        title,
+        description,
+        photos: photos.filter((u) => u.trim().length > 0),
+        descriptionImage: descImage.trim(),
+        beforeAfter:
+          beforeUrl.trim() || afterUrl.trim()
+            ? { before: beforeUrl.trim(), after: afterUrl.trim() }
+            : null,
+      }),
+    onSuccess: () => {
+      setMsg(t("aff.importSaved"));
+      void queryClient.invalidateQueries({ queryKey: ["affiliate-panel"] });
+    },
+    onError: (e) =>
+      setMsg(e instanceof Error ? e.message : t("aff.importSaveError")),
+  });
+  const del = useMutation({
+    mutationFn: () => api.deleteAffiliateImport({ code, slug: product.slug }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["affiliate-panel"] });
+    },
+    onError: (e) =>
+      setMsg(e instanceof Error ? e.message : t("aff.importDeleteError")),
+  });
+
+  return (
+    <article className="rounded-2xl border border-[var(--border)] p-4">
+      <div className="flex items-start gap-3">
+        {product.photos[0] ? (
+          <img
+            src={resolveMedia(product.photos[0])}
+            alt={product.title}
+            className="h-16 w-16 shrink-0 rounded-lg object-cover"
+            loading="lazy"
+          />
+        ) : (
+          <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-lg bg-[var(--space-surface-alt)] text-[var(--dim)]">
+            <Download size={22} />
+          </span>
+        )}
+        <div className="min-w-0 flex-1">
+          <p className="font-display font-extrabold leading-snug">
+            {product.title}
+          </p>
+          <p className="text-sm text-[var(--dim)]">
+            {product.supplier === "aliexpress"
+              ? "AliExpress"
+              : product.supplier === "cj"
+                ? "CJ Dropshipping"
+                : product.supplier === "dropi"
+                  ? "Dropi"
+                  : t("aff.importExternal")}
+            {" · "}
+            {product.priceCents > 0
+              ? fmtBRL(product.priceCents)
+              : t("aff.importPriceMissing")}
+            {" · "}
+            {t("admin.impPhotos", { n: product.photos.length })}
+            {product.specs.length > 0
+              ? ` · ${t("admin.impSpecs", { n: product.specs.length })}`
+              : ""}
+            {product.importedReviews.length > 0
+              ? ` · ${t("admin.impImportedReviews", { n: product.importedReviews.length })}`
+              : ""}
+          </p>
+          {product.note && (
+            <p className="mt-1 text-xs text-[var(--dim)]">{product.note}</p>
+          )}
+        </div>
+      </div>
+
+      <div className="mt-3">
+        <span className="mb-1 block text-sm font-semibold">
+          {t("aff.importLinkLabel")}
+        </span>
+        <CopyField text={link} label={t("aff.importCopyLinkAria", { title: product.title })} />
+      </div>
+      {product.priceCents <= 0 && (
+        <p className="mt-3 rounded-xl bg-amber-50 px-4 py-2.5 text-sm font-semibold text-amber-800">
+          {t("aff.importPriceMissingNote")}
+        </p>
+      )}
+
+      <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div>
+          <label htmlFor={`aff-imp-price-${product.slug}`} className={affLabelCls}>
+            {t("aff.importPriceLabel")}
+          </label>
+          <input
+            id={`aff-imp-price-${product.slug}`}
+            value={price}
+            onChange={(e) => setPrice(e.target.value)}
+            inputMode="decimal"
+            placeholder="0,00"
+            className={affInputCls}
+          />
+          <p className="mt-1 text-xs text-[var(--dim)]">
+            {t("aff.importPriceNote")}
+          </p>
+        </div>
+        <div>
+          <label htmlFor={`aff-imp-title-${product.slug}`} className={affLabelCls}>
+            {t("aff.importTitleLabel")}
+          </label>
+          <input
+            id={`aff-imp-title-${product.slug}`}
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder={product.title}
+            className={affInputCls}
+          />
+        </div>
+      </div>
+      <div className="mt-4">
+        <label htmlFor={`aff-imp-desc-${product.slug}`} className={affLabelCls}>
+          {t("aff.importDescLabel")}
+        </label>
+        <textarea
+          id={`aff-imp-desc-${product.slug}`}
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          rows={3}
+          placeholder={t("aff.importDescPh")}
+          className={affInputCls}
+        />
+      </div>
+
+      <div className="mt-4 space-y-4 rounded-xl bg-[var(--space-surface-alt)] p-4">
+        <div>
+          <span className={affLabelCls}>{t("aff.photosTitle")}</span>
+          <p className="text-xs text-[var(--dim)]">{t("aff.photosNote")}</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {photos.map((u, i) => (
+              <span key={`${i}-${u}`} className="relative">
+                <img src={resolveMedia(u)} alt="" className="h-16 w-16 rounded-lg object-cover" loading="lazy" />
+                <button
+                  type="button"
+                  aria-label={t("aff.removePhotoAria", { n: i + 1 })}
+                  onClick={() => setPhotos(photos.filter((_, j) => j !== i))}
+                  className="absolute -right-1.5 -top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-red-600 text-white"
+                >
+                  <X size={13} />
+                </button>
+              </span>
+            ))}
+          </div>
+          <div className="mt-2 flex gap-2">
+            <input
+              value={newPhotoUrl}
+              onChange={(e) => setNewPhotoUrl(e.target.value)}
+              placeholder={t("aff.addPhoto")}
+              className={`${affInputCls} flex-1`}
+            />
+            <button
+              type="button"
+              disabled={!newPhotoUrl.trim()}
+              onClick={() => {
+                setPhotos([...photos, newPhotoUrl.trim()]);
+                setNewPhotoUrl("");
+              }}
+              className="font-display flex min-h-11 shrink-0 items-center gap-1.5 rounded-full bg-[var(--accent)] px-4 text-sm font-extrabold text-white disabled:opacity-50"
+            >
+              <Plus size={15} /> {t("aff.addPhoto")}
+            </button>
+          </div>
+        </div>
+        <div>
+          <label htmlFor={`aff-imp-descimg-${product.slug}`} className={affLabelCls}>
+            {t("aff.descImage")}
+          </label>
+          <input
+            id={`aff-imp-descimg-${product.slug}`}
+            value={descImage}
+            onChange={(e) => setDescImage(e.target.value)}
+            placeholder="https://…"
+            className={affInputCls}
+          />
+        </div>
+        <div>
+          <span className={affLabelCls}>{t("aff.beforeAfter")}</span>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label htmlFor={`aff-imp-before-${product.slug}`} className="mb-1 block text-xs font-semibold text-[var(--dim)]">
+                {t("aff.before")}
+              </label>
+              <input
+                id={`aff-imp-before-${product.slug}`}
+                value={beforeUrl}
+                onChange={(e) => setBeforeUrl(e.target.value)}
+                placeholder="https://…"
+                className={affInputCls}
+              />
+            </div>
+            <div>
+              <label htmlFor={`aff-imp-after-${product.slug}`} className="mb-1 block text-xs font-semibold text-[var(--dim)]">
+                {t("aff.after")}
+              </label>
+              <input
+                id={`aff-imp-after-${product.slug}`}
+                value={afterUrl}
+                onChange={(e) => setAfterUrl(e.target.value)}
+                placeholder="https://…"
+                className={affInputCls}
+              />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="mt-4 rounded-xl bg-[var(--space-surface-alt)] px-4 py-3 text-sm leading-relaxed">
+        <p className="font-display font-extrabold">
+          {t("aff.importEconomicsTitle", { price: fmtBRL(salePrice) })}
+        </p>
+        <ul className="mt-1.5 space-y-0.5">
+          <li>
+            {t("aff.importEconomicsCommission", { p: commissionPercent, v: fmtBRL(commission) })}
+          </li>
+          <li>
+            {t("aff.importEconomicsFee", { p: feePercent, v: fmtBRL(fee) })}
+          </li>
+          <li className="text-emerald-700">
+            {t("aff.importEconomicsGain", { v: fmtBRL(gain) })}
+          </li>
+        </ul>
+      </div>
+
+      <div className="mt-3 flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          disabled={save.isPending}
+          onClick={() => save.mutate()}
+          className="font-display flex min-h-11 items-center gap-2 rounded-full bg-[var(--accent)] px-5 font-extrabold text-white disabled:opacity-50"
+        >
+          <Save size={16} /> {save.isPending ? t("aff.importSaving") : t("aff.importSave")}
+        </button>
+        {confirmDelete ? (
+          <>
+            <button
+              type="button"
+              disabled={del.isPending}
+              onClick={() => del.mutate()}
+              className="flex min-h-11 items-center gap-2 rounded-full bg-red-600 px-4 text-sm font-bold text-white disabled:opacity-50"
+            >
+              <Trash2 size={15} /> {t("aff.importDeleteConfirm")}
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmDelete(false)}
+              className="min-h-11 rounded-full border-2 border-[var(--border)] px-4 text-sm font-bold"
+            >
+              {t("common.cancel")}
+            </button>
+          </>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setConfirmDelete(true)}
+            className="flex min-h-11 items-center gap-1.5 rounded-full border border-red-200 px-4 text-sm font-bold text-red-600"
+          >
+            <Trash2 size={15} /> {t("aff.importDelete")}
+          </button>
+        )}
+        {msg && (
+          <p className="text-sm font-semibold text-emerald-700">{msg}</p>
+        )}
+      </div>
+    </article>
+  );
+}
+
+/**
+ * Importação do afiliado: ele cola o link do produto do AliExpress ou
+ * da CJ Dropshipping, importa, e o produto entra na lista DELE com a
+ * página própria dele — com fotos, descrição, características e
+ * avaliações vindas do fornecedor, como na importação do Admin.
+ */
+function AffiliateImportSection({
+  code,
+  imports,
+  commissionPercent,
+  feePercent,
+}: {
+  code: string;
+  imports: AffiliateImport[];
+  commissionPercent: number;
+  feePercent: number;
+}) {
+  const { t } = useLocale();
+  const queryClient = useQueryClient();
+  const [url, setUrl] = useState("");
+  const [market, setMarket] = useState<"br" | "intl" | "both">("br");
+  const [language, setLanguage] = useState<"auto" | "en" | "es">("auto");
+  const [msg, setMsg] = useState("");
+  const imp = useMutation({
+    mutationFn: (u: string) =>
+      api.importAffiliateProduct({ code, url: u, market, language }),
+    onSuccess: (r) => {
+      setMsg(
+        t("aff.importSuccess", {
+          title: r.product.title,
+          note: r.product.note,
+        }),
+      );
+      setUrl("");
+      void queryClient.invalidateQueries({ queryKey: ["affiliate-panel"] });
+    },
+    onError: (e) =>
+      setMsg(e instanceof Error ? e.message : t("aff.importError")),
+  });
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <label htmlFor="aff-imp-url" className="sr-only">
+          {t("aff.importUrlLabel")}
+        </label>
+        <input
+          id="aff-imp-url"
+          value={url}
+          onChange={(e) => setUrl(e.target.value)}
+          placeholder={t("aff.importUrlPh")}
+          className={`${affInputCls} flex-1`}
+        />
+        <button
+          type="button"
+          disabled={!url.trim() || imp.isPending}
+          onClick={() => imp.mutate(url.trim())}
+          className="font-display flex min-h-12 shrink-0 items-center justify-center gap-2 rounded-full bg-[var(--accent)] px-6 font-extrabold text-white disabled:opacity-50"
+        >
+          <Download size={18} /> {imp.isPending ? t("aff.importing") : t("aff.importButton")}
+        </button>
+      </div>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div>
+          <label htmlFor="aff-imp-market" className={affLabelCls}>
+            {t("admin.impMarket")}
+          </label>
+          <select
+            id="aff-imp-market"
+            value={market}
+            onChange={(e) => setMarket(e.target.value as "br" | "intl" | "both")}
+            className={affInputCls}
+          >
+            <option value="br">{t("admin.impMarketBR")}</option>
+            <option value="intl">{t("admin.impMarketIntl")}</option>
+            <option value="both">{t("admin.impMarketBoth")}</option>
+          </select>
+        </div>
+        <div>
+          <label htmlFor="aff-imp-lang" className={affLabelCls}>
+            {t("admin.impLanguage")}
+          </label>
+          <select
+            id="aff-imp-lang"
+            value={language}
+            onChange={(e) => setLanguage(e.target.value as "auto" | "en" | "es")}
+            className={affInputCls}
+          >
+            <option value="auto">{t("admin.impLanguageAuto")}</option>
+            <option value="en">{t("admin.impLanguageEN")}</option>
+            <option value="es">{t("admin.impLanguageES")}</option>
+          </select>
+        </div>
+      </div>
+      {msg && (
+        <p className="rounded-xl bg-[var(--space-surface-alt)] px-4 py-3 text-sm font-semibold">
+          {msg}
+        </p>
+      )}
+      <p className="text-xs leading-relaxed text-[var(--dim)]">
+        {t("aff.importNote")}
+      </p>
+      {imports.length === 0 ? (
+        <p className="text-sm text-[var(--dim)]">{t("aff.importEmpty")}</p>
+      ) : (
+        <div className="space-y-4">
+          {imports.map((p) => (
+            <AffiliateImportEditor
+              key={p.slug}
+              code={code}
+              product={p}
+              commissionPercent={commissionPercent}
+              feePercent={feePercent}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 const FIELDS = actionFields<typeof Actions>();
 
 function go(hash: string) {
@@ -491,12 +1052,14 @@ export function AffiliatePage({ initialCode }: { initialCode: string }) {
               )}
             </section>
 
-            <section className="grid grid-cols-2 gap-3 sm:grid-cols-4" aria-label={t("aff.statsAria")}>
+            <section className="grid grid-cols-2 gap-3 sm:grid-cols-3" aria-label={t("aff.statsAria")}>
               {[
                 { icon: MousePointerClick, label: t("aff.statClicks"), value: String(aff.clicks) },
                 { icon: ShoppingBag, label: t("aff.statSales"), value: String(panel.data.totals.salesCount) },
                 { icon: TrendingUp, label: t("aff.statSold"), value: money(panel.data.totals.revenueCents) },
                 { icon: PiggyBank, label: t("aff.statCommission"), value: money(panel.data.totals.commissionCents) },
+                { icon: Clock, label: t("aff.statPending"), value: money(panel.data.totals.commissionPendingCents) },
+                { icon: Check, label: t("aff.statPaid"), value: money(panel.data.totals.commissionPaidCents) },
               ].map((c) => (
                 <div key={c.label} className="rounded-2xl bg-[var(--surface)] p-4 text-center shadow-sm">
                   <c.icon size={24} className="mx-auto text-[var(--accent)]" />
@@ -505,6 +1068,13 @@ export function AffiliatePage({ initialCode }: { initialCode: string }) {
                 </div>
               ))}
             </section>
+            <p className="rounded-2xl bg-[var(--surface)] px-5 py-3 text-sm shadow-sm">
+              {t("aff.monthLine", {
+                sales: String(panel.data.totals.monthSalesCount),
+                sold: money(panel.data.totals.monthRevenueCents),
+                commission: money(panel.data.totals.monthCommissionCents),
+              })}
+            </p>
 
             {panel.data.products.length > 0 && (
               <section
@@ -536,6 +1106,66 @@ export function AffiliatePage({ initialCode }: { initialCode: string }) {
               </section>
             )}
 
+            <section
+              className="rounded-2xl bg-[var(--surface)] p-5 shadow-sm"
+              aria-label={t("aff.importSectionAria")}
+            >
+              <h2 className="font-display text-lg font-extrabold">
+                {t("aff.importTitle")}
+              </h2>
+              <p className="mt-1 text-sm text-[var(--dim)]">
+                {t("aff.importSub")}
+              </p>
+              <div className="mt-4">
+                <AffiliateImportSection
+                  code={aff.code}
+                  imports={panel.data.imports}
+                  commissionPercent={aff.commissionPercent}
+                  feePercent={aff.feePercent}
+                />
+              </div>
+            </section>
+
+            <section
+              className="rounded-2xl bg-[var(--surface)] p-5 shadow-sm"
+              aria-label={t("aff.pixelsSectionAria")}
+            >
+              <h2 className="font-display text-lg font-extrabold">
+                {t("aff.pixelsTitle")}
+              </h2>
+              <p className="mt-1 text-sm text-[var(--dim)]">
+                {t("aff.pixelsSub")}
+              </p>
+              <div className="mt-4">
+                <AffiliatePixelsForm code={aff.code} initial={aff.pixels} />
+              </div>
+              <p className="mt-3 text-xs leading-relaxed text-[var(--dim)]">
+                {t("aff.pixelsNote")}
+              </p>
+            </section>
+
+            {panel.data.byProduct.length > 0 && (
+              <section className="rounded-2xl bg-[var(--surface)] p-5 shadow-sm" aria-label={t("aff.byProductAria")}>
+                <h2 className="font-display text-lg font-extrabold">{t("aff.byProductTitle")}</h2>
+                <ul className="mt-3 divide-y divide-[var(--border)]">
+                  {panel.data.byProduct.map((bp) => (
+                    <li key={bp.slug} className="flex flex-wrap items-center gap-2 py-3">
+                      <div className="min-w-0 flex-1">
+                        <p className="font-display font-extrabold">{bp.title}</p>
+                        <p className="text-xs text-[var(--dim)]">
+                          {t("aff.byProductSales", { n: bp.salesCount })}
+                        </p>
+                      </div>
+                      <p className="text-sm font-semibold">{money(bp.revenueCents)}</p>
+                      <p className="rounded-full bg-emerald-50 px-2.5 py-1 text-sm font-bold text-emerald-700">
+                        + {money(bp.commissionCents)}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+
             <section className="rounded-2xl bg-[var(--surface)] p-5 shadow-sm" aria-label={t("aff.salesAria")}>
               <h2 className="font-display text-lg font-extrabold">{t("aff.salesTitle")}</h2>
               {panel.data.sales.length === 0 ? (
@@ -548,6 +1178,7 @@ export function AffiliatePage({ initialCode }: { initialCode: string }) {
                     <li key={sale.code} className="flex flex-wrap items-center gap-2 py-3">
                       <div className="min-w-0 flex-1">
                         <p className="font-display font-extrabold">{sale.code}</p>
+                        <p className="truncate text-sm">{sale.productTitle}</p>
                         <p className="text-xs text-[var(--dim)]">
                           {dateTime(sale.createdAt)} · {ORDER_STATUS_KEY[sale.status] ? t(ORDER_STATUS_KEY[sale.status] ?? "") : sale.status}
                         </p>
@@ -556,6 +1187,21 @@ export function AffiliatePage({ initialCode }: { initialCode: string }) {
                       <p className="rounded-full bg-emerald-50 px-2.5 py-1 text-sm font-bold text-emerald-700">
                         + {money(sale.commissionCents)}
                       </p>
+                      <span
+                        className={`rounded-full px-2.5 py-1 text-xs font-bold ${
+                          sale.commissionPaid
+                            ? "bg-emerald-100 text-emerald-800"
+                            : sale.paymentStatus === "aprovado"
+                              ? "bg-amber-50 text-amber-800"
+                              : "bg-gray-100 text-gray-500"
+                        }`}
+                      >
+                        {sale.commissionPaid
+                          ? t("aff.salesPaid")
+                          : sale.paymentStatus === "aprovado"
+                            ? t("aff.salesPending")
+                            : t("aff.salesAwaiting")}
+                      </span>
                     </li>
                   ))}
                 </ul>

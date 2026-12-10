@@ -666,6 +666,144 @@ export const FIELDS = {
       "maxLength": 40
     }
   },
+  "getAffiliatePixels": {
+    "code": {
+      "name": "code",
+      "minLength": 2,
+      "required": true,
+      "maxLength": 40
+    }
+  },
+  "saveAffiliatePixels": {
+    "code": {
+      "name": "code",
+      "minLength": 2,
+      "required": true,
+      "maxLength": 40
+    },
+    "metaPixelId": {
+      "name": "metaPixelId",
+      "maxLength": 30
+    },
+    "googleAdsId": {
+      "name": "googleAdsId",
+      "maxLength": 30
+    },
+    "tiktokPixelId": {
+      "name": "tiktokPixelId",
+      "maxLength": 30
+    }
+  },
+  "importAffiliateProduct": {
+    "code": {
+      "name": "code",
+      "minLength": 2,
+      "required": true,
+      "maxLength": 40
+    },
+    "url": {
+      "name": "url",
+      "maxLength": 2000,
+      "type": "url",
+      "required": true
+    },
+    "market": {
+      "name": "market"
+    },
+    "language": {
+      "name": "language"
+    }
+  },
+  "saveAffiliateImport": {
+    "code": {
+      "name": "code",
+      "minLength": 2,
+      "required": true,
+      "maxLength": 40
+    },
+    "slug": {
+      "name": "slug",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 80
+    },
+    "priceCents": {
+      "name": "priceCents",
+      "type": "number",
+      "step": 1,
+      "min": 0,
+      "max": 100000000
+    },
+    "title": {
+      "name": "title",
+      "maxLength": 200
+    },
+    "description": {
+      "name": "description",
+      "maxLength": 4000
+    },
+    "photos": {
+      "name": "photos",
+      "maxLength": 2000
+    },
+    "descriptionImage": {
+      "name": "descriptionImage",
+      "maxLength": 2000
+    },
+    "beforeAfter": {
+      "before": {
+        "name": "before"
+      },
+      "after": {
+        "name": "after"
+      }
+    }
+  },
+  "deleteAffiliateImport": {
+    "code": {
+      "name": "code",
+      "minLength": 2,
+      "required": true,
+      "maxLength": 40
+    },
+    "slug": {
+      "name": "slug",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 80
+    }
+  },
+  "listAffiliateSales": {
+    "pin": {
+      "name": "pin",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 40
+    },
+    "code": {
+      "name": "code",
+      "minLength": 2,
+      "required": true,
+      "maxLength": 40
+    }
+  },
+  "setAffiliateCommissionPaid": {
+    "pin": {
+      "name": "pin",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 40
+    },
+    "orderCode": {
+      "name": "orderCode",
+      "minLength": 3,
+      "required": true,
+      "maxLength": 40
+    },
+    "paid": {
+      "name": "paid"
+    }
+  },
   "saveAffiliateProduct": {
     "code": {
       "name": "code",
