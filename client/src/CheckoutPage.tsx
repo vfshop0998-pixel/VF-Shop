@@ -328,6 +328,26 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
     enabled: productSlug.length > 0 && productSlug !== "escova",
   });
   const catalogProduct = catalogQuery.data?.product ?? null;
+  // Variações escolhidas na página do produto (cor, voltagem, modelo,
+  // kit): guardadas em sessionStorage pela página de vendas; validadas
+  // de novo no servidor. Cada opção pode mudar o preço unitário.
+  const chosenVariations: { name: string; option: string }[] = (() => {
+    try {
+      const raw = sessionStorage.getItem("vf-variation");
+      if (!raw) return [];
+      const parsed = JSON.parse(raw) as unknown;
+      if (!Array.isArray(parsed)) return [];
+      return parsed.filter(
+        (v): v is { name: string; option: string } =>
+          typeof v === "object" &&
+          v !== null &&
+          typeof (v as { name?: unknown }).name === "string" &&
+          typeof (v as { option?: unknown }).option === "string",
+      );
+    } catch {
+      return [];
+    }
+  })();
   // O checkout segue o mercado e o idioma do produto comprado (mesma
   // regra da página de vendas): produto só do Brasil → português e R$
   // com Mercado Pago; internacional com idioma fixo → esse idioma e US$
@@ -458,10 +478,26 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
     (cardPartNeeded[1] && !cardFormValid(partCardForms[1]));
 
   const ship = shippingOptions.find((o) => o.id === effShippingId) ?? shippingOptions[0];
-  const subtotal = settings.priceCents * qty;
+  // Preço unitário efetivo: preço base + acréscimo das opções de
+  // variação escolhidas. Desconto por quantidade próprio do produto
+  // quando ele tem faixas; senão, as faixas globais da loja.
+  const variationDelta = catalogProduct
+    ? (catalogProduct.variations ?? []).reduce((acc, v) => {
+        const chosen =
+          chosenVariations.find((c) => c.name === v.name)?.option ??
+          v.options[0]?.label;
+        return acc + (v.options.find((o) => o.label === chosen)?.priceDeltaCents ?? 0);
+      }, 0)
+    : 0;
+  const unitPrice = settings.priceCents + variationDelta;
+  const effTiers =
+    catalogProduct && (catalogProduct.quantityTiers ?? []).length > 0
+      ? catalogProduct.quantityTiers
+      : settings.quantityTiers;
+  const subtotal = unitPrice * qty;
   // Progressive quantity discount first; the coupon percent applies on the
   // already-discounted subtotal so both stack cleanly (server recomputes).
-  const tierPct = tierPercentFor(settings.quantityTiers, qty);
+  const tierPct = tierPercentFor(effTiers, qty);
   const tierDiscount = Math.round((subtotal * tierPct) / 100);
   const discount = coupon ? Math.round(((subtotal - tierDiscount) * coupon.percent) / 100) : 0;
   const shipCents = ship?.priceCents ?? 0;
@@ -472,7 +508,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
     bump.enabled && bump.priceCents > 0 && bump.title.trim().length > 0;
   const bumpCents = bumpActive && bumpChecked ? bump.priceCents : 0;
   const totalBeforePix = subtotal - tierDiscount - discount + shipCents + bumpCents;
-  const tiers = [...settings.quantityTiers].sort((a, b) => a.minQty - b.minQty);
+  const tiers = [...effTiers].sort((a, b) => a.minQty - b.minQty);
   const activeTier = tiers.reduce(
     (acc, t) => (qty >= t.minQty && t.minQty >= acc.minQty ? t : acc),
     tiers[0] ?? { minQty: 1, percent: 0 },
@@ -507,7 +543,12 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
   const totalSavedPct = subtotal > 0 ? Math.round((totalSaved / subtotal) * 100) : 0;
 
   const applyCoupon = useMutation({
-    mutationFn: (code: string) => api.applyCoupon({ code }),
+    mutationFn: (code: string) =>
+      api.applyCoupon({
+        code,
+        productSlug: catalogProduct ? productSlug : "escova",
+        affiliateCode: refCode,
+      }),
     onSuccess: (r, code) => {
       if (r.valid) {
         setCoupon({ code: code.trim().toUpperCase(), percent: r.percent });
@@ -574,6 +615,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
           }
         })(),
         productSlug: catalogProduct ? productSlug : "",
+        variations: chosenVariations,
         // Mercado deste checkout: "br" ou "intl" — decide meios de
         // pagamento, moeda e validação no servidor.
         market: isIntl ? "intl" : "br",
@@ -584,6 +626,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
     onSuccess: (r) => {
       sessionStorage.removeItem("vf-qty");
       sessionStorage.removeItem("vf-product-slug");
+      sessionStorage.removeItem("vf-variation");
       go(`#/pedido/${r.order.code}`);
     },
     onError: (e) =>
@@ -825,7 +868,12 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
                 />
                 <div className="min-w-0 flex-1">
                   <p className="line-clamp-2 text-sm font-semibold leading-snug">{settings.productTitle}</p>
-                  <p className="mt-0.5 text-sm text-[var(--dim)]">{tr("checkout.perUnitShort", { v: money(settings.priceCents) })}</p>
+                  {chosenVariations.length > 0 && (
+                    <p className="mt-0.5 text-sm font-semibold text-[var(--accent)]">
+                      {chosenVariations.map((v) => `${v.name}: ${v.option}`).join(" · ")}
+                    </p>
+                  )}
+                  <p className="mt-0.5 text-sm text-[var(--dim)]">{tr("checkout.perUnitShort", { v: money(unitPrice) })}</p>
                 </div>
                 <div className="flex shrink-0 items-center self-start rounded-full border border-[var(--border)]">
                   <button

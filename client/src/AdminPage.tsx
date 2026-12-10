@@ -210,16 +210,23 @@ function OrderAdminCard({
 
 /**
  * Prepara um arquivo de imagem escolhido da galeria/aparelho para envio:
- * GIFs vão como estão (para não perder a animação); as demais fotos são
- * reduzidas para no máximo 1600px e convertidas para JPEG, para o envio
- * ficar leve mesmo com fotos grandes de celular.
+ * GIFs animados e PNGs vão como estão (para não congelar a animação nem
+ * perder a transparência); as demais fotos são reduzidas para no máximo
+ * 1600px e convertidas para JPEG, para o envio ficar leve mesmo com fotos
+ * grandes de celular.
  */
 async function prepareImageFile(
   file: File,
 ): Promise<{ dataBase64: string; mimeType: "image/jpeg" | "image/png" | "image/webp" | "image/gif" }> {
-  if (file.type === "image/gif") {
+  // GIF animado e PNG (que pode ter transparência) vão COMO ESTÃO: passar
+  // pelo canvas e converter para JPEG congelaria o GIF e apagaria a
+  // transparência do PNG. Só fotos JPEG/WebP grandes são reduzidas.
+  if (file.type === "image/gif" || file.type === "image/png") {
     const r = await fileToBase64(file);
-    return { dataBase64: r.dataBase64, mimeType: "image/gif" };
+    return {
+      dataBase64: r.dataBase64,
+      mimeType: file.type === "image/gif" ? "image/gif" : "image/png",
+    };
   }
   try {
     const url = URL.createObjectURL(file);
@@ -355,6 +362,145 @@ function ImagePicker({
             }
           }}
           placeholder="Ou cole o link da imagem: https://…/foto.jpg"
+          maxLength={2000}
+          className={`${inputCls} min-w-[220px] flex-1`}
+        />
+        <button
+          type="button"
+          onClick={addByLink}
+          disabled={!link.trim()}
+          className="font-display flex min-h-11 items-center gap-1.5 rounded-full border-2 border-[var(--accent)] px-4 text-sm font-extrabold text-[var(--accent)] disabled:opacity-40"
+        >
+          <Link2 size={15} /> Adicionar por link
+        </button>
+      </div>
+      {err && (
+        <p role="alert" className="text-sm font-semibold text-red-600">
+          {err}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Controles para adicionar um vídeo curto de duas formas: enviando um
+ * arquivo da galeria/aparelho (MP4, MOV ou WEBM, até 30 MB) ou colando o
+ * link (URL) de um vídeo. Usado no vídeo principal do produto e nos
+ * blocos de vídeo da descrição.
+ */
+function VideoPicker({
+  pin,
+  value,
+  onChange,
+  idPrefix,
+}: {
+  pin: string;
+  value: string;
+  onChange: (next: string) => void;
+  idPrefix: string;
+}) {
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [link, setLink] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+
+  const handleFile = async (files: FileList | null) => {
+    const file = files?.[0];
+    if (!file) return;
+    setErr("");
+    setBusy(true);
+    try {
+      if (!file.type.startsWith("video/")) {
+        throw new Error(`“${file.name}” não é um vídeo.`);
+      }
+      const mime = (
+        file.type === "video/quicktime" || file.type === "video/webm"
+          ? file.type
+          : "video/mp4"
+      ) as "video/mp4" | "video/quicktime" | "video/webm";
+      if (file.size > 30_000_000) {
+        throw new Error("Vídeo maior que 30 MB — envie um vídeo mais curto.");
+      }
+      const r = await fileToBase64(file);
+      const res = await api.uploadAdminVideo({
+        pin,
+        dataBase64: r.dataBase64,
+        mimeType: mime,
+      });
+      onChange(res.url);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Não foi possível enviar o vídeo.");
+    } finally {
+      setBusy(false);
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  };
+
+  const addByLink = () => {
+    const v = link.trim();
+    if (!v) return;
+    onChange(v);
+    setLink("");
+    setErr("");
+  };
+
+  return (
+    <div className="mt-2 space-y-2">
+      {value ? (
+        <div className="relative max-w-[320px] overflow-hidden rounded-xl border border-[var(--border)] bg-black">
+          <video
+            src={resolveMedia(value)}
+            controls
+            playsInline
+            preload="metadata"
+            className="max-h-[240px] w-full"
+          />
+          <button
+            type="button"
+            aria-label="Remover vídeo"
+            onClick={() => onChange("")}
+            className="absolute right-1 top-1 flex h-7 w-7 items-center justify-center rounded-full bg-black/60 text-white"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      ) : (
+        <p className="text-sm text-[var(--dim)]">Nenhum vídeo ainda — envie da galeria ou cole um link abaixo.</p>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <label
+          htmlFor={`${idPrefix}-file`}
+          className={`font-display flex min-h-11 cursor-pointer items-center gap-2 rounded-full bg-[var(--accent)] px-4 text-sm font-extrabold text-white ${busy ? "pointer-events-none opacity-60" : ""}`}
+        >
+          <Upload size={16} /> {busy ? "Enviando…" : "Enviar vídeo da galeria / aparelho"}
+        </label>
+        <input
+          ref={fileRef}
+          id={`${idPrefix}-file`}
+          type="file"
+          accept="video/*"
+          className="sr-only"
+          aria-label="Escolher vídeo da galeria ou do aparelho"
+          onChange={(e) => void handleFile(e.target.files)}
+        />
+        <span className="text-xs text-[var(--dim)]">MP4, MOV ou WEBM, até 30 MB</span>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <label htmlFor={`${idPrefix}-link`} className="sr-only">
+          Colar link (URL) do vídeo
+        </label>
+        <input
+          id={`${idPrefix}-link`}
+          value={link}
+          onChange={(e) => setLink(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              addByLink();
+            }
+          }}
+          placeholder="Ou cole o link do vídeo: https://…/video.mp4"
           maxLength={2000}
           className={`${inputCls} min-w-[220px] flex-1`}
         />
@@ -726,6 +872,7 @@ function SettingsForm({ pin, initial }: { pin: string; initial: AdminSettings })
                   <option value="heading">Título</option>
                   <option value="text">Texto</option>
                   <option value="image">Imagem / GIF</option>
+                  <option value="video">Vídeo</option>
                 </select>
                 <span className="ml-auto flex gap-1">
                   <button type="button" aria-label={`Mover bloco ${i + 1} para cima`} onClick={() => moveBlock(i, -1)} className="flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border)]">
@@ -774,18 +921,28 @@ function SettingsForm({ pin, initial }: { pin: string; initial: AdminSettings })
                   />
                 </div>
               )}
+              {b.type === "video" && (
+                <div className="mt-2">
+                  <VideoPicker
+                    pin={pin}
+                    idPrefix={`block-video-${i}`}
+                    value={b.content}
+                    onChange={(v) => setBlock(i, { ...b, content: v })}
+                  />
+                </div>
+              )}
             </div>
           ))}
         </div>
         <div className="mt-3 flex flex-wrap gap-2">
-          {(["heading", "text", "image"] as const).map((t) => (
+          {(["heading", "text", "image", "video"] as const).map((t) => (
             <button
               key={t}
               type="button"
               onClick={() => set("descriptionBlocks", [...s.descriptionBlocks, { type: t, content: "" }])}
               className="flex min-h-10 items-center gap-1.5 rounded-full border-2 border-[var(--accent)] px-3.5 text-sm font-bold text-[var(--accent)]"
             >
-              <Plus size={15} /> {t === "heading" ? "Título" : t === "text" ? "Texto" : "Imagem/GIF"}
+              <Plus size={15} /> {t === "heading" ? "Título" : t === "text" ? "Texto" : t === "video" ? "Vídeo" : "Imagem/GIF"}
             </button>
           ))}
         </div>
@@ -839,8 +996,13 @@ function SettingsForm({ pin, initial }: { pin: string; initial: AdminSettings })
           </button>
 
           <p className={`${labelCls} pt-3`}>Cupons de desconto</p>
+          <p className="text-sm text-[var(--dim)]">
+            Cada cupom pode ser ativado/desativado e valer para a loja toda ou só para um produto
+            (informe o slug, ex.: o endereço #/produto/<strong>slug</strong>). Cupons com nome de
+            afiliado foram criados por ele no painel dele e só valem em pedidos com o link dele.
+          </p>
           {s.coupons.map((c, i) => (
-            <div key={i} className="flex flex-wrap items-center gap-2">
+            <div key={i} className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--border)] p-3">
               <label htmlFor={`coupon-code-${i}`} className="sr-only">Código do cupom {i + 1}</label>
               <input {...FIELDS.updateSettings.settings.coupons.code}
                 id={`coupon-code-${i}`}
@@ -858,6 +1020,15 @@ function SettingsForm({ pin, initial }: { pin: string; initial: AdminSettings })
                 className={`${inputCls} max-w-[100px]`}
               />
               <span className="text-sm font-semibold">% OFF</span>
+              <label className="flex min-h-10 cursor-pointer items-center gap-1.5 text-sm font-semibold">
+                <input
+                  type="checkbox"
+                  checked={c.active !== false}
+                  onChange={(e) => set("coupons", s.coupons.map((x, j) => (j === i ? { ...x, active: e.target.checked } : x)))}
+                  className="h-5 w-5 accent-[#0b7ab8]"
+                />
+                Ativo
+              </label>
               {c.code.trim().toUpperCase() === "VFSHOP10" ? (
                 <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700">
                   {t("admin.couponProtected")}
@@ -872,11 +1043,26 @@ function SettingsForm({ pin, initial }: { pin: string; initial: AdminSettings })
                   <Trash2 size={16} />
                 </button>
               )}
+              <div className="flex w-full flex-wrap items-center gap-2">
+                <label htmlFor={`coupon-product-${i}`} className="text-sm font-semibold">Só para o produto (slug):</label>
+                <input
+                  id={`coupon-product-${i}`}
+                  value={c.productSlug ?? ""}
+                  onChange={(e) => set("coupons", s.coupons.map((x, j) => (j === i ? { ...x, productSlug: e.target.value.trim() } : x)))}
+                  placeholder="Vazio = vale para toda a loja (ex.: escova-9-em-1)"
+                  className={`${inputCls} min-w-[220px] flex-1`}
+                />
+                {c.affiliateCode ? (
+                  <span className="rounded-full bg-sky-50 px-3 py-1 text-xs font-bold text-sky-700">
+                    Afiliado: {c.affiliateCode}
+                  </span>
+                ) : null}
+              </div>
             </div>
           ))}
           <button
             type="button"
-            onClick={() => set("coupons", [...s.coupons, { code: "", percent: 10 }])}
+            onClick={() => set("coupons", [...s.coupons, { code: "", percent: 10, active: true, productSlug: "", affiliateCode: "" }])}
             className="flex min-h-10 items-center gap-1.5 rounded-full border-2 border-[var(--accent)] px-3.5 text-sm font-bold text-[var(--accent)]"
           >
             <Plus size={15} /> Novo cupom
@@ -1410,6 +1596,7 @@ function ReviewsManager({ pin }: { pin: string }) {
   const [photoUrl, setPhotoUrl] = useState("");
   const [videoUrl, setVideoUrl] = useState("");
   const [verified, setVerified] = useState(true);
+  const [createdAt, setCreatedAt] = useState(dayStr(0));
   const [msg, setMsg] = useState("");
 
   const reset = () => {
@@ -1421,13 +1608,14 @@ function ReviewsManager({ pin }: { pin: string }) {
     setPhotoUrl("");
     setVideoUrl("");
     setVerified(true);
+    setCreatedAt(dayStr(0));
   };
 
   const upsert = useMutation({
     mutationFn: async () =>
       editingId
-        ? await api.upsertReview({ pin, id: editingId, name, rating, title, body, photoUrl, videoUrl, verified })
-        : await api.upsertReview({ pin, name, rating, title, body, photoUrl, videoUrl, verified }),
+        ? await api.upsertReview({ pin, id: editingId, name, rating, title, body, photoUrl, videoUrl, verified, createdAt })
+        : await api.upsertReview({ pin, name, rating, title, body, photoUrl, videoUrl, verified, createdAt }),
     onSuccess: () => {
       setMsg("Avaliação salva.");
       reset();
@@ -1460,6 +1648,10 @@ function ReviewsManager({ pin }: { pin: string }) {
             ))}
           </select>
         </div>
+        <div>
+          <label htmlFor="r-date" className={labelCls}>Data da avaliação</label>
+          <input id="r-date" type="date" value={createdAt} onChange={(e) => setCreatedAt(e.target.value)} className={inputCls} />
+        </div>
       </div>
       <div className="mt-4">
         <label htmlFor="r-title" className={labelCls}>Título (opcional)</label>
@@ -1482,7 +1674,8 @@ function ReviewsManager({ pin }: { pin: string }) {
       </div>
       <div className="mt-4">
         <label htmlFor="r-video" className={labelCls}>Vídeo da avaliação (opcional — aparece com botão de play e abre em tela cheia)</label>
-        <input {...FIELDS.upsertReview.videoUrl} id="r-video" value={videoUrl} onChange={(e) => setVideoUrl(e.target.value)} placeholder="asset:review-video-1 ou https://…/video.mp4" className={inputCls} />
+        <VideoPicker pin={pin} value={videoUrl} onChange={setVideoUrl} idPrefix="r-video" />
+        <input {...FIELDS.upsertReview.videoUrl} id="r-video" value={videoUrl} onChange={(e) => setVideoUrl(e.target.value)} placeholder="asset:review-video-1 ou https://…/video.mp4" className={`${inputCls} mt-2`} />
       </div>
       <label className="mt-4 flex min-h-11 cursor-pointer items-center gap-2.5 text-sm font-semibold">
         <input type="checkbox" checked={verified} onChange={(e) => setVerified(e.target.checked)} className="h-5 w-5 accent-[#0b7ab8]" />
@@ -1559,6 +1752,7 @@ function ReviewsManager({ pin }: { pin: string }) {
                 setPhotoUrl(r.photoUrl);
                 setVideoUrl(r.videoUrl);
                 setVerified(r.verified);
+                setCreatedAt(r.createdAt.slice(0, 10));
               }}
               className="min-h-10 shrink-0 rounded-full border-2 border-[var(--accent)] px-3.5 text-sm font-bold text-[var(--accent)]"
             >
@@ -2117,6 +2311,252 @@ function AffiliatesPanel({ pin }: { pin: string }) {
   );
 }
 
+/**
+ * Criar produto manualmente (mesmos campos da importação automática):
+ * usado quando o fornecedor bloqueia a leitura por link (AliExpress,
+ * Shopee etc.). Nada é inventado — só o que o dono digita. O produto
+ * nasce como rascunho editável e depois é publicado na vitrine.
+ */
+function ManualProductForm({ pin }: { pin: string }) {
+  const { t } = useLocale();
+  const queryClient = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [title, setTitle] = useState("");
+  const [supplier, setSupplier] = useState("");
+  const [price, setPrice] = useState("");
+  const [compareAt, setCompareAt] = useState("");
+  const [description, setDescription] = useState("");
+  const [photos, setPhotos] = useState<string[]>([]);
+  const [descriptionImage, setDescriptionImage] = useState("");
+  const [beforeUrl, setBeforeUrl] = useState("");
+  const [afterUrl, setAfterUrl] = useState("");
+  const [market, setMarket] = useState<"br" | "intl" | "both">("br");
+  const [language, setLanguage] = useState<"auto" | "en" | "es">("auto");
+  const [msg, setMsg] = useState("");
+  const create = useMutation({
+    mutationFn: () =>
+      api.createImportedManual({
+        pin,
+        title: title.trim(),
+        supplier: supplier.trim() || "manual",
+        priceCents: Math.round(Number(price.replace(",", ".")) * 100) || 0,
+        compareAtCents: Math.round(Number(compareAt.replace(",", ".")) * 100) || 0,
+        description: description.trim(),
+        photos: photos.filter((u) => u.trim().length > 0),
+        market,
+        language,
+        descriptionImage: descriptionImage.trim(),
+        beforeAfter:
+          beforeUrl.trim() || afterUrl.trim()
+            ? { before: beforeUrl.trim(), after: afterUrl.trim() }
+            : null,
+      }),
+    onSuccess: () => {
+      setMsg("Produto criado como rascunho — revise na lista abaixo e publique na vitrine.");
+      setTitle("");
+      setSupplier("");
+      setPrice("");
+      setCompareAt("");
+      setDescription("");
+      setPhotos([]);
+      setDescriptionImage("");
+      setBeforeUrl("");
+      setAfterUrl("");
+      void queryClient.invalidateQueries({ queryKey: ["admin-imported"] });
+    },
+    onError: (e) => setMsg(e instanceof Error ? e.message : "Erro ao criar o produto."),
+  });
+  return (
+    <section className={sectionCls}>
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        className="flex min-h-11 items-center gap-1.5 rounded-full border-2 border-[var(--border)] px-4 text-sm font-extrabold text-[var(--accent)]"
+      >
+        <ChevronDown size={16} className={open ? "rotate-180" : ""} />
+        Criar produto manualmente (quando o fornecedor bloqueia a leitura por link)
+      </button>
+      {open && (
+        <div className="mt-4 space-y-4">
+          <p className="text-sm text-[var(--dim)]">
+            Preencha os mesmos campos da importação automática. Se o preço ficar 0, a página mostra “Preço em definição” e o checkout fica bloqueado até você definir o preço.
+          </p>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label htmlFor="manual-title" className={labelCls}>Título do produto *</label>
+              <input id="manual-title" value={title} onChange={(e) => setTitle(e.target.value)} className={inputCls} />
+            </div>
+            <div>
+              <label htmlFor="manual-supplier" className={labelCls}>Fornecedor</label>
+              <input id="manual-supplier" value={supplier} onChange={(e) => setSupplier(e.target.value)} placeholder="Ex.: AliExpress, Shopee, CJ" className={inputCls} />
+            </div>
+            <div>
+              <label htmlFor="manual-price" className={labelCls}>Preço (R$)</label>
+              <input id="manual-price" value={price} onChange={(e) => setPrice(e.target.value)} inputMode="decimal" className={inputCls} />
+            </div>
+            <div>
+              <label htmlFor="manual-compare" className={labelCls}>Preço “de” (R$)</label>
+              <input id="manual-compare" value={compareAt} onChange={(e) => setCompareAt(e.target.value)} inputMode="decimal" className={inputCls} />
+            </div>
+          </div>
+          <div>
+            <label htmlFor="manual-desc" className={labelCls}>Descrição</label>
+            <textarea id="manual-desc" value={description} onChange={(e) => setDescription(e.target.value)} rows={4} className={inputCls} />
+          </div>
+          <div>
+            <span className={labelCls}>Fotos do produto ({photos.length})</span>
+            <ImageListEditor pin={pin} values={photos} onChange={setPhotos} idPrefix="manual-photos" />
+          </div>
+          <div>
+            <label htmlFor="manual-descimg" className={labelCls}>Imagem da descrição</label>
+            <input id="manual-descimg" value={descriptionImage} onChange={(e) => setDescriptionImage(e.target.value)} placeholder="https://…" className={inputCls} />
+            <ImagePicker pin={pin} multiple={false} idPrefix="manual-descimg-pick" onAdd={(urls) => { if (urls[0]) setDescriptionImage(urls[0]); }} />
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <span className={labelCls}>Antes</span>
+              <input value={beforeUrl} onChange={(e) => setBeforeUrl(e.target.value)} placeholder="https://…" className={`${inputCls} mt-1`} />
+              <ImagePicker pin={pin} multiple={false} idPrefix="manual-before-pick" onAdd={(urls) => { if (urls[0]) setBeforeUrl(urls[0]); }} />
+            </div>
+            <div>
+              <span className={labelCls}>Depois</span>
+              <input value={afterUrl} onChange={(e) => setAfterUrl(e.target.value)} placeholder="https://…" className={`${inputCls} mt-1`} />
+              <ImagePicker pin={pin} multiple={false} idPrefix="manual-after-pick" onAdd={(urls) => { if (urls[0]) setAfterUrl(urls[0]); }} />
+            </div>
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label htmlFor="manual-market" className={labelCls}>{t("admin.impMarket")}</label>
+              <select id="manual-market" value={market} onChange={(e) => setMarket(e.target.value as "br" | "intl" | "both")} className={inputCls}>
+                <option value="br">{t("admin.impMarketBR")}</option>
+                <option value="intl">{t("admin.impMarketIntl")}</option>
+                <option value="both">{t("admin.impMarketBoth")}</option>
+              </select>
+            </div>
+            <div>
+              <label htmlFor="manual-lang" className={labelCls}>{t("admin.impLanguage")}</label>
+              <select id="manual-lang" value={language} onChange={(e) => setLanguage(e.target.value as "auto" | "en" | "es")} className={inputCls}>
+                <option value="auto">{t("admin.impLanguageAuto")}</option>
+                <option value="en">{t("admin.impLanguageEN")}</option>
+                <option value="es">{t("admin.impLanguageES")}</option>
+              </select>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={!title.trim() || create.isPending}
+            onClick={() => create.mutate()}
+            className="font-display flex min-h-11 items-center gap-2 rounded-full bg-[var(--accent)] px-4 text-sm font-extrabold text-white disabled:opacity-50"
+          >
+            <Plus size={15} /> {create.isPending ? "Criando…" : "Criar rascunho"}
+          </button>
+          {msg && <p className="text-sm font-semibold text-emerald-700">{msg}</p>}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/**
+ * Edição do rascunho importado (antes de publicar): título, preço,
+ * descrição, fotos, mercado e idioma. Produto já publicado é editado na
+ * Vitrine, não aqui — o servidor recusa editar rascunho publicado.
+ */
+function ImportedDraftEditor({ pin, product }: { pin: string; product: ImportedAdmin }) {
+  const queryClient = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [title, setTitle] = useState(product.title);
+  const [price, setPrice] = useState(String(product.priceCents / 100));
+  const [description, setDescription] = useState(product.description);
+  const [photos, setPhotos] = useState<string[]>(product.photos);
+  const [market, setMarket] = useState<"br" | "intl" | "both">(
+    product.market === "intl" || product.market === "both" ? product.market : "br",
+  );
+  const [language, setLanguage] = useState<"auto" | "en" | "es">(
+    product.language === "en" || product.language === "es" ? product.language : "auto",
+  );
+  const [msg, setMsg] = useState("");
+  const save = useMutation({
+    mutationFn: () =>
+      api.updateImported({
+        pin,
+        id: product.id,
+        title: title.trim(),
+        priceCents: Math.round(Number(price.replace(",", ".")) * 100) || 0,
+        description: description.trim(),
+        photos: photos.filter((u) => u.trim().length > 0),
+        market,
+        language,
+      }),
+    onSuccess: () => {
+      setMsg("Rascunho atualizado.");
+      void queryClient.invalidateQueries({ queryKey: ["admin-imported"] });
+    },
+    onError: (e) => setMsg(e instanceof Error ? e.message : "Erro ao salvar o rascunho."),
+  });
+  return (
+    <div className="mt-3">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        className="flex min-h-11 items-center gap-1.5 rounded-full border-2 border-[var(--border)] px-4 text-sm font-extrabold text-[var(--accent)]"
+      >
+        <ChevronDown size={16} className={open ? "rotate-180" : ""} />
+        Editar rascunho
+      </button>
+      {open && (
+        <div className="mt-3 space-y-3 rounded-xl bg-[var(--space-surface-alt)] p-4">
+          <div>
+            <label htmlFor={`draft-title-${product.id}`} className={labelCls}>Título</label>
+            <input id={`draft-title-${product.id}`} value={title} onChange={(e) => setTitle(e.target.value)} className={inputCls} />
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div>
+              <label htmlFor={`draft-price-${product.id}`} className={labelCls}>Preço (R$)</label>
+              <input id={`draft-price-${product.id}`} value={price} onChange={(e) => setPrice(e.target.value)} inputMode="decimal" className={inputCls} />
+            </div>
+            <div>
+              <label htmlFor={`draft-market-${product.id}`} className={labelCls}>Mercado</label>
+              <select id={`draft-market-${product.id}`} value={market} onChange={(e) => setMarket(e.target.value as "br" | "intl" | "both")} className={inputCls}>
+                <option value="br">Brasil</option>
+                <option value="intl">Internacional</option>
+                <option value="both">Ambos</option>
+              </select>
+            </div>
+            <div>
+              <label htmlFor={`draft-lang-${product.id}`} className={labelCls}>Idioma</label>
+              <select id={`draft-lang-${product.id}`} value={language} onChange={(e) => setLanguage(e.target.value as "auto" | "en" | "es")} className={inputCls}>
+                <option value="auto">Automático</option>
+                <option value="en">English</option>
+                <option value="es">Español</option>
+              </select>
+            </div>
+          </div>
+          <div>
+            <label htmlFor={`draft-desc-${product.id}`} className={labelCls}>Descrição</label>
+            <textarea id={`draft-desc-${product.id}`} value={description} onChange={(e) => setDescription(e.target.value)} rows={3} className={inputCls} />
+          </div>
+          <div>
+            <span className={labelCls}>Fotos ({photos.length})</span>
+            <ImageListEditor pin={pin} values={photos} onChange={setPhotos} idPrefix={`draft-photos-${product.id}`} />
+          </div>
+          <button
+            type="button"
+            disabled={!title.trim() || save.isPending}
+            onClick={() => save.mutate()}
+            className="font-display flex min-h-11 items-center gap-2 rounded-full bg-[var(--accent)] px-4 text-sm font-extrabold text-white disabled:opacity-50"
+          >
+            <Save size={15} /> Salvar rascunho
+          </button>
+          {msg && <p className="text-sm font-semibold text-emerald-700">{msg}</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 type ImportedAdmin = ApiResponse<typeof api, "listImported">["products"][number];
 
 function ImportsPanel({ pin }: { pin: string }) {
@@ -2237,7 +2677,12 @@ function ImportsPanel({ pin }: { pin: string }) {
         <p className="mt-3 text-xs leading-relaxed text-[var(--dim)]">
           {t("admin.impNote")}
         </p>
+        <p className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-800">
+          Mídia enviada pelo Admin fica guardada no banco de dados (Neon) e persiste após recarregar, redeploy e restart — fotos, GIFs animados e vídeos curtos. O limite do plano gratuito do Neon é 1 GB por projeto: vídeos muito grandes ou em grande quantidade podem encher o banco.
+        </p>
       </section>
+
+      <ManualProductForm pin={pin} />
 
       <section className={sectionCls}>
         <h2 className={h2Cls}>{t("admin.impListTitle")}</h2>
@@ -2321,6 +2766,7 @@ function ImportsPanel({ pin }: { pin: string }) {
               <p className="mt-2 text-xs text-[var(--dim)]">
                 {t("admin.impPublishNote")}
               </p>
+              {p.status !== "publicado" && <ImportedDraftEditor pin={pin} product={p} />}
             </article>
           ))}
         </div>
@@ -2354,13 +2800,47 @@ function CatalogRowEditor({ pin, product, index, total }: { pin: string; product
   const [subtitle, setSubtitle] = useState(product.subtitle);
   const [description, setDescription] = useState(product.description);
   const [photos, setPhotos] = useState<string[]>(product.photos);
-  const [newPhotoUrl, setNewPhotoUrl] = useState("");
   const [descriptionImage, setDescriptionImage] = useState(product.descriptionImage);
   const [beforeUrl, setBeforeUrl] = useState(product.beforeAfter?.before ?? "");
   const [afterUrl, setAfterUrl] = useState(product.beforeAfter?.after ?? "");
   const [specs, setSpecs] = useState<{ label: string; value: string }[]>(product.specs);
   const [newSpecLabel, setNewSpecLabel] = useState("");
   const [newSpecValue, setNewSpecValue] = useState("");
+  // Edição manual completa: selos/badges, categoria, vídeo, frete grátis,
+  // desconto por quantidade próprio, variações, descrição em blocos,
+  // comissão por produto e avaliações do fornecedor — tudo só deste
+  // produto, sem tocar na escova nem em outros produtos.
+  const [badges, setBadges] = useState<string[]>(product.badges ?? []);
+  const [newBadge, setNewBadge] = useState("");
+  const [category, setCategory] = useState(product.category ?? "");
+  const [videoUrl, setVideoUrl] = useState(product.videoUrl ?? "");
+  const [freeShipping, setFreeShipping] = useState(product.freeShipping ?? false);
+  const [tiers, setTiers] = useState<{ minQty: number; percent: number }[]>(
+    (product.quantityTiers ?? []).length > 0
+      ? product.quantityTiers
+      : [
+          { minQty: 1, percent: 0 },
+          { minQty: 2, percent: 10 },
+          { minQty: 3, percent: 20 },
+        ],
+  );
+  const [variations, setVariations] = useState<
+    { name: string; options: { label: string; priceDeltaCents: number; photo: string }[] }[]
+  >(product.variations ?? []);
+  const [blocks, setBlocks] = useState<{ type: "heading" | "text" | "image" | "video"; content: string }[]>(
+    (product.descriptionBlocks ?? []) as { type: "heading" | "text" | "image" | "video"; content: string }[],
+  );
+  const [commissionType, setCommissionType] = useState<"percent" | "fixed">(
+    product.commissionType === "fixed" ? "fixed" : "percent",
+  );
+  const [commissionValue, setCommissionValue] = useState(
+    product.commissionType === "fixed"
+      ? String((product.commissionValue ?? 0) / 100)
+      : String(product.commissionValue ?? 0),
+  );
+  const [importedReviews, setImportedReviews] = useState<
+    { name: string; rating: number; body: string; photoUrl: string; videoUrl: string; date: string }[]
+  >(product.importedReviews ?? []);
   // O mesmo produto pode aparecer nas duas seções da vitrine (mercado
   // "both"): quando a lista recarrega depois de um salvamento, o
   // formulário acompanha os valores novos em vez de ficar com os antigos.
@@ -2378,6 +2858,30 @@ function CatalogRowEditor({ pin, product, index, total }: { pin: string; product
     setBeforeUrl(product.beforeAfter?.before ?? "");
     setAfterUrl(product.beforeAfter?.after ?? "");
     setSpecs(product.specs);
+    setBadges(product.badges ?? []);
+    setCategory(product.category ?? "");
+    setVideoUrl(product.videoUrl ?? "");
+    setFreeShipping(product.freeShipping ?? false);
+    setTiers(
+      (product.quantityTiers ?? []).length > 0
+        ? product.quantityTiers
+        : [
+            { minQty: 1, percent: 0 },
+            { minQty: 2, percent: 10 },
+            { minQty: 3, percent: 20 },
+          ],
+    );
+    setVariations(product.variations ?? []);
+    setBlocks(
+      (product.descriptionBlocks ?? []) as { type: "heading" | "text" | "image" | "video"; content: string }[],
+    );
+    setCommissionType(product.commissionType === "fixed" ? "fixed" : "percent");
+    setCommissionValue(
+      product.commissionType === "fixed"
+        ? String((product.commissionValue ?? 0) / 100)
+        : String(product.commissionValue ?? 0),
+    );
+    setImportedReviews(product.importedReviews ?? []);
   }, [product]);
   const move = useMutation({
     mutationFn: (direction: "up" | "down") =>
@@ -2407,6 +2911,52 @@ function CatalogRowEditor({ pin, product, index, total }: { pin: string; product
             ? { before: beforeUrl.trim(), after: afterUrl.trim() }
             : { before: "", after: "" },
         specs: specs.filter((s) => s.label.trim() && s.value.trim()),
+        badges: badges.map((b) => b.trim()).filter(Boolean).slice(0, 10),
+        category: category.trim(),
+        videoUrl: videoUrl.trim(),
+        freeShipping,
+        // Desconto por quantidade próprio: faixas com % maior que 0 e
+        // quantidade mínima maior que 1; vazio = usa o desconto global
+        // da loja (1/2/3 unidades). A faixa de 1 unidade fica 0%.
+        quantityTiers: tiers
+          .filter((tr) => tr.minQty >= 1 && tr.percent >= 0)
+          .map((tr) => ({ minQty: Math.round(tr.minQty), percent: Math.round(tr.percent) }))
+          .slice(0, 10),
+        variations: variations
+          .filter((v) => v.name.trim() && v.options.length > 0)
+          .map((v) => ({
+            name: v.name.trim(),
+            options: v.options
+              .filter((o) => o.label.trim())
+              .map((o) => ({
+                label: o.label.trim(),
+                priceDeltaCents: Math.round(Number(o.priceDeltaCents) || 0),
+                photo: o.photo.trim(),
+              })),
+          }))
+          .slice(0, 10),
+        descriptionBlocks: blocks
+          .filter((b) => b.content.trim())
+          .map((b) => ({ type: b.type, content: b.content.trim() }))
+          .slice(0, 60),
+        commissionType,
+        // Comissão fixa é digitada em R$ e guardada em centavos; % é o
+        // número direto. 0 = sem comissão por produto (vale a % do afiliado).
+        commissionValue:
+          commissionType === "fixed"
+            ? Math.round(Number(String(commissionValue).replace(",", ".")) * 100) || 0
+            : Math.round(Number(commissionValue) || 0),
+        importedReviews: importedReviews
+          .filter((r) => r.name.trim() && r.body.trim())
+          .map((r) => ({
+            name: r.name.trim(),
+            rating: Math.min(5, Math.max(1, Math.round(r.rating) || 5)),
+            body: r.body.trim(),
+            photoUrl: r.photoUrl.trim(),
+            videoUrl: r.videoUrl.trim(),
+            date: r.date.trim(),
+          }))
+          .slice(0, 50),
       }),
     onSuccess: () => {
       setMsg("Produto da vitrine atualizado.");
@@ -2546,85 +3096,44 @@ function CatalogRowEditor({ pin, product, index, total }: { pin: string; product
           </div>
           <div>
             <span className={labelCls}>{t("admin.catPhotos")} ({photos.length})</span>
+            <ImageListEditor pin={pin} values={photos} onChange={setPhotos} idPrefix={`cat-photos-${product.id}`} />
+          </div>
+          <div>
+            <label htmlFor={`cat-descimg-${product.id}`} className={labelCls}>{t("admin.catDescImage")}</label>
             <div className="mt-1 flex flex-wrap gap-2">
-              {photos.map((u, i) => (
-                <span key={`${i}-${u}`} className="relative">
-                  <img src={u} alt="" className="h-16 w-16 rounded-lg object-cover" loading="lazy" />
+              {descriptionImage ? (
+                <span className="relative">
+                  <img src={resolveMedia(descriptionImage)} alt="Imagem da descrição" className="h-16 w-16 rounded-lg object-cover" loading="lazy" />
                   <button
                     type="button"
-                    aria-label={`Remover foto ${i + 1}`}
-                    onClick={() => setPhotos(photos.filter((_, j) => j !== i))}
+                    aria-label="Remover imagem da descrição"
+                    onClick={() => setDescriptionImage("")}
                     className="absolute -right-1.5 -top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-red-600 text-white"
                   >
                     <X size={13} />
                   </button>
-                  <span className="absolute bottom-1 left-1 flex gap-0.5">
-                    <button
-                      type="button"
-                      disabled={i === 0}
-                      aria-label={`Mover foto ${i + 1} para a esquerda`}
-                      onClick={() => {
-                        const next = [...photos];
-                        const tmp = next[i - 1];
-                        next[i - 1] = next[i] ?? "";
-                        next[i] = tmp ?? "";
-                        setPhotos(next);
-                      }}
-                      className="flex h-6 w-6 items-center justify-center rounded-full bg-white/90 text-xs font-black disabled:opacity-40"
-                    >
-                      ←
-                    </button>
-                    <button
-                      type="button"
-                      disabled={i >= photos.length - 1}
-                      aria-label={`Mover foto ${i + 1} para a direita`}
-                      onClick={() => {
-                        const next = [...photos];
-                        const tmp = next[i + 1];
-                        next[i + 1] = next[i] ?? "";
-                        next[i] = tmp ?? "";
-                        setPhotos(next);
-                      }}
-                      className="flex h-6 w-6 items-center justify-center rounded-full bg-white/90 text-xs font-black disabled:opacity-40"
-                    >
-                      →
-                    </button>
-                  </span>
                 </span>
-              ))}
+              ) : null}
             </div>
-            <div className="mt-2 flex gap-2">
-              <input
-                value={newPhotoUrl}
-                onChange={(e) => setNewPhotoUrl(e.target.value)}
-                placeholder={t("admin.catPhotoUrlPh")}
-                className={`${inputCls} flex-1`}
-              />
-              <button
-                type="button"
-                disabled={!newPhotoUrl.trim()}
-                onClick={() => {
-                  setPhotos([...photos, newPhotoUrl.trim()]);
-                  setNewPhotoUrl("");
-                }}
-                className="font-display flex min-h-11 shrink-0 items-center gap-1.5 rounded-full bg-[var(--accent)] px-4 text-sm font-extrabold text-white disabled:opacity-50"
-              >
-                <Plus size={15} /> {t("admin.catPhotoAdd")}
-              </button>
-            </div>
-          </div>
-          <div>
-            <label htmlFor={`cat-descimg-${product.id}`} className={labelCls}>{t("admin.catDescImage")}</label>
             <input id={`cat-descimg-${product.id}`} value={descriptionImage} onChange={(e) => setDescriptionImage(e.target.value)} placeholder={t("admin.catDescImagePh")} className={inputCls} />
+            <ImagePicker pin={pin} multiple={false} idPrefix={`cat-descimg-pick-${product.id}`} onAdd={(urls) => { if (urls[0]) setDescriptionImage(urls[0]); }} />
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label htmlFor={`cat-before-${product.id}`} className={labelCls}>{t("admin.catBefore")}</label>
-              <input id={`cat-before-${product.id}`} value={beforeUrl} onChange={(e) => setBeforeUrl(e.target.value)} placeholder="https://…" className={inputCls} />
+              <span className={labelCls}>{t("admin.catBefore")}</span>
+              {beforeUrl ? (
+                <img src={resolveMedia(beforeUrl)} alt="Antes" className="mt-1 h-24 w-24 rounded-lg object-cover" loading="lazy" />
+              ) : null}
+              <input value={beforeUrl} onChange={(e) => setBeforeUrl(e.target.value)} placeholder="https://…" className={`${inputCls} mt-1`} />
+              <ImagePicker pin={pin} multiple={false} idPrefix={`cat-before-pick-${product.id}`} onAdd={(urls) => { if (urls[0]) setBeforeUrl(urls[0]); }} />
             </div>
             <div>
-              <label htmlFor={`cat-after-${product.id}`} className={labelCls}>{t("admin.catAfter")}</label>
-              <input id={`cat-after-${product.id}`} value={afterUrl} onChange={(e) => setAfterUrl(e.target.value)} placeholder="https://…" className={inputCls} />
+              <span className={labelCls}>{t("admin.catAfter")}</span>
+              {afterUrl ? (
+                <img src={resolveMedia(afterUrl)} alt="Depois" className="mt-1 h-24 w-24 rounded-lg object-cover" loading="lazy" />
+              ) : null}
+              <input value={afterUrl} onChange={(e) => setAfterUrl(e.target.value)} placeholder="https://…" className={`${inputCls} mt-1`} />
+              <ImagePicker pin={pin} multiple={false} idPrefix={`cat-after-pick-${product.id}`} onAdd={(urls) => { if (urls[0]) setAfterUrl(urls[0]); }} />
             </div>
           </div>
           <div>
@@ -2681,6 +3190,205 @@ function CatalogRowEditor({ pin, product, index, total }: { pin: string; product
                 <Plus size={15} /> {t("admin.catAddSpec")}
               </button>
             </div>
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label htmlFor={`cat-category-${product.id}`} className={labelCls}>Categoria</label>
+              <input id={`cat-category-${product.id}`} value={category} onChange={(e) => setCategory(e.target.value)} placeholder="Ex.: Limpeza, Casa, Carro" className={inputCls} />
+            </div>
+            <div>
+              <span className={labelCls}>Selos / badges</span>
+              <div className="mt-1 flex flex-wrap gap-1.5">
+                {badges.map((b, i) => (
+                  <span key={`${b}-${i}`} className="flex items-center gap-1 rounded-full bg-[var(--accent)] px-2.5 py-1 text-xs font-extrabold text-white">
+                    {b}
+                    <button type="button" aria-label={`Remover selo ${b}`} onClick={() => setBadges(badges.filter((_, j) => j !== i))} className="flex h-4 w-4 items-center justify-center rounded-full bg-white/25">
+                      <X size={11} />
+                    </button>
+                  </span>
+                ))}
+              </div>
+              <div className="mt-2 flex gap-2">
+                <input value={newBadge} onChange={(e) => setNewBadge(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (newBadge.trim()) { setBadges([...badges, newBadge.trim()]); setNewBadge(""); } } }} placeholder="Ex.: Mais vendido" className={`${inputCls} flex-1`} />
+                <button type="button" disabled={!newBadge.trim()} onClick={() => { setBadges([...badges, newBadge.trim()]); setNewBadge(""); }} className="font-display flex min-h-11 shrink-0 items-center gap-1.5 rounded-full bg-[var(--accent)] px-4 text-sm font-extrabold text-white disabled:opacity-50">
+                  <Plus size={15} /> Adicionar
+                </button>
+              </div>
+            </div>
+          </div>
+          <div>
+            <span className={labelCls}>Vídeo principal do produto</span>
+            <VideoPicker pin={pin} value={videoUrl} onChange={setVideoUrl} idPrefix={`cat-video-${product.id}`} />
+          </div>
+          <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm font-semibold">
+            <input type="checkbox" checked={freeShipping} onChange={(e) => setFreeShipping(e.target.checked)} className="h-5 w-5 accent-[#0b7ab8]" />
+            Frete grátis neste produto
+          </label>
+          <div>
+            <span className={labelCls}>Desconto por quantidade (só este produto)</span>
+            <p className="mt-0.5 text-xs text-[var(--dim)]">Deixe 0% nas três para usar o desconto global da loja (10% em 2 unidades, 20% em 3).</p>
+            <div className="mt-2 space-y-2">
+              {tiers.map((tr, i) => (
+                <div key={i} className="flex items-center gap-2">
+                  <span className="w-[110px] text-sm font-semibold">{tr.minQty === 1 ? "1 unidade" : `${tr.minQty} unidades`}</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={20}
+                    value={tr.minQty}
+                    aria-label={`Quantidade mínima da faixa ${i + 1}`}
+                    onChange={(e) => setTiers(tiers.map((x, j) => (j === i ? { ...x, minQty: Math.max(1, Number(e.target.value) || 1) } : x)))}
+                    className={`${inputCls} max-w-[90px]`}
+                  />
+                  <span className="text-sm">un. ou mais →</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={90}
+                    value={tr.percent}
+                    aria-label={`Desconto da faixa ${i + 1}`}
+                    onChange={(e) => setTiers(tiers.map((x, j) => (j === i ? { ...x, percent: Math.max(0, Math.min(90, Number(e.target.value) || 0)) } : x)))}
+                    className={`${inputCls} max-w-[90px]`}
+                  />
+                  <span className="text-sm font-semibold">% OFF</span>
+                  <button type="button" aria-label={`Remover faixa ${i + 1}`} onClick={() => setTiers(tiers.filter((_, j) => j !== i))} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-red-200 text-red-600">
+                    <X size={15} />
+                  </button>
+                </div>
+              ))}
+            </div>
+            <button type="button" onClick={() => setTiers([...tiers, { minQty: (tiers[tiers.length - 1]?.minQty ?? 1) + 1, percent: 0 }])} className="font-display mt-2 flex min-h-11 items-center gap-1.5 rounded-full border-2 border-[var(--accent)] px-4 text-sm font-extrabold text-[var(--accent)]">
+              <Plus size={15} /> Adicionar faixa
+            </button>
+          </div>
+          <div>
+            <span className={labelCls}>Variações (cor, voltagem, modelo, kit…)</span>
+            <p className="mt-0.5 text-xs text-[var(--dim)]">Cada opção pode mudar o preço (acréscimo em R$; 0 = mesmo preço) e ter foto própria.</p>
+            <div className="mt-2 space-y-3">
+              {variations.map((v, vi) => (
+                <div key={vi} className="rounded-xl border border-[var(--border)] bg-white/60 p-3">
+                  <div className="flex items-center gap-2">
+                    <input value={v.name} onChange={(e) => setVariations(variations.map((x, j) => (j === vi ? { ...x, name: e.target.value } : x)))} placeholder="Nome da variação (ex.: Cor)" className={`${inputCls} flex-1 font-semibold`} />
+                    <button type="button" aria-label={`Remover variação ${v.name || vi + 1}`} onClick={() => setVariations(variations.filter((_, j) => j !== vi))} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-red-200 text-red-600">
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
+                  <div className="mt-2 space-y-2">
+                    {v.options.map((o, oi) => (
+                      <div key={oi} className="flex flex-wrap items-center gap-2">
+                        <input value={o.label} onChange={(e) => setVariations(variations.map((x, j) => (j === vi ? { ...x, options: x.options.map((y, k) => (k === oi ? { ...y, label: e.target.value } : y)) } : x)))} placeholder="Opção (ex.: Preto)" className={`${inputCls} min-w-[140px] flex-1`} />
+                        <label className="flex items-center gap-1 text-sm font-semibold">
+                          + R$
+                          <input type="number" step="0.01" value={String((o.priceDeltaCents || 0) / 100)} onChange={(e) => setVariations(variations.map((x, j) => (j === vi ? { ...x, options: x.options.map((y, k) => (k === oi ? { ...y, priceDeltaCents: Math.round(Number(e.target.value.replace(",", ".")) * 100) || 0 } : y)) } : x)))} inputMode="decimal" className={`${inputCls} max-w-[100px]`} />
+                        </label>
+                        <button type="button" aria-label={`Remover opção ${o.label || oi + 1}`} onClick={() => setVariations(variations.map((x, j) => (j === vi ? { ...x, options: x.options.filter((_, k) => k !== oi) } : x)))} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-red-200 text-red-600">
+                          <X size={15} />
+                        </button>
+                      </div>
+                    ))}
+                    <button type="button" onClick={() => setVariations(variations.map((x, j) => (j === vi ? { ...x, options: [...x.options, { label: "", priceDeltaCents: 0, photo: "" }] } : x)))} className="font-display flex min-h-10 items-center gap-1.5 rounded-full border-2 border-[var(--accent)] px-3.5 text-sm font-extrabold text-[var(--accent)]">
+                      <Plus size={14} /> Adicionar opção
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <button type="button" onClick={() => setVariations([...variations, { name: "", options: [{ label: "", priceDeltaCents: 0, photo: "" }] }])} className="font-display mt-2 flex min-h-11 items-center gap-1.5 rounded-full border-2 border-[var(--accent)] px-4 text-sm font-extrabold text-[var(--accent)]">
+              <Plus size={15} /> Adicionar variação
+            </button>
+          </div>
+          <div>
+            <span className={labelCls}>Descrição em blocos (textos, tópicos e mídias intercalados)</span>
+            <div className="mt-2 space-y-3">
+              {blocks.map((b, i) => (
+                <div key={i} className="rounded-xl border border-[var(--border)] bg-white/60 p-3">
+                  <div className="flex items-center gap-2">
+                    <select value={b.type} onChange={(e) => setBlocks(blocks.map((x, j) => (j === i ? { ...x, type: e.target.value as "heading" | "text" | "image" | "video" } : x)))} className={`${inputCls} max-w-[160px]`}>
+                      <option value="heading">Título</option>
+                      <option value="text">Texto / tópico</option>
+                      <option value="image">Imagem / GIF</option>
+                      <option value="video">Vídeo</option>
+                    </select>
+                    <span className="flex gap-1">
+                      <button type="button" disabled={i === 0} aria-label={`Subir bloco ${i + 1}`} onClick={() => { const next = [...blocks]; const tmp = next[i - 1]; next[i - 1] = next[i]!; next[i] = tmp!; setBlocks(next); }} className="flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border)] disabled:opacity-30">
+                        <ArrowUp size={14} />
+                      </button>
+                      <button type="button" disabled={i >= blocks.length - 1} aria-label={`Descer bloco ${i + 1}`} onClick={() => { const next = [...blocks]; const tmp = next[i + 1]; next[i + 1] = next[i]!; next[i] = tmp!; setBlocks(next); }} className="flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border)] disabled:opacity-30">
+                        <ArrowDown size={14} />
+                      </button>
+                    </span>
+                    <button type="button" aria-label={`Remover bloco ${i + 1}`} onClick={() => setBlocks(blocks.filter((_, j) => j !== i))} className="flex h-9 w-9 items-center justify-center rounded-lg border border-red-200 text-red-600">
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                  {b.type === "text" || b.type === "heading" ? (
+                    <textarea value={b.content} onChange={(e) => setBlocks(blocks.map((x, j) => (j === i ? { ...x, content: e.target.value } : x)))} rows={b.type === "heading" ? 1 : 3} placeholder={b.type === "heading" ? "Título do bloco" : "Texto do bloco — um tópico por linha"} className={`${inputCls} mt-2`} />
+                  ) : b.type === "image" ? (
+                    <div className="mt-2">
+                      {b.content ? <img src={resolveMedia(b.content)} alt="Bloco" className="mb-2 max-h-[180px] rounded-lg object-contain" loading="lazy" /> : null}
+                      <input value={b.content} onChange={(e) => setBlocks(blocks.map((x, j) => (j === i ? { ...x, content: e.target.value } : x)))} placeholder="Link da imagem ou GIF: https://…" className={inputCls} />
+                      <ImagePicker pin={pin} multiple={false} idPrefix={`cat-block-img-${product.id}-${i}`} onAdd={(urls) => { if (urls[0]) setBlocks(blocks.map((x, j) => (j === i ? { ...x, content: urls[0]! } : x))); }} />
+                    </div>
+                  ) : (
+                    <div className="mt-2">
+                      <VideoPicker pin={pin} value={b.content} onChange={(v) => setBlocks(blocks.map((x, j) => (j === i ? { ...x, content: v } : x)))} idPrefix={`cat-block-video-${product.id}-${i}`} />
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+            <button type="button" onClick={() => setBlocks([...blocks, { type: "text", content: "" }])} className="font-display mt-2 flex min-h-11 items-center gap-1.5 rounded-full border-2 border-[var(--accent)] px-4 text-sm font-extrabold text-[var(--accent)]">
+              <Plus size={15} /> Adicionar bloco
+            </button>
+          </div>
+          <div>
+            <span className={labelCls}>Comissão do afiliado neste produto</span>
+            <p className="mt-0.5 text-xs text-[var(--dim)]">Vale mais que a % geral do afiliado. 0 = sem comissão por produto (vale a % dele). O lucro do dono é calculado sozinho: total − taxa − ganho do afiliado.</p>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <select value={commissionType} onChange={(e) => setCommissionType(e.target.value as "percent" | "fixed")} className={`${inputCls} max-w-[180px]`}>
+                <option value="percent">% da venda</option>
+                <option value="fixed">Valor fixo (R$)</option>
+              </select>
+              <input type="number" min={0} step={commissionType === "fixed" ? "0.01" : "1"} value={commissionValue} onChange={(e) => setCommissionValue(e.target.value)} inputMode="decimal" aria-label={commissionType === "fixed" ? "Comissão fixa em reais" : "Comissão em porcentagem"} className={`${inputCls} max-w-[130px]`} />
+              <span className="text-sm font-semibold">{commissionType === "fixed" ? "R$ por unidade vendida" : "% por venda"}</span>
+            </div>
+          </div>
+          <div>
+            <span className={labelCls}>Avaliações do produto ({importedReviews.length})</span>
+            <div className="mt-2 space-y-3">
+              {importedReviews.map((r, i) => (
+                <div key={i} className="rounded-xl border border-[var(--border)] bg-white/60 p-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input value={r.name} onChange={(e) => setImportedReviews(importedReviews.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} placeholder="Nome do cliente" className={`${inputCls} min-w-[140px] flex-1`} />
+                    <label className="flex items-center gap-1 text-sm font-semibold">
+                      Nota
+                      <select value={r.rating} onChange={(e) => setImportedReviews(importedReviews.map((x, j) => (j === i ? { ...x, rating: Number(e.target.value) } : x)))} className={inputCls}>
+                        {[5, 4, 3, 2, 1].map((n) => (<option key={n} value={n}>{n} ★</option>))}
+                      </select>
+                    </label>
+                    <input type="date" value={r.date} onChange={(e) => setImportedReviews(importedReviews.map((x, j) => (j === i ? { ...x, date: e.target.value } : x)))} aria-label="Data da avaliação" className={inputCls} />
+                    <button type="button" aria-label={`Remover avaliação de ${r.name || i + 1}`} onClick={() => setImportedReviews(importedReviews.filter((_, j) => j !== i))} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-red-200 text-red-600">
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
+                  <textarea value={r.body} onChange={(e) => setImportedReviews(importedReviews.map((x, j) => (j === i ? { ...x, body: e.target.value } : x)))} rows={2} placeholder="Comentário do cliente" className={`${inputCls} mt-2`} />
+                  <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <div>
+                      <span className="text-xs font-bold text-[var(--dim)]">Foto</span>
+                      <ImagePicker pin={pin} multiple={false} idPrefix={`cat-rev-photo-${product.id}-${i}`} onAdd={(urls) => { if (urls[0]) setImportedReviews(importedReviews.map((x, j) => (j === i ? { ...x, photoUrl: urls[0]! } : x))); }} />
+                      {r.photoUrl ? <img src={resolveMedia(r.photoUrl)} alt="" className="mt-1 h-16 w-16 rounded-lg object-cover" loading="lazy" /> : null}
+                    </div>
+                    <div>
+                      <span className="text-xs font-bold text-[var(--dim)]">Vídeo</span>
+                      <VideoPicker pin={pin} value={r.videoUrl} onChange={(v) => setImportedReviews(importedReviews.map((x, j) => (j === i ? { ...x, videoUrl: v } : x)))} idPrefix={`cat-rev-video-${product.id}-${i}`} />
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <button type="button" onClick={() => setImportedReviews([...importedReviews, { name: "", rating: 5, body: "", photoUrl: "", videoUrl: "", date: new Date().toISOString().slice(0, 10) }])} className="font-display mt-2 flex min-h-11 items-center gap-1.5 rounded-full border-2 border-[var(--accent)] px-4 text-sm font-extrabold text-[var(--accent)]">
+              <Plus size={15} /> Adicionar avaliação
+            </button>
           </div>
           <button
             type="button"

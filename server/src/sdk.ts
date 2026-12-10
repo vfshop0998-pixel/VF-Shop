@@ -16,6 +16,7 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { z } from "zod";
@@ -135,6 +136,17 @@ export async function closeDb(): Promise<void> {
 // (fotos do produto, Antes/Depois, avaliações) NÃO passam por aqui: elas
 // já estão no Git, em `client/src/assets/`.
 // ---------------------------------------------------------------------------
+//
+// Persistência de verdade (2026-12-09): todo upload do Admin agora é
+// guardado PRIMEIRO na tabela `media` do Postgres (Neon, coluna bytea)
+// — fotos, GIFs animados (bytes originais, sem reencodar) e vídeos —
+// e só cai para o disco quando o banco não está disponível. A leitura
+// (`readBlobFile` / `readBlobMeta`) procura no banco primeiro e depois
+// no disco, então arquivos antigos enviados antes desta mudança
+// continuam funcionando. O tamanho é limitado pelas actions
+// (imagem até 10 MB, vídeo até 25 MB); o Neon gratuito tem 1 GB por
+// projeto, então uploads muito grandes ou em grande quantidade podem
+// encher o banco — o Admin mostra esse aviso.
 
 const BLOB_DIR =
   process.env.BLOB_DIR ??
@@ -146,43 +158,99 @@ function blobPath(key: string): string {
   return join(BLOB_DIR, safe);
 }
 
+/** Guarda um arquivo no banco (tabela media) e, como reserva, no disco. */
+async function putMedia(key: string, bytes: Buffer, mime: string): Promise<void> {
+  try {
+    const db = getDb();
+    await db
+      .insert(schema.media)
+      .values({ key, mime, data: bytes, size: bytes.length })
+      .onConflictDoUpdate({
+        target: schema.media.key,
+        set: { mime, data: bytes, size: bytes.length },
+      });
+    return;
+  } catch {
+    /* sem banco (ou tabela ainda não criada): cai para o disco */
+  }
+  const path = blobPath(key);
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(path, bytes);
+}
+
+/** Lê um arquivo do banco (primeiro) ou do disco (reserva/legado). */
+async function getMedia(key: string): Promise<{ data: Buffer; mime: string } | null> {
+  try {
+    const db = getDb();
+    const rows = await db
+      .select()
+      .from(schema.media)
+      .where(eq(schema.media.key, key))
+      .limit(1);
+    const row = rows[0];
+    if (row) {
+      const data = Buffer.isBuffer(row.data) ? row.data : Buffer.from(row.data as unknown as Uint8Array);
+      return { data, mime: row.mime || "application/octet-stream" };
+    }
+  } catch {
+    /* sem banco: tenta o disco abaixo */
+  }
+  try {
+    return { data: await readFile(blobPath(key)), mime: "application/octet-stream" };
+  } catch {
+    return null;
+  }
+}
+
 export const blobs: BlobClient = {
-  async put(key, data, _options) {
-    const path = blobPath(key);
-    await mkdir(dirname(path), { recursive: true });
-    const bytes =
-      typeof data === "string" ? Buffer.from(data) : Buffer.from(data);
-    await writeFile(path, bytes);
+  async put(key, data, options) {
+    const bytes = typeof data === "string" ? Buffer.from(data) : Buffer.from(data);
+    await putMedia(key, bytes, options?.contentType ?? "application/octet-stream");
   },
   async getUrl(key) {
-    return `/blobs/${encodeURIComponent(key.replace(/[^A-Za-z0-9._-]/g, "_"))}`;
+    // A chave tem "/" (ex.: uploads/admin-....png) e a rota /blobs/
+    // recebe a chave inteira: codifica cada trecho, sem trocar a "/"
+    // por "_" — senão a leitura não acha a linha no banco.
+    return `/blobs/${key.split("/").map(encodeURIComponent).join("/")}`;
   },
   async delete(key) {
+    try {
+      const db = getDb();
+      await db.delete(schema.media).where(eq(schema.media.key, key));
+    } catch {
+      /* sem banco: só o disco */
+    }
     await rm(blobPath(key), { force: true });
   },
   async head(key) {
-    try {
-      const { stat } = await import("node:fs/promises");
-      const st = await stat(blobPath(key));
-      return { key, size: st.size };
-    } catch {
-      return null;
-    }
+    const found = await getMedia(key);
+    return found ? { key, size: found.data.length } : null;
   },
   async list(prefix = "") {
-    const { readdir, stat } = await import("node:fs/promises");
+    const out: { key: string; size: number }[] = [];
     try {
+      const db = getDb();
+      const rows = await db.select().from(schema.media);
+      for (const row of rows) {
+        if (prefix && !row.key.startsWith(prefix)) continue;
+        out.push({ key: row.key, size: row.size });
+      }
+    } catch {
+      /* sem banco: só o disco */
+    }
+    try {
+      const { readdir, stat } = await import("node:fs/promises");
       const names = await readdir(BLOB_DIR);
-      const out: { key: string; size: number }[] = [];
       for (const name of names) {
         if (prefix && !name.startsWith(prefix)) continue;
+        if (out.some((o) => o.key === name)) continue;
         const st = await stat(join(BLOB_DIR, name));
         out.push({ key: name, size: st.size });
       }
-      return out;
     } catch {
-      return [];
+      /* sem disco: nada a listar */
     }
+    return out;
   },
 };
 
@@ -203,9 +271,14 @@ export function createCtx(): Ctx {
 }
 
 export async function readBlobFile(key: string): Promise<Buffer | null> {
-  try {
-    return await readFile(blobPath(key));
-  } catch {
-    return null;
-  }
+  const found = await getMedia(key);
+  return found ? found.data : null;
+}
+
+/** Lê um upload com o tipo de mídia, para o servidor responder com o
+ * Content-Type certo em /blobs/<key> (imagem, GIF animado ou vídeo). */
+export async function readBlobMeta(
+  key: string,
+): Promise<{ data: Buffer; mime: string } | null> {
+  return getMedia(key);
 }

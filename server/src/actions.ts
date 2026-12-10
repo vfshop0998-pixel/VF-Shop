@@ -40,12 +40,19 @@ import {
 // ---------------------------------------------------------------------------
 
 const descBlock = z.object({
-  type: z.enum(["heading", "text", "image"]),
+  type: z.enum(["heading", "text", "image", "video"]),
   content: z.string().max(4000),
 });
 const coupon = z.object({
   code: z.string().min(1).max(30),
   percent: z.number().int().min(1).max(90),
+  // Cupom ativo? Desligado = não vale no checkout. Escopo: "" = toda
+  // a loja; slug de um produto = só vale naquele produto. Código de
+  // afiliado: "" = cupom da loja; código = cupom personalizado daquele
+  // afiliado, só vale em pedidos com o ref dele.
+  active: z.boolean().default(true),
+  productSlug: z.string().max(80).default(""),
+  affiliateCode: z.string().max(40).default(""),
 });
 const shippingOption = z.object({
   id: z.string().min(1).max(30),
@@ -264,7 +271,15 @@ const DEFAULT_SETTINGS: StoreSettings = {
   ],
   countdownMinutes: 15,
   stockLeft: 17,
-  coupons: [{ code: "VFSHOP10", percent: 10 }],
+  coupons: [
+    {
+      code: "VFSHOP10",
+      percent: 10,
+      active: true,
+      productSlug: "",
+      affiliateCode: "",
+    },
+  ],
   adPixels: { ...DEFAULT_AD_PIXELS },
   orderBump: { ...DEFAULT_ORDER_BUMP },
   quantityTiers: [
@@ -349,6 +364,17 @@ async function loadSettings(ctx: Ctx): Promise<StoreSettings> {
       ...DEFAULT_ORDER_BUMP,
       ...(parsed.orderBump ?? {}),
     };
+    // Cupons antigos (salvos antes de existir ativo/escopo) ganham os
+    // padrões sem apagar o que já tem: ativo e valendo para a loja toda.
+    if (Array.isArray(parsed.coupons)) {
+      merged.coupons = parsed.coupons.map((c) => ({
+        code: c.code,
+        percent: c.percent,
+        active: (c as { active?: boolean }).active !== false,
+        productSlug: (c as { productSlug?: string }).productSlug ?? "",
+        affiliateCode: (c as { affiliateCode?: string }).affiliateCode ?? "",
+      }));
+    }
     if (typeof merged.defaultCommissionPercent !== "number") {
       merged.defaultCommissionPercent = DEFAULT_SETTINGS.defaultCommissionPercent;
     }
@@ -1080,6 +1106,9 @@ const orderShape = z.object({
   productTitle: z.string(),
   productImage: z.string(),
   productSlug: z.string(),
+  // Variação escolhida (ex.: "Cor: Branco") — vazia quando o produto
+  // não tem variações.
+  variation: z.string(),
   baseUnitPriceCents: z.number(),
   affiliateGainCents: z.number(),
   feeCents: z.number(),
@@ -1130,6 +1159,7 @@ function toOrder(row: OrderRow): z.infer<typeof orderShape> {
     productTitle: row.productTitle,
     productImage: row.productImage,
     productSlug: row.productSlug,
+    variation: row.variation ?? "",
     baseUnitPriceCents: row.baseUnitPriceCents,
     affiliateGainCents: row.affiliateGainCents,
     feeCents: row.feeCents,
@@ -1157,8 +1187,18 @@ function toOrder(row: OrderRow): z.infer<typeof orderShape> {
 
 /** Progressive quantity discount: best (highest) percent whose minQty the quantity reaches. */
 function tierPercentFor(s: StoreSettings, qty: number): number {
+  return tierPercentForTiers(s.quantityTiers, qty);
+}
+
+/** Desconto por quantidade de UMA lista de faixas (a do produto, quando
+ * ele tem faixas próprias, ou a global da loja): o maior % cuja
+ * quantidade mínima foi atingida. */
+function tierPercentForTiers(
+  tiers: Array<{ minQty: number; percent: number }>,
+  qty: number,
+): number {
   let best = 0;
-  for (const t of s.quantityTiers) {
+  for (const t of tiers) {
     if (qty >= t.minQty && t.percent > best) best = t.percent;
   }
   return best;
@@ -1196,6 +1236,38 @@ const affiliateAdminShape = z.object({
 });
 
 const specShape = z.object({ label: z.string(), value: z.string() });
+/** URL de mídia aceita no Admin: link http(s) colado, caminho relativo
+ * da loja (ex.: /blobs/uploads/… devolvido pelo upload do Admin) ou
+ * atalho asset:… das fotos que já estão no Git. O `.url()` do zod
+ * rejeitaria os caminhos /blobs/…, então a validação é esta. */
+const mediaUrl = z
+  .string()
+  .trim()
+  .max(2000)
+  .refine(
+    (v) =>
+      v === "" ||
+      v.startsWith("asset:") ||
+      v.startsWith("/") ||
+      /^https?:\/\//i.test(v),
+    {
+      message:
+        "Informe um link https://, um caminho /blobs/… ou um atalho asset:…",
+    },
+  );
+/** Variação do produto (cor, voltagem, modelo, kit): cada opção pode
+ * mudar o preço (acréscimo em centavos, 0 = mesmo preço) e ter foto
+ * própria. A opção escolhida é validada no checkout. */
+const variationOptionShape = z.object({
+  label: z.string(),
+  priceDeltaCents: z.number(),
+  photo: z.string(),
+});
+const variationShape = z.object({
+  name: z.string(),
+  options: z.array(variationOptionShape),
+});
+type Variation = z.infer<typeof variationShape>;
 const importedReviewShape = z.object({
   name: z.string(),
   rating: z.number(),
@@ -1232,6 +1304,46 @@ const isImportedReview = (v: unknown): v is ImportedReview =>
   v !== null &&
   typeof (v as { name?: unknown }).name === "string" &&
   typeof (v as { body?: unknown }).body === "string";
+
+const isVariation = (v: unknown): v is Variation =>
+  typeof v === "object" &&
+  v !== null &&
+  typeof (v as { name?: unknown }).name === "string" &&
+  Array.isArray((v as { options?: unknown }).options) &&
+  ((v as { options: unknown[] }).options.every(
+    (o) =>
+      typeof o === "object" &&
+      o !== null &&
+      typeof (o as { label?: unknown }).label === "string" &&
+      typeof (o as { priceDeltaCents?: unknown }).priceDeltaCents === "number" &&
+      typeof (o as { photo?: unknown }).photo === "string",
+  ));
+
+const isTier = (v: unknown): v is z.infer<typeof quantityTier> =>
+  typeof v === "object" &&
+  v !== null &&
+  typeof (v as { minQty?: unknown }).minQty === "number" &&
+  typeof (v as { percent?: unknown }).percent === "number";
+
+const isDescBlock = (v: unknown): v is z.infer<typeof descBlock> =>
+  typeof v === "object" &&
+  v !== null &&
+  ["heading", "text", "image", "video"].includes(
+    (v as { type?: unknown }).type as string,
+  ) &&
+  typeof (v as { content?: unknown }).content === "string";
+
+function parseStringList(raw: string): string[] {
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (Array.isArray(parsed)) {
+      return parsed.filter((p): p is string => typeof p === "string");
+    }
+  } catch {
+    /* inválido vira lista vazia */
+  }
+  return [];
+}
 
 function parseBeforeAfter(raw: string): BeforeAfter | null {
   try {
@@ -1413,6 +1525,18 @@ const catalogShape = z.object({
   descriptionImage: z.string(),
   beforeAfter: beforeAfterShape.nullable(),
   importedReviews: z.array(importedReviewShape),
+  // Edição manual completa: selos/badges, categoria, variações,
+  // desconto por quantidade próprio, frete grátis, vídeo e descrição
+  // em blocos; comissão do afiliado neste produto (fixa ou %).
+  badges: z.array(z.string()),
+  category: z.string(),
+  variations: z.array(variationShape),
+  quantityTiers: z.array(quantityTier),
+  freeShipping: z.boolean(),
+  videoUrl: z.string(),
+  descriptionBlocks: z.array(descBlock),
+  commissionType: z.string(),
+  commissionValue: z.number(),
 });
 
 type CatalogRow = typeof schema.catalogProducts.$inferSelect;
@@ -1452,6 +1576,82 @@ function toCatalog(row: CatalogRow): z.infer<typeof catalogShape> {
     descriptionImage: row.descriptionImage ?? "",
     beforeAfter: parseBeforeAfter(row.beforeAfter ?? ""),
     importedReviews: parseJsonList(row.importedReviews ?? "[]", isImportedReview),
+    badges: parseStringList(row.badges ?? "[]"),
+    category: row.category ?? "",
+    variations: parseJsonList(row.variations ?? "[]", isVariation),
+    quantityTiers: parseJsonList(row.quantityTiers ?? "[]", isTier),
+    freeShipping: row.freeShipping === 1,
+    videoUrl: row.videoUrl ?? "",
+    descriptionBlocks: parseJsonList(row.descriptionBlocks ?? "[]", isDescBlock),
+    commissionType:
+      row.commissionType === "fixed" ? "fixed" : "percent",
+    commissionValue: row.commissionValue ?? 0,
+  };
+}
+
+/** Monta o produto vendável a partir da linha do catálogo (vitrine):
+ * usado pela vitrine, pela página do produto e pelo checkout — sempre
+ * os mesmos campos, incluindo a edição manual completa. */
+function catalogRowToSellable(row: CatalogRow): SellableProduct {
+  return {
+    slug: row.slug,
+    title: row.title,
+    subtitle: row.subtitle,
+    basePriceCents: row.priceCents,
+    compareAtCents: row.compareAtCents,
+    description: row.description,
+    photos: parsePhotosJson(row.photos),
+    supplier: row.supplier,
+    rating: row.rating,
+    reviewsCount: row.reviewsCount,
+    market: row.market || "br",
+    language: row.language || "auto",
+    specs: parseJsonList(row.specs ?? "[]", isSpecItem),
+    descriptionImage: row.descriptionImage ?? "",
+    beforeAfter: parseBeforeAfter(row.beforeAfter ?? ""),
+    importedReviews: parseJsonList(row.importedReviews ?? "[]", isImportedReview),
+    badges: parseStringList(row.badges ?? "[]"),
+    category: row.category ?? "",
+    variations: parseJsonList(row.variations ?? "[]", isVariation),
+    quantityTiers: parseJsonList(row.quantityTiers ?? "[]", isTier),
+    freeShipping: row.freeShipping === 1,
+    videoUrl: row.videoUrl ?? "",
+    descriptionBlocks: parseJsonList(row.descriptionBlocks ?? "[]", isDescBlock),
+    commissionType: row.commissionType === "fixed" ? "fixed" : "percent",
+    commissionValue: row.commissionValue ?? 0,
+  };
+}
+
+/** Produto principal (escova) como vendável, com os campos da edição
+ * manual completa nos padrões (a escova não tem variações, selos nem
+ * comissão por produto — usa as regras globais da loja). */
+function mainProductToSellable(s: StoreSettings): SellableProduct {
+  return {
+    slug: MAIN_PRODUCT_SLUG,
+    title: s.productTitle,
+    subtitle: s.productSubtitle,
+    basePriceCents: s.priceCents,
+    compareAtCents: s.compareAtCents,
+    description: "",
+    photos: s.photos,
+    supplier: "",
+    rating: "",
+    reviewsCount: 0,
+    market: "both",
+    language: "auto",
+    specs: [],
+    descriptionImage: "",
+    beforeAfter: null,
+    importedReviews: [],
+    badges: [],
+    category: "",
+    variations: [],
+    quantityTiers: [],
+    freeShipping: false,
+    videoUrl: "",
+    descriptionBlocks: [],
+    commissionType: "percent",
+    commissionValue: 0,
   };
 }
 
@@ -1472,10 +1672,17 @@ function affiliateEconomics(opts: {
   saleCents: number;
   commissionPercent: number;
   feePercent: number;
+  // Comissão por produto (definida no Admin ou no painel do afiliado):
+  // vale mais que a % geral do afiliado. "fixed" = valor em centavos
+  // por unidade; "percent" = % da venda. Sem ela, vale a % geral.
+  productCommission?: { type: "percent" | "fixed"; value: number };
 }) {
-  const commissionCents = Math.round(
-    (opts.saleCents * opts.commissionPercent) / 100,
-  );
+  const commissionCents =
+    opts.productCommission && opts.productCommission.value > 0
+      ? opts.productCommission.type === "fixed"
+        ? opts.productCommission.value
+        : Math.round((opts.saleCents * opts.productCommission.value) / 100)
+      : Math.round((opts.saleCents * opts.commissionPercent) / 100);
   const feeCents = Math.round((opts.saleCents * opts.feePercent) / 100);
   const markupCents = opts.saleCents - opts.baseCents;
   const gainCents = Math.max(0, markupCents + commissionCents - feeCents);
@@ -1539,6 +1746,18 @@ type SellableProduct = {
   descriptionImage: string;
   beforeAfter: BeforeAfter | null;
   importedReviews: ImportedReview[];
+  /** Edição manual completa: selos, categoria, variações, desconto
+   * por quantidade próprio, frete grátis, vídeo, descrição em blocos
+   * e comissão deste produto. A escova usa os padrões (vazio/0). */
+  badges: string[];
+  category: string;
+  variations: Variation[];
+  quantityTiers: z.infer<typeof quantityTier>[];
+  freeShipping: boolean;
+  videoUrl: string;
+  descriptionBlocks: z.infer<typeof descBlock>[];
+  commissionType: "percent" | "fixed";
+  commissionValue: number;
 };
 
 async function listSellableProducts(
@@ -1563,43 +1782,8 @@ async function listSellableProducts(
       (r) =>
         !market || (r.market || "br") === market || (r.market || "br") === "both",
     )
-    .map((r) => ({
-      slug: r.slug,
-      title: r.title,
-      subtitle: r.subtitle,
-      basePriceCents: r.priceCents,
-      compareAtCents: r.compareAtCents,
-      description: r.description,
-      photos: parsePhotosJson(r.photos),
-      supplier: r.supplier,
-      rating: r.rating,
-      reviewsCount: r.reviewsCount,
-      market: r.market || "br",
-      language: r.language || "auto",
-      specs: parseJsonList(r.specs ?? "[]", isSpecItem),
-      descriptionImage: r.descriptionImage ?? "",
-      beforeAfter: parseBeforeAfter(r.beforeAfter ?? ""),
-      importedReviews: parseJsonList(r.importedReviews ?? "[]", isImportedReview),
-    }));
-  const main: SellableProduct = {
-    slug: MAIN_PRODUCT_SLUG,
-    title: s.productTitle,
-    subtitle: s.productSubtitle,
-    basePriceCents: s.priceCents,
-    compareAtCents: s.compareAtCents,
-    description: "",
-    photos: s.photos,
-    supplier: "",
-    rating: "",
-    reviewsCount: 0,
-    // A escova vende nos dois mercados, em qualquer idioma do visitante.
-    market: "both",
-    language: "auto",
-    specs: [],
-    descriptionImage: "",
-    beforeAfter: null,
-    importedReviews: [],
-  };
+    .map((r) => catalogRowToSellable(r));
+  const main: SellableProduct = mainProductToSellable(s);
   return [main, ...catalog];
 }
 
@@ -1861,6 +2045,7 @@ function detectSupplier(url: string): string {
   if (u.includes("aliexpress.")) return "aliexpress";
   if (u.includes("cjdropshipping") || u.includes("cj.com") || u.includes("cjdropship")) return "cj";
   if (u.includes("dropi.")) return "dropi";
+  if (u.includes("shopee.")) return "shopee";
   return "link";
 }
 
@@ -2785,8 +2970,12 @@ async function fetchSupplierProduct(
     if (supplier === "aliexpress") {
       noteParts.push(
         opts.canConfigureApiKeys
-          ? "O AliExpress bloqueou a leitura automática desta página. Para importar: abra o link no navegador, copie o endereço completo (aliexpress.com/item/...) e cole aqui; ou configure as chaves da API do AliExpress em Produto & Loja → Fornecedores; ou preencha título, preço e fotos à mão no editor da página do produto."
+          ? "O AliExpress bloqueou a leitura automática desta página. Para importar: abra o link no navegador, copie o endereço completo (aliexpress.com/item/...) e cole aqui; ou configure as chaves da API do AliExpress em Produto & Loja → Fornecedores; ou use o botão “Criar produto manualmente” aqui em Importar e preencha título, preço e fotos à mão."
           : "O AliExpress bloqueou a leitura automática desta página. Para importar: abra o link no navegador, copie o endereço completo (aliexpress.com/item/...) e cole aqui; ou peça para o dono da loja configurar as chaves da API do AliExpress; ou preencha título, preço e fotos à mão no editor do seu painel de afiliado.",
+      );
+    } else if (supplier === "shopee") {
+      noteParts.push(
+        "A Shopee bloqueou a leitura automática desta página (ela exige login para mostrar o produto). Para importar: abra o produto no navegador, copie título, preço, fotos e descrição e use o botão “Criar produto manualmente” aqui em Importar — ou cole o link de outro fornecedor que libere a leitura.",
       );
     } else {
       noteParts.push(
@@ -2885,8 +3074,12 @@ export const Actions = {
   }),
 
   applyCoupon: defineAction({
-    description: "Validates a coupon code and returns its discount percent.",
-    request: z.object({ code: z.string().min(1).max(30) }),
+    description: "Validates a coupon code and returns its discount percent. Scope is enforced: a disabled coupon never validates, a product coupon only validates for that product, and an affiliate coupon only validates for orders with that affiliate's ref.",
+    request: z.object({
+      code: z.string().min(1).max(30),
+      productSlug: z.string().max(80).default(""),
+      affiliateCode: z.string().max(40).default(""),
+    }),
     response: z.object({
       valid: z.boolean(),
       percent: z.number(),
@@ -2899,6 +3092,26 @@ export const Actions = {
       );
       if (!found) {
         return { valid: false, percent: 0, message: "Cupom inválido ou expirado." };
+      }
+      if (found.active === false) {
+        return { valid: false, percent: 0, message: "Este cupom está desativado." };
+      }
+      if (found.productSlug && found.productSlug !== args.productSlug.trim()) {
+        return {
+          valid: false,
+          percent: 0,
+          message: "Este cupom não vale para este produto.",
+        };
+      }
+      if (
+        found.affiliateCode &&
+        found.affiliateCode.toUpperCase() !== args.affiliateCode.trim().toUpperCase()
+      ) {
+        return {
+          valid: false,
+          percent: 0,
+          message: "Este cupom é de outro afiliado.",
+        };
       }
       return {
         valid: true,
@@ -2975,6 +3188,18 @@ export const Actions = {
       // vitrine product, which has its OWN price/title/photos/checkout
       // and never touches the scrubber's page.
       productSlug: z.string().max(80).default(""),
+      // Variações escolhidas pelo cliente (cor, voltagem, modelo, kit):
+      // nome da variação e rótulo da opção, validados contra o produto
+      // no servidor; cada opção pode mudar o preço unitário.
+      variations: z
+        .array(
+          z.object({
+            name: z.string().trim().min(1).max(80),
+            option: z.string().trim().min(1).max(80),
+          }),
+        )
+        .max(10)
+        .optional(),
       // Mercado deste checkout: "br" (Brasil — Mercado Pago: Pix,
       // boleto, cartão) ou "intl" (fora do Brasil — PayPal e cartão
       // pelo PayPal, em US$). Não se misturam meios nem moedas.
@@ -3056,6 +3281,12 @@ export const Actions = {
       // Resolve the product being bought — main product or vitrine slug.
       const wantedSlug = args.productSlug.trim();
       let productSlug = MAIN_PRODUCT_SLUG;
+      // Produto vendável resolvido (vitrine ou escova): carrega variações,
+      // desconto por quantidade próprio e comissão por produto. Produto
+      // importado pelo afiliado não tem esses campos — fica null e valem
+      // as regras globais da loja.
+      let sellable: SellableProduct | null = null;
+      let variationLabels: string[] = [];
       // Mercado do produto comprado: a escova é "both" (vende nos dois);
       // produto de vitrine usa o mercado dele ("br" | "intl" | "both").
       let productMarket = "both";
@@ -3107,25 +3338,9 @@ export const Actions = {
               "Este produto ainda está sem preço definido — o dono define o preço no Admin, na seção Vitrine, antes de vender.",
             );
           }
-          const sellable: SellableProduct = {
-            slug: prod.slug,
-            title: prod.title,
-            subtitle: prod.subtitle,
-            basePriceCents: prod.priceCents,
-            compareAtCents: prod.compareAtCents,
-            description: prod.description,
-            photos: parsePhotosJson(prod.photos),
-            supplier: prod.supplier,
-            rating: prod.rating,
-            reviewsCount: prod.reviewsCount,
-            market: prod.market || "br",
-            language: prod.language || "auto",
-            specs: parseJsonList(prod.specs ?? "[]", isSpecItem),
-            descriptionImage: prod.descriptionImage ?? "",
-            beforeAfter: parseBeforeAfter(prod.beforeAfter ?? ""),
-            importedReviews: parseJsonList(prod.importedReviews ?? "[]", isImportedReview),
-          };
-          const applied = applyOverride(sellable, overrides.get(prod.slug));
+          const sellableResolved: SellableProduct = catalogRowToSellable(prod);
+          sellable = sellableResolved;
+          const applied = applyOverride(sellableResolved, overrides.get(prod.slug));
           productSlug = prod.slug;
           productMarket = prod.market || "br";
           baseUnitPrice = prod.priceCents;
@@ -3134,25 +3349,9 @@ export const Actions = {
           productImage = applied.photos[0] ?? "";
         }
       } else {
+        sellable = mainProductToSellable(s);
         const applied = applyOverride(
-          {
-            slug: MAIN_PRODUCT_SLUG,
-            title: s.productTitle,
-            subtitle: s.productSubtitle,
-            basePriceCents: s.priceCents,
-            compareAtCents: s.compareAtCents,
-            description: "",
-            photos: s.photos,
-            supplier: "",
-            rating: "",
-            reviewsCount: 0,
-            market: "both",
-            language: "auto",
-            specs: [],
-            descriptionImage: "",
-            beforeAfter: null,
-            importedReviews: [],
-          },
+          sellable,
           overrides.get(MAIN_PRODUCT_SLUG),
         );
         unitPrice = applied.salePriceCents;
@@ -3168,13 +3367,40 @@ export const Actions = {
             : "Este produto só vende fora do Brasil.",
         );
       }
+      // Variações escolhidas (cor, voltagem, modelo, kit): validadas
+      // contra o produto — nome e opção precisam existir. Cada opção
+      // pode mudar o preço unitário (acréscimo); a foto da primeira
+      // opção com foto vira a foto do pedido.
+      if (args.variations && args.variations.length > 0) {
+        if (!sellable || sellable.variations.length === 0) {
+          throw new Error("Este produto não tem variações.");
+        }
+        let photoSet = false;
+        for (const chosen of args.variations) {
+          const v = sellable.variations.find((x) => x.name === chosen.name);
+          const opt = v?.options.find((o) => o.label === chosen.option);
+          if (!v || !opt) {
+            throw new Error("Variação inválida para este produto.");
+          }
+          unitPrice += opt.priceDeltaCents;
+          variationLabels.push(`${v.name}: ${opt.label}`);
+          if (opt.photo && !photoSet) {
+            productImage = opt.photo;
+            photoSet = true;
+          }
+        }
+      }
       // Payment descriptions carry the bought product's own title.
       const sPay: StoreSettings = { ...s, productTitle, priceCents: unitPrice };
       const subtotal = unitPrice * args.quantity;
       // Progressive quantity discount (1/2/3+ units tiers) applies first;
       // the coupon percent then applies on the already-discounted subtotal,
-      // so VFSHOP10 stacks cleanly on top of the tier discount.
-      const tierPercent = tierPercentFor(s, args.quantity);
+      // so VFSHOP10 stacks cleanly on top of the tier discount. O produto
+      // usa as faixas dele quando tem faixas próprias; senão, as globais.
+      const tierPercent =
+        sellable && sellable.quantityTiers.length > 0
+          ? tierPercentForTiers(sellable.quantityTiers, args.quantity)
+          : tierPercentFor(s, args.quantity);
       const tierDiscount = Math.round((subtotal * tierPercent) / 100);
       let discount = tierDiscount;
       let couponUsed = "";
@@ -3183,6 +3409,21 @@ export const Actions = {
           (x) => x.code.toUpperCase() === args.couponCode.trim().toUpperCase(),
         );
         if (c) {
+          // Escopo do cupom: desligado não vale; cupom de um produto só
+          // vale naquele produto; cupom de um afiliado só vale nos
+          // pedidos com o ref dele.
+          if (c.active === false) {
+            throw new Error("Este cupom está desativado.");
+          }
+          if (c.productSlug && c.productSlug !== productSlug) {
+            throw new Error("Este cupom não vale para este produto.");
+          }
+          if (
+            c.affiliateCode &&
+            c.affiliateCode.toUpperCase() !== affiliateUsed.toUpperCase()
+          ) {
+            throw new Error("Este cupom é de outro afiliado.");
+          }
           discount += Math.round(((subtotal - tierDiscount) * c.percent) / 100);
           couponUsed = c.code.toUpperCase();
         }
@@ -3384,9 +3625,19 @@ export const Actions = {
           feePercent: s.feePercent,
         });
         const markupTotal = perUnit.markupCents * args.quantity;
-        const commissionTotal = Math.round(
-          (mainChargedTotal * affiliateCommissionPercent) / 100,
-        );
+        // Comissão por produto (definida no Admin ou no painel do
+        // afiliado): fixa em R$ por unidade ou % da venda. Vale mais que
+        // a % geral do afiliado; sem comissão por produto, vale a % dele.
+        // O ganho do afiliado = adicional + comissão − taxa; o lucro do
+        // dono = total − taxa − ganho do afiliado.
+        const commissionTotal =
+          sellable && sellable.commissionValue > 0
+            ? sellable.commissionType === "fixed"
+              ? sellable.commissionValue * args.quantity
+              : Math.round((mainChargedTotal * sellable.commissionValue) / 100)
+            : Math.round(
+                (mainChargedTotal * affiliateCommissionPercent) / 100,
+              );
         affiliateGainCents = Math.max(
           0,
           markupTotal + commissionTotal - feeCents,
@@ -3415,6 +3666,7 @@ export const Actions = {
           productTitle,
           productImage,
           productSlug,
+          variation: variationLabels.join(" · "),
           baseUnitPriceCents: baseUnitPrice,
           affiliateGainCents,
           feeCents,
@@ -3838,7 +4090,13 @@ export const Actions = {
       // a lista sem ele, ele volta com 10% no final da lista.
       const coupons = [...args.settings.coupons];
       if (!coupons.some((c) => c.code.trim().toUpperCase() === "VFSHOP10")) {
-        coupons.push({ code: "VFSHOP10", percent: 10 });
+        coupons.push({
+          code: "VFSHOP10",
+          percent: 10,
+          active: true,
+          productSlug: "",
+          affiliateCode: "",
+        });
       }
       const keepSecret = (incoming: string, current: string) =>
         incoming.trim() === "" ? current : incoming.trim();
@@ -3927,8 +4185,41 @@ export const Actions = {
     },
   }),
 
+  uploadAdminVideo: defineAction({
+    description:
+      "Uploads one short video from the Admin panel (device/gallery file sent as base64, PIN required), stores it in the Postgres media table (persistent across deploys/restarts) and returns its stable URL so it can be saved as the product's demo video or a description block. Limit 30 MB (MP4, MOV or WEBM).",
+    request: z.object({
+      pin: z.string().min(1).max(40),
+      dataBase64: z.string().min(10).max(42000000),
+      mimeType: z.enum(["video/mp4", "video/quicktime", "video/webm"]),
+    }),
+    response: z.object({ url: z.string(), key: z.string() }),
+    async handler(ctx, args) {
+      const s = await loadSettings(ctx);
+      assertAdmin(s, args.pin);
+      const bytes = Buffer.from(args.dataBase64, "base64");
+      if (bytes.length === 0 || bytes.length > 30_000_000) {
+        throw new Error("Vídeo inválido ou maior que 30 MB.");
+      }
+      const ext =
+        args.mimeType === "video/quicktime"
+          ? "mov"
+          : args.mimeType === "video/webm"
+            ? "webm"
+            : "mp4";
+      const rand = Math.random().toString(36).slice(2, 10);
+      const key = `uploads/admin-video-${Date.now().toString(36)}-${rand}.${ext}`;
+      await ctx.blobs.put(key, bytes, {
+        contentType: args.mimeType,
+        public: true,
+      });
+      const url = await ctx.blobs.getUrl(key, { public: true });
+      return { url, key };
+    },
+  }),
+
   upsertReview: defineAction({
-    description: "Creates or updates a customer review from the Admin panel (PIN required).",
+    description: "Creates or updates a customer review from the Admin panel (PIN required). The date can be edited (createdAt) so the newest reviews stay at the top.",
     request: z.object({
       pin: z.string().min(1).max(40),
       id: z.number().int().positive().optional(),
@@ -3939,12 +4230,23 @@ export const Actions = {
       photoUrl: z.string().max(2000).default(""),
       videoUrl: z.string().max(2000).default(""),
       verified: z.boolean().default(true),
+      // Data da avaliação (AAAA-MM-DD ou ISO): editável no Admin; sem
+      // ela, avaliação nova usa a data de hoje.
+      createdAt: z.string().trim().max(40).optional(),
     }),
     response: z.object({ id: z.number() }),
     async handler(ctx, args) {
       const s = await loadSettings(ctx);
       assertAdmin(s, args.pin);
       const db = ctx.db<typeof schema>();
+      let createdAt: Date | undefined;
+      if (args.createdAt) {
+        const parsed = new Date(args.createdAt);
+        if (Number.isNaN(parsed.getTime())) {
+          throw new Error("Data da avaliação inválida.");
+        }
+        createdAt = parsed;
+      }
       const values = {
         name: args.name,
         rating: args.rating,
@@ -3953,6 +4255,7 @@ export const Actions = {
         photoUrl: args.photoUrl,
         videoUrl: args.videoUrl,
         verified: args.verified ? 1 : 0,
+        ...(createdAt ? { createdAt } : {}),
       };
       if (args.id) {
         await db
@@ -4101,7 +4404,13 @@ export const Actions = {
       if (!s.coupons.some((c) => c.code.toUpperCase() === "VFSHOP10")) {
         s.coupons = [
           ...s.coupons.filter((c) => c.code.toUpperCase() !== "BEMVINDO10"),
-          { code: "VFSHOP10", percent: 10 },
+          {
+            code: "VFSHOP10",
+            percent: 10,
+            active: true,
+            productSlug: "",
+            affiliateCode: "",
+          },
         ];
         settingsUpdated = true;
       }
@@ -4981,8 +5290,15 @@ export const Actions = {
           customDescriptionImage: z.string(),
           customBeforeAfter: beforeAfterShape.nullable(),
           economics: economicsShape,
+          // Comissão deste produto (vale mais que a % geral do afiliado):
+          // "percent" = % da venda; "fixed" = valor em centavos por unidade.
+          commissionType: z.string(),
+          commissionValue: z.number(),
         }),
       ),
+      // Cupons personalizados deste afiliado (criados por ele ou pelo
+      // dono): só valem em pedidos com o ref dele.
+      coupons: z.array(coupon),
     }),
     async handler(ctx, args) {
       const s = await loadSettings(ctx);
@@ -5014,6 +5330,7 @@ export const Actions = {
           byProduct: [],
           imports: [],
           products: [],
+          coupons: [],
         };
       }
       const orderRows = await db
@@ -5072,6 +5389,10 @@ export const Actions = {
           saleCents: applied.salePriceCents,
           commissionPercent: aff.commissionPercent,
           feePercent: s.feePercent,
+          productCommission: {
+            type: p.commissionType,
+            value: p.commissionValue,
+          },
         });
         return {
           slug: p.slug,
@@ -5092,10 +5413,19 @@ export const Actions = {
           customDescriptionImage: applied.customDescriptionImage,
           customBeforeAfter: applied.customBeforeAfter,
           economics: {
-            commissionPercent: aff.commissionPercent,
+            // % efetiva da comissão deste produto: 0 quando é fixa em R$,
+            // o valor do produto quando é % própria, senão a % do afiliado.
+            commissionPercent:
+              p.commissionValue > 0
+                ? p.commissionType === "fixed"
+                  ? 0
+                  : p.commissionValue
+                : aff.commissionPercent,
             feePercent: s.feePercent,
             ...eco,
           },
+          commissionType: p.commissionType,
+          commissionValue: p.commissionValue,
         };
       });
       return {
@@ -5133,7 +5463,105 @@ export const Actions = {
         byProduct,
         imports: importRows.map(toAffiliateImport),
         products,
+        coupons: s.coupons.filter(
+          (c) => c.affiliateCode === aff.code,
+        ),
       };
+    },
+  }),
+
+  createAffiliateCoupon: defineAction({
+    description:
+      "Creates a personalized coupon for an affiliate (from his own panel, authenticated by his code): the coupon only works on orders with his ref (?ref=CÓDIGO). Optionally limited to one product. The code must be unique across the whole store.",
+    request: z.object({
+      affiliateCode: z.string().trim().min(2).max(40),
+      code: z.string().trim().min(3).max(30),
+      percent: z.number().int().min(1).max(90),
+      productSlug: z.string().trim().max(80).default(""),
+    }),
+    response: okResponse,
+    handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
+      const s = await loadSettings(ctx);
+      const db = ctx.db<typeof schema>();
+      const rows = await db
+        .select()
+        .from(schema.affiliates)
+        .where(eq(schema.affiliates.code, args.affiliateCode.trim().toUpperCase()))
+        .limit(1);
+      const aff = rows[0];
+      if (!aff || aff.approved !== 1 || aff.active !== 1) {
+        throw new Error("Afiliado não encontrado ou inativo.");
+      }
+      const code = args.code.trim().toUpperCase();
+      if (s.coupons.some((c) => c.code.toUpperCase() === code)) {
+        throw new Error("Já existe um cupom com esse código na loja.");
+      }
+      if (args.productSlug) {
+        const prod = await db
+          .select({ slug: schema.catalogProducts.slug })
+          .from(schema.catalogProducts)
+          .where(eq(schema.catalogProducts.slug, args.productSlug))
+          .limit(1);
+        if (!prod[0] && args.productSlug !== MAIN_PRODUCT_SLUG) {
+          throw new Error("Produto não encontrado para este cupom.");
+        }
+      }
+      const next: StoreSettings = {
+        ...s,
+        coupons: [
+          ...s.coupons,
+          {
+            code,
+            percent: args.percent,
+            active: true,
+            productSlug: args.productSlug,
+            affiliateCode: aff.code,
+          },
+        ],
+      };
+      await saveSettings(ctx, next);
+      ctx.invalidateQueries();
+      return { ok: true as const };
+    },
+  }),
+
+  setAffiliateCouponActive: defineAction({
+    description:
+      "Activates or deactivates one of the affiliate's own coupons (from his panel, authenticated by his code). Only coupons that belong to him can be changed.",
+    request: z.object({
+      affiliateCode: z.string().trim().min(2).max(40),
+      code: z.string().trim().min(1).max(30),
+      active: z.boolean(),
+    }),
+    response: okResponse,
+    handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
+      const s = await loadSettings(ctx);
+      const db = ctx.db<typeof schema>();
+      const rows = await db
+        .select()
+        .from(schema.affiliates)
+        .where(eq(schema.affiliates.code, args.affiliateCode.trim().toUpperCase()))
+        .limit(1);
+      const aff = rows[0];
+      if (!aff || aff.approved !== 1 || aff.active !== 1) {
+        throw new Error("Afiliado não encontrado ou inativo.");
+      }
+      const code = args.code.trim().toUpperCase();
+      const found = s.coupons.find(
+        (c) => c.code.toUpperCase() === code && c.affiliateCode === aff.code,
+      );
+      if (!found) {
+        throw new Error("Cupom não encontrado entre os seus cupons.");
+      }
+      const next: StoreSettings = {
+        ...s,
+        coupons: s.coupons.map((c) =>
+          c.code.toUpperCase() === code ? { ...c, active: args.active } : c,
+        ),
+      };
+      await saveSettings(ctx, next);
+      ctx.invalidateQueries();
+      return { ok: true as const };
     },
   }),
 
@@ -5487,7 +5915,7 @@ export const Actions = {
       customDescription: z.string().max(4000).default(""),
       // Mídia própria do afiliado (só a cópia dele): fotos (URLs), imagem
       // de descrição e Antes/Depois. Opcionais: sem eles, vale o do dono.
-      customPhotos: z.array(z.string().trim().url().max(2000)).max(20).optional(),
+      customPhotos: z.array(mediaUrl).max(20).optional(),
       customDescriptionImage: z.string().trim().max(2000).default(""),
       customBeforeAfter: beforeAfterShape.optional(),
     }),
@@ -6090,6 +6518,133 @@ export const Actions = {
     },
   }),
 
+  createImportedManual: defineAction({
+    description:
+      "Creates a product MANUALLY in the Admin (PIN required) when the supplier blocks automatic import by link: the same fields as the automatic import (title, photos, description, price, specs, market, language), saved directly as an editable DRAFT in the database — never invents anything, only what the owner typed. The draft is edited in the Admin and then published to the vitrine with publishImported.",
+    request: z.object({
+      pin: z.string().min(1).max(40),
+      title: z.string().trim().min(1).max(200),
+      supplier: z.string().trim().max(40).default("manual"),
+      priceCents: z.number().int().min(0).max(100000000),
+      compareAtCents: z.number().int().min(0).max(100000000).default(0),
+      description: z.string().trim().max(4000).default(""),
+      photos: z.array(z.string().trim().max(2000)).max(20).default([]),
+      market: z.enum(["br", "intl", "both"]).default("br"),
+      language: z.enum(["auto", "en", "es"]).default("auto"),
+      specs: z.array(specShape).max(30).default([]),
+      descriptionImage: z.string().trim().max(2000).default(""),
+      beforeAfter: beforeAfterShape.nullable().default(null),
+      importedReviews: z.array(importedReviewShape).max(50).default([]),
+    }),
+    response: z.object({ ok: z.literal(true), id: z.number() }),
+    handler: async (ctx, args) => {
+      const s = await loadSettings(ctx);
+      assertAdmin(s, args.pin);
+      const db = ctx.db<typeof schema>();
+      const inserted = await db
+        .insert(schema.importedProducts)
+        .values({
+          supplier: args.supplier || "manual",
+          sourceUrl: "manual",
+          title: args.title.trim(),
+          priceCents: args.priceCents,
+          compareAtCents: args.compareAtCents,
+          description: args.description,
+          photos: JSON.stringify(args.photos.filter((u) => u.length > 0)),
+          rating: "",
+          reviewsCount: 0,
+          status: "rascunho",
+          note: "Criado manualmente no Admin — revise e publique na vitrine.",
+          market: args.market,
+          language: args.language,
+          specs: JSON.stringify(args.specs),
+          descriptionImage: args.descriptionImage,
+          beforeAfter: args.beforeAfter ? JSON.stringify(args.beforeAfter) : "",
+          importedReviews: JSON.stringify(args.importedReviews),
+          createdAt: new Date(),
+        })
+        .returning({ id: schema.importedProducts.id });
+      ctx.invalidateQueries();
+      return { ok: true as const, id: inserted[0]?.id ?? 0 };
+    },
+  }),
+
+  updateImported: defineAction({
+    description:
+      "Edits a DRAFT imported product in the Admin (PIN required) before publishing: title, photos, description, price, specs, market, language, description image, Before/After and supplier reviews. Published products are edited in the vitrine instead (updateCatalogProduct), so the draft and the live page never drift apart.",
+    request: z.object({
+      pin: z.string().min(1).max(40),
+      id: z.number().int().positive(),
+      title: z.string().trim().min(1).max(200).optional(),
+      supplier: z.string().trim().max(40).optional(),
+      priceCents: z.number().int().min(0).max(100000000).optional(),
+      compareAtCents: z.number().int().min(0).max(100000000).optional(),
+      description: z.string().trim().max(4000).optional(),
+      photos: z.array(z.string().trim().max(2000)).max(20).optional(),
+      market: z.enum(["br", "intl", "both"]).optional(),
+      language: z.enum(["auto", "en", "es"]).optional(),
+      specs: z.array(specShape).max(30).optional(),
+      descriptionImage: z.string().trim().max(2000).optional(),
+      beforeAfter: beforeAfterShape.nullable().optional(),
+      importedReviews: z.array(importedReviewShape).max(50).optional(),
+      note: z.string().trim().max(500).optional(),
+    }),
+    response: okResponse,
+    handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
+      const s = await loadSettings(ctx);
+      assertAdmin(s, args.pin);
+      const db = ctx.db<typeof schema>();
+      const rows = await db
+        .select()
+        .from(schema.importedProducts)
+        .where(eq(schema.importedProducts.id, args.id))
+        .limit(1);
+      const row = rows[0];
+      if (!row) throw new Error("Produto importado não encontrado.");
+      if (row.status === "publicado") {
+        throw new Error(
+          "Este produto já foi publicado — edite-o na Vitrine (botão Editar do produto), não no rascunho.",
+        );
+      }
+      await db
+        .update(schema.importedProducts)
+        .set({
+          ...(args.title !== undefined ? { title: args.title.trim() } : {}),
+          ...(args.supplier !== undefined ? { supplier: args.supplier.trim() } : {}),
+          ...(args.priceCents !== undefined ? { priceCents: args.priceCents } : {}),
+          ...(args.compareAtCents !== undefined
+            ? { compareAtCents: args.compareAtCents }
+            : {}),
+          ...(args.description !== undefined ? { description: args.description } : {}),
+          ...(args.photos !== undefined
+            ? { photos: JSON.stringify(args.photos.filter((u) => u.length > 0)) }
+            : {}),
+          ...(args.market !== undefined ? { market: args.market } : {}),
+          ...(args.language !== undefined ? { language: args.language } : {}),
+          ...(args.specs !== undefined
+            ? { specs: JSON.stringify(args.specs) }
+            : {}),
+          ...(args.descriptionImage !== undefined
+            ? { descriptionImage: args.descriptionImage }
+            : {}),
+          ...(args.beforeAfter !== undefined
+            ? {
+                beforeAfter: args.beforeAfter
+                  ? JSON.stringify(args.beforeAfter)
+                  : "",
+              }
+            : {}),
+          ...(args.importedReviews !== undefined
+            ? { importedReviews: JSON.stringify(args.importedReviews) }
+            : {}),
+          ...(args.note !== undefined ? { note: args.note } : {}),
+        })
+        .where(eq(schema.importedProducts.id, args.id));
+      ctx.invalidateQueries();
+      return { ok: true as const };
+    },
+  }),
+
   publishImported: defineAction({
     description:
       "Publishes an imported supplier product into the VITRINE as its OWN individual sales page (#/produto/<slug>), with its own photos, description, price and checkout. It NEVER overwrites or mixes with the main product (the scrubber): the scrubber's settings, photos, price and page stay exactly as they are.",
@@ -6158,6 +6713,18 @@ export const Actions = {
           descriptionImage: z.string(),
           beforeAfter: beforeAfterShape.nullable(),
           importedReviews: z.array(importedReviewShape),
+          // Edição manual completa: selos/badges, categoria, variações,
+          // desconto por quantidade próprio, frete grátis, vídeo e
+          // descrição em blocos; comissão deste produto (fixa ou %).
+          badges: z.array(z.string()),
+          category: z.string(),
+          variations: z.array(variationShape),
+          quantityTiers: z.array(quantityTier),
+          freeShipping: z.boolean(),
+          videoUrl: z.string(),
+          descriptionBlocks: z.array(descBlock),
+          commissionType: z.string(),
+          commissionValue: z.number(),
         })
         .nullable(),
     }),
@@ -6223,6 +6790,15 @@ export const Actions = {
                 imp.importedReviews ?? "[]",
                 isImportedReview,
               ),
+              badges: [],
+              category: "",
+              variations: [],
+              quantityTiers: [],
+              freeShipping: false,
+              videoUrl: "",
+              descriptionBlocks: [],
+              commissionType: "percent",
+              commissionValue: 0,
             },
           };
         }
@@ -6234,24 +6810,7 @@ export const Actions = {
         .limit(1);
       const prod = rows[0];
       if (!prod || prod.active !== 1) return { product: null };
-      const sellable: SellableProduct = {
-        slug: prod.slug,
-        title: prod.title,
-        subtitle: prod.subtitle,
-        basePriceCents: prod.priceCents,
-        compareAtCents: prod.compareAtCents,
-        description: prod.description,
-        photos: parsePhotosJson(prod.photos),
-        supplier: prod.supplier,
-        rating: prod.rating,
-        reviewsCount: prod.reviewsCount,
-        market: prod.market || "br",
-        language: prod.language || "auto",
-        specs: parseJsonList(prod.specs ?? "[]", isSpecItem),
-        descriptionImage: prod.descriptionImage ?? "",
-        beforeAfter: parseBeforeAfter(prod.beforeAfter ?? ""),
-        importedReviews: parseJsonList(prod.importedReviews ?? "[]", isImportedReview),
-      };
+      const sellable: SellableProduct = catalogRowToSellable(prod);
       const overrides = affiliateCode
         ? await loadAffiliateOverrides(ctx, affiliateCode)
         : new Map<string, AffiliateOverride>();
@@ -6278,6 +6837,15 @@ export const Actions = {
           descriptionImage: applied.descriptionImage,
           beforeAfter: applied.beforeAfter,
           importedReviews: sellable.importedReviews,
+          badges: sellable.badges,
+          category: sellable.category,
+          variations: sellable.variations,
+          quantityTiers: sellable.quantityTiers,
+          freeShipping: sellable.freeShipping,
+          videoUrl: sellable.videoUrl,
+          descriptionBlocks: sellable.descriptionBlocks,
+          commissionType: sellable.commissionType,
+          commissionValue: sellable.commissionValue,
         },
       };
     },
@@ -6464,7 +7032,7 @@ export const Actions = {
       // Edição da página do produto (opcionais, mantêm o atual se ausentes).
       subtitle: z.string().max(200).optional(),
       description: z.string().max(4000).optional(),
-      photos: z.array(z.string().trim().url().max(2000)).max(20).optional(),
+      photos: z.array(mediaUrl).max(20).optional(),
       descriptionImage: z.string().trim().max(2000).optional(),
       beforeAfter: beforeAfterShape.optional(),
       specs: z
@@ -6476,6 +7044,22 @@ export const Actions = {
         )
         .max(30)
         .optional(),
+      // Edição manual completa (opcionais, mantêm o atual se ausentes):
+      // selos/badges, categoria, variações, desconto por quantidade
+      // próprio, frete grátis, vídeo, descrição em blocos e comissão
+      // por produto (fixa em R$ ou % da venda).
+      badges: z.array(z.string().trim().min(1).max(40)).max(10).optional(),
+      category: z.string().trim().max(80).optional(),
+      variations: z.array(variationShape).max(10).optional(),
+      quantityTiers: z.array(quantityTier).max(10).optional(),
+      freeShipping: z.boolean().optional(),
+      videoUrl: z.string().trim().max(2000).optional(),
+      descriptionBlocks: z.array(descBlock).max(60).optional(),
+      commissionType: z.enum(["percent", "fixed"]).optional(),
+      commissionValue: z.number().int().min(0).max(100000000).optional(),
+      // Avaliações do fornecedor editáveis no Admin (nome, nota, texto,
+      // foto, vídeo, data) — mesmas da importação, editáveis à mão.
+      importedReviews: z.array(importedReviewShape).max(50).optional(),
     }),
     response: okResponse,
     handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
@@ -6506,6 +7090,55 @@ export const Actions = {
             : {}),
           ...(args.specs !== undefined
             ? { specs: JSON.stringify(args.specs.slice(0, 30)) }
+            : {}),
+          ...(args.badges !== undefined
+            ? { badges: JSON.stringify(args.badges.slice(0, 10)) }
+            : {}),
+          ...(args.category !== undefined
+            ? { category: args.category.trim() }
+            : {}),
+          ...(args.variations !== undefined
+            ? {
+                variations: JSON.stringify(
+                  args.variations.slice(0, 10).map((v) => ({
+                    name: v.name,
+                    options: v.options.slice(0, 20).map((o) => ({
+                      label: o.label,
+                      priceDeltaCents: o.priceDeltaCents,
+                      photo: o.photo,
+                    })),
+                  })),
+                ),
+              }
+            : {}),
+          ...(args.quantityTiers !== undefined
+            ? { quantityTiers: JSON.stringify(args.quantityTiers.slice(0, 10)) }
+            : {}),
+          ...(args.freeShipping !== undefined
+            ? { freeShipping: args.freeShipping ? 1 : 0 }
+            : {}),
+          ...(args.videoUrl !== undefined
+            ? { videoUrl: args.videoUrl.trim() }
+            : {}),
+          ...(args.descriptionBlocks !== undefined
+            ? {
+                descriptionBlocks: JSON.stringify(
+                  args.descriptionBlocks.slice(0, 60),
+                ),
+              }
+            : {}),
+          ...(args.commissionType !== undefined
+            ? { commissionType: args.commissionType }
+            : {}),
+          ...(args.commissionValue !== undefined
+            ? { commissionValue: args.commissionValue }
+            : {}),
+          ...(args.importedReviews !== undefined
+            ? {
+                importedReviews: JSON.stringify(
+                  args.importedReviews.slice(0, 50),
+                ),
+              }
             : {}),
         })
         .where(eq(schema.catalogProducts.id, args.id));

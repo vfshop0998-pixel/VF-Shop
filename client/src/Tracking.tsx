@@ -370,6 +370,9 @@ export function OrderCard({ order, settings }: { order: OrderT; settings: Settin
           <img src={img} alt="" className="h-16 w-16 shrink-0 rounded-lg object-cover" />
           <div className="min-w-0">
             <p className="line-clamp-2 text-sm font-semibold leading-snug">{order.productTitle}</p>
+            {order.variation ? (
+              <p className="mt-0.5 text-sm font-semibold text-[var(--accent)]">{order.variation}</p>
+            ) : null}
             <p className="mt-0.5 text-sm text-[var(--dim)]">
               {order.quantity} × {money(order.unitPriceCents)}
             </p>

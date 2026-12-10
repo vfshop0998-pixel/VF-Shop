@@ -159,6 +159,30 @@ ALTER TABLE catalog_products ADD COLUMN IF NOT EXISTS specs text NOT NULL DEFAUL
 ALTER TABLE catalog_products ADD COLUMN IF NOT EXISTS description_image text NOT NULL DEFAULT '';
 ALTER TABLE catalog_products ADD COLUMN IF NOT EXISTS before_after text NOT NULL DEFAULT '';
 ALTER TABLE catalog_products ADD COLUMN IF NOT EXISTS imported_reviews text NOT NULL DEFAULT '[]';
+-- Edição manual completa (2026-12-09): selos/badges, categoria,
+-- variações, desconto por quantidade próprio, frete grátis, vídeo,
+-- descrição em blocos e comissão por produto (fixa ou %).
+ALTER TABLE catalog_products ADD COLUMN IF NOT EXISTS badges text NOT NULL DEFAULT '[]';
+ALTER TABLE catalog_products ADD COLUMN IF NOT EXISTS category text NOT NULL DEFAULT '';
+ALTER TABLE catalog_products ADD COLUMN IF NOT EXISTS variations text NOT NULL DEFAULT '[]';
+ALTER TABLE catalog_products ADD COLUMN IF NOT EXISTS quantity_tiers text NOT NULL DEFAULT '[]';
+ALTER TABLE catalog_products ADD COLUMN IF NOT EXISTS free_shipping integer NOT NULL DEFAULT 0;
+ALTER TABLE catalog_products ADD COLUMN IF NOT EXISTS video_url text NOT NULL DEFAULT '';
+ALTER TABLE catalog_products ADD COLUMN IF NOT EXISTS description_blocks text NOT NULL DEFAULT '[]';
+ALTER TABLE catalog_products ADD COLUMN IF NOT EXISTS commission_type text NOT NULL DEFAULT 'percent';
+ALTER TABLE catalog_products ADD COLUMN IF NOT EXISTS commission_value integer NOT NULL DEFAULT 0;
+-- Variação escolhida no pedido (ex.: "Cor: Branco").
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS variation text NOT NULL DEFAULT '';
+
+-- Mídia do Admin guardada NO BANCO (bytea): sobrevive a deploys e
+-- restarts do Render gratuito, ao contrário do disco data/blobs/.
+CREATE TABLE IF NOT EXISTS media (
+  key text PRIMARY KEY,
+  mime text NOT NULL DEFAULT 'application/octet-stream',
+  data bytea NOT NULL,
+  size integer NOT NULL DEFAULT 0,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
 
 CREATE TABLE IF NOT EXISTS affiliate_products (
   id serial PRIMARY KEY,
@@ -228,4 +252,5 @@ export const PG_TABLES = [
   "affiliate_products",
   "affiliate_imports",
   "coupon_leads",
+  "media",
 ] as const;

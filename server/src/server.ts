@@ -24,12 +24,12 @@ import { Pool } from "pg";
 import { z } from "zod";
 import { Actions } from "./actions";
 import { PG_SCHEMA_SQL } from "./pg-schema";
-import { createCtx, readBlobFile } from "./sdk";
+import { createCtx, readBlobMeta } from "./sdk";
 
 const __dirname = join(fileURLToPath(import.meta.url), "..");
 const DIST_DIR = resolve(__dirname, "..", "..", "client", "dist");
 const PORT = Number(process.env.PORT ?? 3000);
-const MAX_BODY_BYTES = 20_000_000;
+const MAX_BODY_BYTES = 40_000_000;
 
 const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -171,16 +171,25 @@ const server = createServer(async (req, res) => {
     }
     if (req.method === "GET" && url.pathname.startsWith("/blobs/")) {
       const key = decodeURIComponent(url.pathname.slice("/blobs/".length));
-      const data = await readBlobFile(key);
-      if (!data) {
+      const found = await readBlobMeta(key);
+      if (!found) {
         res.writeHead(404);
         res.end();
         return;
       }
+      // O tipo vem do banco (guardado no upload); a extensão é só reserva
+      // para arquivos antigos que só existem no disco.
       res.writeHead(200, {
-        "Content-Type": MIME[extname(key)] ?? "application/octet-stream",
+        "Content-Type":
+          found.mime !== "application/octet-stream"
+            ? found.mime
+            : (MIME[extname(key)] ?? "application/octet-stream"),
+        // Mídia enviada pelo Admin: o navegador pode guardar em cache —
+        // o nome da chave muda a cada upload, então não há risco de
+        // versão velha.
+        "Cache-Control": "public, max-age=31536000, immutable",
       });
-      res.end(data);
+      res.end(found.data);
       return;
     }
     if (req.method === "GET") {

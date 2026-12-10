@@ -8,6 +8,14 @@ export const FIELDS = {
       "minLength": 1,
       "required": true,
       "maxLength": 30
+    },
+    "productSlug": {
+      "name": "productSlug",
+      "maxLength": 80
+    },
+    "affiliateCode": {
+      "name": "affiliateCode",
+      "maxLength": 40
     }
   },
   "createOrder": {
@@ -140,6 +148,18 @@ export const FIELDS = {
     "productSlug": {
       "name": "productSlug",
       "maxLength": 80
+    },
+    "variations": {
+      "name": {
+        "name": "name",
+        "minLength": 1,
+        "maxLength": 80
+      },
+      "option": {
+        "name": "option",
+        "minLength": 1,
+        "maxLength": 80
+      }
     },
     "market": {
       "name": "market"
@@ -276,6 +296,17 @@ export const FIELDS = {
           "step": 1,
           "min": 1,
           "max": 90
+        },
+        "active": {
+          "name": "active"
+        },
+        "productSlug": {
+          "name": "productSlug",
+          "maxLength": 80
+        },
+        "affiliateCode": {
+          "name": "affiliateCode",
+          "maxLength": 40
         }
       },
       "quantityTiers": {
@@ -549,6 +580,23 @@ export const FIELDS = {
       "name": "mimeType"
     }
   },
+  "uploadAdminVideo": {
+    "pin": {
+      "name": "pin",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 40
+    },
+    "dataBase64": {
+      "name": "dataBase64",
+      "minLength": 10,
+      "required": true,
+      "maxLength": 42000000
+    },
+    "mimeType": {
+      "name": "mimeType"
+    }
+  },
   "upsertReview": {
     "pin": {
       "name": "pin",
@@ -596,6 +644,10 @@ export const FIELDS = {
     },
     "verified": {
       "name": "verified"
+    },
+    "createdAt": {
+      "name": "createdAt",
+      "maxLength": 40
     }
   },
   "deleteReview": {
@@ -664,6 +716,49 @@ export const FIELDS = {
       "minLength": 2,
       "required": true,
       "maxLength": 40
+    }
+  },
+  "createAffiliateCoupon": {
+    "affiliateCode": {
+      "name": "affiliateCode",
+      "minLength": 2,
+      "required": true,
+      "maxLength": 40
+    },
+    "code": {
+      "name": "code",
+      "minLength": 3,
+      "required": true,
+      "maxLength": 30
+    },
+    "percent": {
+      "name": "percent",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1,
+      "max": 90
+    },
+    "productSlug": {
+      "name": "productSlug",
+      "maxLength": 80
+    }
+  },
+  "setAffiliateCouponActive": {
+    "affiliateCode": {
+      "name": "affiliateCode",
+      "minLength": 2,
+      "required": true,
+      "maxLength": 40
+    },
+    "code": {
+      "name": "code",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 30
+    },
+    "active": {
+      "name": "active"
     }
   },
   "getAffiliatePixels": {
@@ -834,8 +929,7 @@ export const FIELDS = {
     },
     "customPhotos": {
       "name": "customPhotos",
-      "maxLength": 2000,
-      "type": "url"
+      "maxLength": 2000
     },
     "customDescriptionImage": {
       "name": "customDescriptionImage",
@@ -1009,6 +1103,193 @@ export const FIELDS = {
       "min": 1
     }
   },
+  "createImportedManual": {
+    "pin": {
+      "name": "pin",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 40
+    },
+    "title": {
+      "name": "title",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 200
+    },
+    "supplier": {
+      "name": "supplier",
+      "maxLength": 40
+    },
+    "priceCents": {
+      "name": "priceCents",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 0,
+      "max": 100000000
+    },
+    "compareAtCents": {
+      "name": "compareAtCents",
+      "type": "number",
+      "step": 1,
+      "min": 0,
+      "max": 100000000
+    },
+    "description": {
+      "name": "description",
+      "maxLength": 4000
+    },
+    "photos": {
+      "name": "photos",
+      "maxLength": 2000
+    },
+    "market": {
+      "name": "market"
+    },
+    "language": {
+      "name": "language"
+    },
+    "specs": {
+      "label": {
+        "name": "label"
+      },
+      "value": {
+        "name": "value"
+      }
+    },
+    "descriptionImage": {
+      "name": "descriptionImage",
+      "maxLength": 2000
+    },
+    "beforeAfter": {
+      "before": {
+        "name": "before"
+      },
+      "after": {
+        "name": "after"
+      }
+    },
+    "importedReviews": {
+      "name": {
+        "name": "name"
+      },
+      "rating": {
+        "name": "rating",
+        "type": "number",
+        "step": "any"
+      },
+      "body": {
+        "name": "body"
+      },
+      "photoUrl": {
+        "name": "photoUrl"
+      },
+      "videoUrl": {
+        "name": "videoUrl"
+      },
+      "date": {
+        "name": "date"
+      }
+    }
+  },
+  "updateImported": {
+    "pin": {
+      "name": "pin",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 40
+    },
+    "id": {
+      "name": "id",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "title": {
+      "name": "title",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "supplier": {
+      "name": "supplier",
+      "maxLength": 40
+    },
+    "priceCents": {
+      "name": "priceCents",
+      "type": "number",
+      "step": 1,
+      "min": 0,
+      "max": 100000000
+    },
+    "compareAtCents": {
+      "name": "compareAtCents",
+      "type": "number",
+      "step": 1,
+      "min": 0,
+      "max": 100000000
+    },
+    "description": {
+      "name": "description",
+      "maxLength": 4000
+    },
+    "photos": {
+      "name": "photos",
+      "maxLength": 2000
+    },
+    "market": {
+      "name": "market"
+    },
+    "language": {
+      "name": "language"
+    },
+    "specs": {
+      "label": {
+        "name": "label"
+      },
+      "value": {
+        "name": "value"
+      }
+    },
+    "descriptionImage": {
+      "name": "descriptionImage",
+      "maxLength": 2000
+    },
+    "beforeAfter": {
+      "before": {
+        "name": "before"
+      },
+      "after": {
+        "name": "after"
+      }
+    },
+    "importedReviews": {
+      "name": {
+        "name": "name"
+      },
+      "rating": {
+        "name": "rating",
+        "type": "number",
+        "step": "any"
+      },
+      "body": {
+        "name": "body"
+      },
+      "photoUrl": {
+        "name": "photoUrl"
+      },
+      "videoUrl": {
+        "name": "videoUrl"
+      },
+      "date": {
+        "name": "date"
+      }
+    },
+    "note": {
+      "name": "note",
+      "maxLength": 500
+    }
+  },
   "publishImported": {
     "pin": {
       "name": "pin",
@@ -1128,8 +1409,7 @@ export const FIELDS = {
     },
     "photos": {
       "name": "photos",
-      "maxLength": 2000,
-      "type": "url"
+      "maxLength": 2000
     },
     "descriptionImage": {
       "name": "descriptionImage",
@@ -1153,6 +1433,97 @@ export const FIELDS = {
         "name": "value",
         "minLength": 1,
         "maxLength": 200
+      }
+    },
+    "badges": {
+      "name": "badges",
+      "minLength": 1,
+      "maxLength": 40
+    },
+    "category": {
+      "name": "category",
+      "maxLength": 80
+    },
+    "variations": {
+      "name": {
+        "name": "name"
+      },
+      "options": {
+        "label": {
+          "name": "label"
+        },
+        "priceDeltaCents": {
+          "name": "priceDeltaCents",
+          "type": "number",
+          "step": "any"
+        },
+        "photo": {
+          "name": "photo"
+        }
+      }
+    },
+    "quantityTiers": {
+      "minQty": {
+        "name": "minQty",
+        "type": "number",
+        "step": 1,
+        "min": 1,
+        "max": 99
+      },
+      "percent": {
+        "name": "percent",
+        "type": "number",
+        "step": 1,
+        "min": 0,
+        "max": 90
+      }
+    },
+    "freeShipping": {
+      "name": "freeShipping"
+    },
+    "videoUrl": {
+      "name": "videoUrl",
+      "maxLength": 2000
+    },
+    "descriptionBlocks": {
+      "type": {
+        "name": "type"
+      },
+      "content": {
+        "name": "content",
+        "maxLength": 4000
+      }
+    },
+    "commissionType": {
+      "name": "commissionType"
+    },
+    "commissionValue": {
+      "name": "commissionValue",
+      "type": "number",
+      "step": 1,
+      "min": 0,
+      "max": 100000000
+    },
+    "importedReviews": {
+      "name": {
+        "name": "name"
+      },
+      "rating": {
+        "name": "rating",
+        "type": "number",
+        "step": "any"
+      },
+      "body": {
+        "name": "body"
+      },
+      "photoUrl": {
+        "name": "photoUrl"
+      },
+      "videoUrl": {
+        "name": "videoUrl"
+      },
+      "date": {
+        "name": "date"
       }
     }
   },

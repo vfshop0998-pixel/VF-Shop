@@ -81,7 +81,12 @@ function AffiliateProductEditor({
   const salePrice = parsedPrice ?? product.basePriceCents;
   const commPct = product.economics.commissionPercent;
   const feePct = product.economics.feePercent;
-  const commission = Math.round((salePrice * commPct) / 100);
+  // Comissão deste produto: fixa em R$ (valor por unidade, não muda com
+  // o preço) ou % da venda. Sem comissão por produto, vale a % geral.
+  const commission =
+    product.commissionType === "fixed" && product.commissionValue > 0
+      ? product.commissionValue
+      : Math.round((salePrice * commPct) / 100);
   const fee = Math.round((salePrice * feePct) / 100);
   const markup = salePrice - product.basePriceCents;
   const gain = Math.max(0, markup + commission - fee);
@@ -300,7 +305,12 @@ function AffiliateProductEditor({
             Seu adicional de preço: <strong>{fmtBRL(markup)}</strong>
           </li>
           <li>
-            Sua comissão: {commPct}% = <strong>{fmtBRL(commission)}</strong>
+            Sua comissão:{" "}
+            {product.commissionType === "fixed" && product.commissionValue > 0 ? (
+              <>valor fixo de <strong>{fmtBRL(commission)}</strong> por venda</>
+            ) : (
+              <>{commPct}% = <strong>{fmtBRL(commission)}</strong></>
+            )}
           </li>
           <li>
             Taxa descontada: {feePct}% ={" "}
@@ -436,6 +446,139 @@ function AffiliatePixelsForm({
         )}
       </div>
     </div>
+  );
+}
+
+/**
+ * Cupons personalizados do afiliado: ele cria um código com % de
+ * desconto que só vale em pedidos feitos pelo link dele (?ref=CÓDIGO).
+ * Pode limitar o cupom a um produto e ativar/desativar quando quiser.
+ * O código precisa ser único na loja toda.
+ */
+function AffiliateCouponsSection({
+  code,
+  coupons,
+  products,
+}: {
+  code: string;
+  coupons: { code: string; percent: number; active: boolean; productSlug: string; affiliateCode: string }[];
+  products: { slug: string; title: string }[];
+}) {
+  const queryClient = useQueryClient();
+  const [newCode, setNewCode] = useState("");
+  const [newPercent, setNewPercent] = useState("10");
+  const [newProductSlug, setNewProductSlug] = useState("");
+  const [msg, setMsg] = useState("");
+  const create = useMutation({
+    mutationFn: () =>
+      api.createAffiliateCoupon({
+        affiliateCode: code,
+        code: newCode.trim().toUpperCase(),
+        percent: Math.round(Number(newPercent) || 0),
+        productSlug: newProductSlug,
+      }),
+    onSuccess: () => {
+      setMsg(`Cupom ${newCode.trim().toUpperCase()} criado — ele só vale em pedidos com o seu link.`);
+      setNewCode("");
+      setNewPercent("10");
+      setNewProductSlug("");
+      void queryClient.invalidateQueries({ queryKey: ["affiliate-panel"] });
+    },
+    onError: (e) => setMsg(e instanceof Error ? e.message : "Erro ao criar o cupom."),
+  });
+  const toggle = useMutation({
+    mutationFn: (c: { code: string; active: boolean }) =>
+      api.setAffiliateCouponActive({ affiliateCode: code, code: c.code, active: !c.active }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["affiliate-panel"] });
+    },
+    onError: (e) => setMsg(e instanceof Error ? e.message : "Erro ao mudar o cupom."),
+  });
+  return (
+    <section className="rounded-2xl bg-[var(--surface)] p-5 shadow-sm" aria-label="Meus cupons de desconto">
+      <h2 className="font-display text-lg font-extrabold">Meus cupons de desconto</h2>
+      <p className="mt-1 text-sm text-[var(--dim)]">
+        Crie um cupom com o seu código: ele só vale para quem comprar pelo seu link. Você pode
+        limitar o cupom a um produto e desligar quando quiser — o desconto sai do total do pedido,
+        e a sua comissão é calculada sobre o valor já com desconto.
+      </p>
+      <div className="mt-4 space-y-2">
+        {coupons.length === 0 && (
+          <p className="text-sm text-[var(--dim)]">Você ainda não criou nenhum cupom.</p>
+        )}
+        {coupons.map((c) => (
+          <div key={c.code} className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--border)] p-3">
+            <span className="font-display font-extrabold">{c.code}</span>
+            <span className="text-sm font-semibold">{c.percent}% OFF</span>
+            {c.productSlug ? (
+              <span className="rounded-full bg-sky-50 px-2.5 py-0.5 text-xs font-bold text-sky-700">
+                só {products.find((p) => p.slug === c.productSlug)?.title ?? c.productSlug}
+              </span>
+            ) : (
+              <span className="rounded-full bg-[var(--space-surface-alt)] px-2.5 py-0.5 text-xs font-bold text-[var(--dim)]">
+                toda a loja
+              </span>
+            )}
+            <label className="flex min-h-10 cursor-pointer items-center gap-1.5 text-sm font-semibold">
+              <input
+                type="checkbox"
+                checked={c.active}
+                onChange={() => toggle.mutate(c)}
+                className="h-5 w-5 accent-[#0b7ab8]"
+              />
+              Ativo
+            </label>
+          </div>
+        ))}
+      </div>
+      <div className="mt-4 flex flex-wrap items-end gap-2 rounded-xl bg-[var(--space-surface-alt)] p-3">
+        <div>
+          <label htmlFor="aff-coupon-code" className={affLabelCls}>Código do cupom</label>
+          <input
+            id="aff-coupon-code"
+            value={newCode}
+            onChange={(e) => setNewCode(e.target.value.toUpperCase())}
+            placeholder="EX.: MEUCUPOM10"
+            className={`${affInputCls} max-w-[200px]`}
+          />
+        </div>
+        <div>
+          <label htmlFor="aff-coupon-pct" className={affLabelCls}>Desconto (%)</label>
+          <input
+            id="aff-coupon-pct"
+            type="number"
+            min={1}
+            max={90}
+            value={newPercent}
+            onChange={(e) => setNewPercent(e.target.value)}
+            className={`${affInputCls} max-w-[100px]`}
+          />
+        </div>
+        <div>
+          <label htmlFor="aff-coupon-product" className={affLabelCls}>Só para o produto (opcional)</label>
+          <select
+            id="aff-coupon-product"
+            value={newProductSlug}
+            onChange={(e) => setNewProductSlug(e.target.value)}
+            className={`${affInputCls} max-w-[260px]`}
+          >
+            <option value="">Toda a loja</option>
+            {products.map((p) => (
+              <option key={p.slug} value={p.slug}>{p.title}</option>
+            ))}
+          </select>
+        </div>
+        <button
+          type="button"
+          disabled={!newCode.trim() || create.isPending}
+          onClick={() => create.mutate()}
+          className="font-display flex min-h-11 items-center gap-2 rounded-full bg-[var(--accent)] px-5 font-extrabold text-white disabled:opacity-50"
+        >
+          <Plus size={16} /> Criar cupom
+        </button>
+      </div>
+      {msg && <p className="mt-2 text-sm font-semibold text-emerald-700">{msg}</p>}
+    </section>
   );
 }
 
@@ -1105,6 +1248,12 @@ export function AffiliatePage({ initialCode }: { initialCode: string }) {
                 </div>
               </section>
             )}
+
+            <AffiliateCouponsSection
+              code={aff.code}
+              coupons={panel.data.coupons}
+              products={panel.data.products}
+            />
 
             <section
               className="rounded-2xl bg-[var(--surface)] p-5 shadow-sm"

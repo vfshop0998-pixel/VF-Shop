@@ -16,7 +16,22 @@
 // reviews: customer reviews managed in the Admin panel.
 // orders: placed orders with Shopee-style status tracking.
 
-import { integer, pgTable, serial, text, timestamp } from "drizzle-orm/pg-core";
+import {
+  customType,
+  integer,
+  pgTable,
+  serial,
+  text,
+  timestamp,
+} from "drizzle-orm/pg-core";
+
+// O drizzle desta versão não exporta `bytea`: o tipo é definido aqui com
+// customType (o driver `pg` devolve bytea como Buffer, sem conversão).
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({
+  dataType() {
+    return "bytea";
+  },
+});
 
 export const settings = pgTable("settings", {
   id: integer("id").primaryKey(),
@@ -165,6 +180,39 @@ export const catalogProducts = pgTable("catalog_products", {
   // descer). Menor aparece primeiro; empate desempata pelo id mais
   // recente, que era a ordem antiga (mais novos primeiro).
   sortOrder: integer("sort_order").notNull().default(0),
+  // Edição manual completa (2026-12-09): selos/badges e categoria
+  // exibidos na página de vendas; variações (cor, voltagem, modelo,
+  // kit) com preço e foto próprios; desconto progressivo por quantidade
+  // próprio do produto; frete grátis próprio; vídeo de demonstração;
+  // descrição em blocos (texto, tópicos, imagens e GIFs intercalados).
+  badges: text("badges").notNull().default("[]"),
+  category: text("category").notNull().default(""),
+  variations: text("variations").notNull().default("[]"),
+  quantityTiers: text("quantity_tiers").notNull().default("[]"),
+  freeShipping: integer("free_shipping").notNull().default(0),
+  videoUrl: text("video_url").notNull().default(""),
+  descriptionBlocks: text("description_blocks").notNull().default("[]"),
+  // Comissão do afiliado NESTE produto, definida pelo dono no Admin:
+  // "percent" = % do total da venda (padrão, usa a % do afiliado quando
+  // 0) ou "fixed" = valor fixo em centavos por venda.
+  commissionType: text("commission_type").notNull().default("percent"),
+  commissionValue: integer("commission_value").notNull().default(0),
+  createdAt: timestamp("created_at", { mode: "date", withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
+/**
+ * Mídia enviada pelo Admin (uploads de fotos, GIFs e vídeos): guardada
+ * NO BANCO PostgreSQL (coluna bytea), não no disco do Render — por
+ * isso sobrevive a deploys e restarts do plano gratuito. O disco
+ * (data/blobs/) continua como reserva para arquivos antigos.
+ */
+export const media = pgTable("media", {
+  key: text("key").primaryKey(),
+  mime: text("mime").notNull().default("application/octet-stream"),
+  data: bytea("data").notNull(),
+  size: integer("size").notNull().default(0),
   createdAt: timestamp("created_at", { mode: "date", withTimezone: true })
     .notNull()
     .defaultNow(),
@@ -253,6 +301,9 @@ export const orders = pgTable("orders", {
   // o dono marca no Admin, em Afiliados → vendas do afiliado, e o
   // afiliado acompanha no painel dele (a receber × já paga).
   commissionPaid: integer("commission_paid").notNull().default(0),
+  // Variação escolhida pelo cliente (ex.: "Cor: Branco"), quando o
+  // produto tem variações. O preço dela já entra no unitPriceCents.
+  variation: text("variation").notNull().default(""),
   paymentInfo: text("payment_info").notNull().default(""),
   status: text("status").notNull().default("confirmado"),
   trackingCode: text("tracking_code").notNull().default(""),

@@ -58,6 +58,9 @@ export function ProductPage({
   const { t: tr, money, locale, setLocale, isIntl } = useLocale();
   const [photoIdx, setPhotoIdx] = useState(0);
   const [qty, setQty] = useState(1);
+  // Variação escolhida pelo cliente: nome da variação → rótulo da opção.
+  // Sem escolha, a opção padrão é a primeira de cada variação.
+  const [selectedVariation, setSelectedVariation] = useState<Record<string, string>>({});
 
   // A escova tem a página dela (a inicial da loja) — nunca esta.
   useEffect(() => {
@@ -97,16 +100,43 @@ export function ProductPage({
   }, [product, locale, setLocale]);
 
   const photos = product?.photos ?? [];
+  // Preço efetivo: preço do produto + acréscimo das opções de variação
+  // escolhidas. A foto da opção escolhida (quando tem) vira a foto
+  // principal da página.
+  const variationDelta = (product?.variations ?? []).reduce((acc, v) => {
+    const chosen = selectedVariation[v.name] ?? v.options[0]?.label;
+    const opt = v.options.find((o) => o.label === chosen);
+    return acc + (opt?.priceDeltaCents ?? 0);
+  }, 0);
+  const variationPhoto = (product?.variations ?? [])
+    .map((v) => {
+      const chosen = selectedVariation[v.name] ?? v.options[0]?.label;
+      return v.options.find((o) => o.label === chosen)?.photo ?? "";
+    })
+    .find((p) => p) ?? "";
+  const unitPrice = (product?.priceCents ?? 0) + variationDelta;
   const discount =
-    product && product.compareAtCents > product.priceCents
-      ? Math.round((1 - product.priceCents / product.compareAtCents) * 100)
+    product && product.compareAtCents > unitPrice
+      ? Math.round((1 - unitPrice / product.compareAtCents) * 100)
       : 0;
   const pixPrice =
     product && settings.pixDiscountPercent > 0
       ? Math.round(
-          product.priceCents * (1 - settings.pixDiscountPercent / 100),
+          unitPrice * (1 - settings.pixDiscountPercent / 100),
         )
-      : (product?.priceCents ?? 0);
+      : unitPrice;
+  // Desconto por quantidade deste produto (faixas próprias quando tem;
+  // senão, as faixas globais da loja) — o maior % atingido pela quantidade.
+  const tierPercent = (() => {
+    const tiers = (product?.quantityTiers ?? []).length > 0
+      ? product!.quantityTiers
+      : settings.quantityTiers;
+    let best = 0;
+    for (const t of tiers) {
+      if (qty >= t.minQty && t.percent > best) best = t.percent;
+    }
+    return best;
+  })();
   // Mercado desta página: produto "intl" é sempre internacional; produto
   // "both" segue o mercado do visitante; produto "br" é sempre Brasil.
   const intl =
@@ -117,6 +147,13 @@ export function ProductPage({
   const buyNow = () => {
     sessionStorage.setItem("vf-qty", String(qty));
     sessionStorage.setItem("vf-product-slug", slug);
+    const variation = (product?.variations ?? [])
+      .map((v) => ({
+        name: v.name,
+        option: selectedVariation[v.name] ?? v.options[0]?.label ?? "",
+      }))
+      .filter((v) => v.option);
+    sessionStorage.setItem("vf-variation", JSON.stringify(variation));
     go("#/checkout");
   };
 
@@ -172,7 +209,13 @@ export function ProductPage({
           <div className="grid min-w-0 gap-0 md:grid-cols-2 md:gap-6 md:px-4 md:pt-5">
             <div className="min-w-0 bg-[var(--surface)] md:rounded-2xl md:shadow-sm">
               <div className="relative">
-                {photos.length > 0 ? (
+                {variationPhoto ? (
+                  <img
+                    src={resolveMedia(variationPhoto)}
+                    alt={product.title}
+                    className="aspect-square w-full object-cover md:rounded-t-2xl"
+                  />
+                ) : photos.length > 0 ? (
                   <img
                     src={resolveMedia(photos[photoIdx] ?? photos[0] ?? "")}
                     alt={product.title}
@@ -242,6 +285,20 @@ export function ProductPage({
                   {SUPPLIER_LABEL[product.supplier] ?? "Fornecedor"}
                 </span>
               )}
+              {product.category && (
+                <span className="mb-2 ml-1 inline-block rounded-full bg-[var(--space-surface-alt)] px-2.5 py-0.5 text-xs font-bold text-[var(--dim)]">
+                  {product.category}
+                </span>
+              )}
+              {product.badges.length > 0 && (
+                <p className="mb-2 flex flex-wrap gap-1.5">
+                  {product.badges.map((b, i) => (
+                    <span key={i} className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-extrabold text-amber-800">
+                      {b}
+                    </span>
+                  ))}
+                </p>
+              )}
               <h1 className="text-lg font-bold leading-snug">
                 {product.title}
               </h1>
@@ -273,15 +330,15 @@ export function ProductPage({
                   preço atual grande com o selo % OFF em verde ao lado,
                   Pix e parcelas logo abaixo, sem caixa. */}
               <div className="mt-3">
-                {product.compareAtCents > product.priceCents && (
+                {product.compareAtCents > unitPrice && (
                   <p className="text-xs text-[var(--dim)]">
                     De <s>{money(product.compareAtCents)}</s>
                   </p>
                 )}
                 <p className="flex flex-wrap items-center gap-2">
                   <span className="font-display text-[32px] font-black leading-none">
-                    {product.priceCents > 0
-                      ? money(product.priceCents)
+                    {unitPrice > 0
+                      ? money(unitPrice)
                       : tr("product.pricePendingShort")}
                   </span>
                   {discount > 0 && (
@@ -301,7 +358,7 @@ export function ProductPage({
                 {!intl && (
                   <p className="text-sm text-[var(--dim)]">
                     {tr("product.installments", {
-                      v: money(Math.round(product.priceCents / 12)),
+                      v: money(Math.round(unitPrice / 12)),
                     })}
                   </p>
                 )}
@@ -311,6 +368,72 @@ export function ProductPage({
                   </p>
                 )}
               </div>
+
+              {/* Variações do produto (cor, voltagem, modelo, kit): a opção
+                  escolhida pode mudar o preço e a foto principal. */}
+              {product.variations.length > 0 && (
+                <div className="mt-4 space-y-3">
+                  {product.variations.map((v, vi) => {
+                    const chosen = selectedVariation[v.name] ?? v.options[0]?.label ?? "";
+                    return (
+                      <div key={vi}>
+                        <p className="text-sm font-bold">
+                          {v.name}: <span className="font-semibold text-[var(--dim)]">{chosen}</span>
+                        </p>
+                        <div className="mt-1.5 flex flex-wrap gap-2">
+                          {v.options.map((o, oi) => (
+                            <button
+                              key={oi}
+                              type="button"
+                              aria-pressed={chosen === o.label}
+                              onClick={() =>
+                                setSelectedVariation((prev) => ({ ...prev, [v.name]: o.label }))
+                              }
+                              className={`flex min-h-10 items-center gap-1.5 rounded-full border-2 px-3.5 text-sm font-bold ${chosen === o.label ? "border-[var(--accent)] bg-[var(--accent)]/10 text-[var(--accent)]" : "border-[var(--border)]"}`}
+                            >
+                              {o.photo ? (
+                                <img src={resolveMedia(o.photo)} alt="" className="h-6 w-6 rounded-full object-cover" loading="lazy" />
+                              ) : null}
+                              {o.label}
+                              {o.priceDeltaCents > 0 && (
+                                <span className="text-xs font-semibold">+ {money(o.priceDeltaCents)}</span>
+                              )}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Desconto por quantidade deste produto (faixas próprias
+                  quando tem; senão, as faixas globais da loja). */}
+              {(() => {
+                const tiers = (product.quantityTiers ?? []).length > 0
+                  ? product.quantityTiers
+                  : settings.quantityTiers;
+                const shown = tiers.filter((t) => t.percent > 0);
+                if (shown.length === 0) return null;
+                return (
+                  <div className="mt-4 rounded-xl border border-[var(--border)] px-4 py-3">
+                    <p className="text-sm font-extrabold">{tr("product.qtyDiscountTitle")}</p>
+                    <ul className="mt-1.5 space-y-1 text-sm">
+                      {shown.map((t, i) => (
+                        <li key={i} className={qty >= t.minQty ? "font-bold text-emerald-700" : ""}>
+                          {t.minQty} {t.minQty === 1 ? tr("product.unit") : tr("product.units")} ou mais: {t.percent}% OFF
+                          {qty >= t.minQty ? ` — ${tr("product.qtyDiscountApplied")}` : ""}
+                        </li>
+                      ))}
+                    </ul>
+                    {tierPercent > 0 && (
+                      <p className="mt-1.5 text-sm font-semibold text-emerald-700">
+                        {tr("product.qtyDiscountNow", { p: tierPercent })}
+                      </p>
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* Entrega estimada automática: detecta a cidade do visitante
                   e mostra o prazo do frete padrão do Admin. */}
@@ -340,11 +463,11 @@ export function ProductPage({
                   </button>
                 </div>
                 <span className="text-sm font-semibold">
-                  {tr("product.total", { v: money(product.priceCents * qty) })}
+                  {tr("product.total", { v: money(Math.round(unitPrice * qty * (1 - tierPercent / 100))) })}
                 </span>
               </div>
 
-              {product.priceCents > 0 ? (
+              {unitPrice > 0 ? (
                 <>
                   {/* Botões estilo Mercado Livre: "Comprar agora" azul cheio
                       e "Adicionar ao carrinho" azul claro. */}
@@ -394,6 +517,50 @@ export function ProductPage({
                   <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed">
                     {product.description}
                   </p>
+                </div>
+              )}
+
+              {/* Vídeo principal do produto (quando o dono cadastrou). */}
+              {product.videoUrl && (
+                <div className="mt-6">
+                  <video
+                    src={resolveMedia(product.videoUrl)}
+                    controls
+                    playsInline
+                    preload="metadata"
+                    className="w-full rounded-2xl bg-black"
+                  />
+                </div>
+              )}
+
+              {/* Descrição em blocos: títulos, textos e mídias intercalados,
+                  na ordem que o dono montou no Admin. */}
+              {product.descriptionBlocks.length > 0 && (
+                <div className="mt-6 space-y-4 border-t border-[var(--border)] pt-4">
+                  {product.descriptionBlocks.map((b, i) => (
+                    <div key={i}>
+                      {b.type === "heading" ? (
+                        <h3 className="font-display text-base font-extrabold">{b.content}</h3>
+                      ) : b.type === "text" ? (
+                        <p className="whitespace-pre-wrap text-sm leading-relaxed">{b.content}</p>
+                      ) : b.type === "image" ? (
+                        <img
+                          src={resolveMedia(b.content)}
+                          alt=""
+                          className="w-full rounded-2xl object-cover"
+                          loading="lazy"
+                        />
+                      ) : (
+                        <video
+                          src={resolveMedia(b.content)}
+                          controls
+                          playsInline
+                          preload="metadata"
+                          className="w-full rounded-2xl bg-black"
+                        />
+                      )}
+                    </div>
+                  ))}
                 </div>
               )}
 
