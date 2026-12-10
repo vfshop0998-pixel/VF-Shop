@@ -39,6 +39,7 @@ tierPercentFor,
 useCountdown,
 type Review,
 type Settings,
+withNoTranslate,
 } from "./lib";
 import { translate, useLocale } from "./i18n";
 
@@ -61,8 +62,9 @@ function Marquee() {
   );
   return (
     <div
-      className="overflow-hidden bg-[#7a0d0d] pt-safe text-white"
+      className="notranslate overflow-hidden bg-[#7a0d0d] pt-safe text-white"
       role="note"
+      translate="no"
       aria-label={t("store.marqueeAria")}
     >
       <div className="vf-marquee-track py-[3px] font-display text-[11px] font-extrabold uppercase leading-[14px] tracking-wider">
@@ -1178,7 +1180,10 @@ export function StorePage({ settings, reviews }: { settings: Settings; reviews: 
                 Black 12/12 · essa oferta expira em e o cronômetro. */}
             <div className="mx-3 mb-3 flex items-center gap-2 rounded-lg bg-[#b91c1c] px-3 py-1.5 text-white">
               <Flame size={17} className="vf-pulse shrink-0" />
-              <p className="font-display min-w-0 flex-1 text-[11px] font-black uppercase leading-tight tracking-wide sm:text-xs">
+              <p
+                translate="no"
+                className="notranslate font-display min-w-0 flex-1 text-[11px] font-black uppercase leading-tight tracking-wide sm:text-xs"
+              >
                 {t("store.offerBoxTitle")}
               </p>
               <span
@@ -1370,7 +1375,7 @@ export function StorePage({ settings, reviews }: { settings: Settings; reviews: 
             {/* Vendedor/loja: quem vende, direto ao ponto. */}
             <p className="mt-4 flex items-center gap-1.5 text-sm">
               <BadgeCheck size={16} className="shrink-0 text-[var(--accent)]" />
-              <span className="text-[var(--dim)]">{t("store.soldBy", { name: "VF Shop" })}</span>
+              <span className="text-[var(--dim)]">{withNoTranslate(t("store.soldBy", { name: "VF Shop" }), "VF Shop")}</span>
             </p>
 
             <ul className="mt-5 space-y-2 text-sm">

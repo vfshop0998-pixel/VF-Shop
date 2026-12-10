@@ -33,6 +33,7 @@ resolveMedia,
 tierPercentFor,
 useCountdown,
 type Settings,
+withNoTranslate,
 } from "./lib";
 import { useLocale } from "./i18n";
 import { takeWelcomeCoupon } from "./WelcomePopup";
@@ -1018,7 +1019,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
                 )}
                 {discount > 0 && (
                   <div className="flex justify-between text-emerald-600">
-                    <dt>{coupon ? tr("checkout.couponDiscountFull", { code: coupon.code, p: coupon.percent }) : tr("checkout.couponDiscount")}</dt>
+                    <dt>{coupon ? withNoTranslate(tr("checkout.couponDiscountFull", { code: coupon.code, p: coupon.percent }), coupon.code) : tr("checkout.couponDiscount")}</dt>
                     <dd className="font-semibold">− {money(discount)}</dd>
                   </div>
                 )}

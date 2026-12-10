@@ -18,6 +18,7 @@ import {
   WhatsAppSupport,
   resolveMedia,
   type Settings,
+  withNoTranslate,
 } from "./lib";
 import { useLocale } from "./i18n";
 
@@ -166,7 +167,9 @@ export function ProductPage({
       <div className="sticky top-0 z-40 bg-[#0e1b2c] pt-safe text-white">
         <p className="flex items-center justify-center gap-2 px-3 py-2 text-center text-sm font-semibold">
           <Zap size={15} className="text-[var(--orange)]" />
-          {tr("product.offerBar")}
+          <span translate="no" className="notranslate">
+            {tr("product.offerBar")}
+          </span>
         </p>
       </div>
 
@@ -499,7 +502,7 @@ export function ProductPage({
               {/* Vendedor/loja: quem vende, direto ao ponto. */}
               <p className="mt-4 flex items-center gap-1.5 text-sm">
                 <BadgeCheck size={16} className="shrink-0 text-[var(--accent)]" />
-                <span className="text-[var(--dim)]">{tr("store.soldBy", { name: "VF Shop" })}</span>
+                <span className="text-[var(--dim)]">{withNoTranslate(tr("store.soldBy", { name: "VF Shop" }), "VF Shop")}</span>
               </p>
 
               <ul className="mt-5 space-y-2 text-sm">

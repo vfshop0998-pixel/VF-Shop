@@ -241,7 +241,7 @@ export function WelcomePopup({ pixels }: { pixels: AdPixels | AdPixels[] }) {
               <span className="block text-xs font-semibold text-[var(--dim)]">
                 {t("welcome.couponLabel")}
               </span>
-              <span className="font-display text-xl font-black tracking-wider">
+              <span translate="no" className="notranslate font-display text-xl font-black tracking-wider">
                 {COUPON_CODE}
               </span>
             </span>

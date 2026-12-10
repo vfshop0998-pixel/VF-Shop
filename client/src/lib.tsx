@@ -348,6 +348,34 @@ export function Logo({ height = 44 }: { height?: number }) {
 }
 
 // ---------------------------------------------------------------------------
+// Proteção contra tradução automática (ex.: Google Tradutor do Chrome)
+// ---------------------------------------------------------------------------
+// O Chrome traduz a página em inglês e reescreve nomes próprios: "BLACK 12/12"
+// vira "PRETO 12/12". O Google Tradutor respeita o atributo translate="no" e
+// a classe "notranslate", então tudo que é nome próprio da promoção, código de
+// cupom ou marca vai dentro de <NoTranslate>. O resto da página continua
+// traduzível normalmente — e o texto dentro já vem no idioma da loja (i18n),
+// então marcar como não-traduzível não muda nada na língua original.
+export function NoTranslate({ children, className }: { children: ReactNode; className?: string }) {
+  return (
+    <span translate="no" className={className ? `notranslate ${className}` : "notranslate"}>
+      {children}
+    </span>
+  );
+}
+
+/** Renderiza uma frase já traduzida mantendo cada ocorrência de `token`
+    (ex.: "VF Shop" em "Vendido por VF Shop", ou o código do cupom em
+    "Desconto do cupom (VFSHOP10 · 10%)") fora da tradução automática. */
+export function withNoTranslate(text: string, token: string): ReactNode {
+  if (!token || !text.includes(token)) return text;
+  const parts = text.split(token);
+  return parts.flatMap((part, i) =>
+    i < parts.length - 1 ? [part, <NoTranslate key={i}>{token}</NoTranslate>] : [part],
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Payment badges (inline SVG, rounded white chips)
 // ---------------------------------------------------------------------------
 
