@@ -113,6 +113,18 @@ async function handleActions(req: IncomingMessage, res: ServerResponse): Promise
   }
 }
 
+function cacheControlFor(pathname: string): string {
+  // A página de entrada nunca pode ficar guardada em cache: ela aponta
+  // para os arquivos com hash do build atual. Se o navegador guardar a
+  // página antiga, o cliente antigo continua sendo servido mesmo depois
+  // do deploy (era o bug: index.html com max-age=31536000, immutable).
+  if (pathname === "/index.html") return "no-cache, must-revalidate";
+  // Arquivos com hash no nome mudam de nome a cada build, então podem
+  // ficar em cache por muito tempo sem risco de versão velha.
+  if (pathname.startsWith("/assets/")) return "public, max-age=31536000, immutable";
+  return "public, max-age=3600";
+}
+
 async function serveStatic(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const url = new URL(req.url ?? "/", "http://localhost");
   let pathname = decodeURIComponent(url.pathname);
@@ -127,17 +139,17 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse): Promise<v
     const data = await readFile(filePath);
     res.writeHead(200, {
       "Content-Type": MIME[extname(filePath)] ?? "application/octet-stream",
-      "Cache-Control":
-        pathname.startsWith("/assets/") || pathname === "/index.html"
-          ? "public, max-age=31536000, immutable"
-          : "public, max-age=3600",
+      "Cache-Control": cacheControlFor(pathname),
     });
     res.end(data);
   } catch {
     // SPA com hash routing: qualquer rota desconhecida volta ao index.
     try {
       const index = await readFile(join(DIST_DIR, "index.html"));
-      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      res.writeHead(200, {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": cacheControlFor("/index.html"),
+      });
       res.end(index);
     } catch {
       res.writeHead(503, { "Content-Type": "text/plain; charset=utf-8" });
