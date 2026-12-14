@@ -293,31 +293,32 @@ export function fmtDateTime(iso: string | undefined): string {
   });
 }
 
-/** Countdown that persists its deadline across in-app navigation. */
-export function useCountdown(minutes: number): string {
-  const [label, setLabel] = useState("00:00");
+/**
+ * Cronômetro da Oferta de Natal: conta até o fim da promoção,
+ * 20/12/2026 às 23:59:59 (America/Sao_Paulo), e não reinicia.
+ * O parâmetro `minutes` (settings.countdownMinutes, editável no Admin)
+ * não comanda mais o cronômetro durante a Oferta de Natal; ele continua
+ * na assinatura só para não mexer nos chamadores.
+ */
+const OFFER_DEADLINE = new Date("2026-12-20T23:59:59-03:00").getTime();
+
+export function useCountdown(_minutes: number): string {
+  const [label, setLabel] = useState("00:00:00");
   useEffect(() => {
-    const KEY = "vf-offer-deadline";
-    let deadline = Number(sessionStorage.getItem(KEY) ?? 0);
-    if (!deadline || deadline < Date.now() || deadline > Date.now() + minutes * 60_000 + 60_000) {
-      deadline = Date.now() + minutes * 60_000;
-      sessionStorage.setItem(KEY, String(deadline));
-    }
     const tick = () => {
-      let left = Math.max(0, deadline - Date.now());
-      if (left === 0) {
-        deadline = Date.now() + minutes * 60_000;
-        sessionStorage.setItem(KEY, String(deadline));
-        left = deadline - Date.now();
-      }
-      const m = Math.floor(left / 60_000);
-      const sec = Math.floor((left % 60_000) / 1000);
-      setLabel(`${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}`);
+      const left = Math.max(0, OFFER_DEADLINE - Date.now());
+      const totalSec = Math.floor(left / 1000);
+      const d = Math.floor(totalSec / 86_400);
+      const h = Math.floor((totalSec % 86_400) / 3600);
+      const m = Math.floor((totalSec % 3600) / 60);
+      const sec = totalSec % 60;
+      const hms = `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}`;
+      setLabel(d > 0 ? `${d}d ${hms}` : hms);
     };
     tick();
     const id = setInterval(tick, 1000);
     return () => clearInterval(id);
-  }, [minutes]);
+  }, []);
   return label;
 }
 

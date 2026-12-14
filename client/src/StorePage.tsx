@@ -1177,7 +1177,7 @@ export function StorePage({ settings, reviews }: { settings: Settings; reviews: 
               ))}
             </div>
             {/* Offer expiration box — faixa fina: só o foguinho, o nome
-                Black 12/12 · essa oferta expira em e o cronômetro. */}
+                Oferta de Natal · essa oferta expira em e o cronômetro. */}
             <div className="mx-3 mb-3 flex items-center gap-2 rounded-lg bg-[#b91c1c] px-3 py-1.5 text-white">
               <Flame size={17} className="vf-pulse shrink-0" />
               <p
