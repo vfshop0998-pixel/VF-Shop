@@ -101,6 +101,15 @@ export const importedProducts = pgTable("imported_products", {
   descriptionImage: text("description_image").notNull().default(""),
   beforeAfter: text("before_after").notNull().default(""),
   importedReviews: text("imported_reviews").notNull().default("[]"),
+  // Clone de página de vendas de qualquer link (2026-12-13): subtítulo,
+  // categoria, vídeo do produto, variações e descrição em blocos
+  // (texto + imagens da descrição) lidos da página de origem. A página
+  // clonada sai no design da VF Shop; vazio = a página não expôs.
+  subtitle: text("subtitle").notNull().default(""),
+  category: text("category").notNull().default(""),
+  videoUrl: text("video_url").notNull().default(""),
+  variations: text("variations").notNull().default("[]"),
+  descriptionBlocks: text("description_blocks").notNull().default("[]"),
   // Mercado onde o produto vende: "br" (Brasil, R$, Mercado Pago),
   // "intl" (fora do Brasil, US$, PayPal) ou "both" (os dois mercados).
   // Idioma da página de vendas do produto importado: "auto" (idioma do
@@ -142,6 +151,12 @@ export const affiliateImports = pgTable("affiliate_imports", {
   descriptionImage: text("description_image").notNull().default(""),
   beforeAfter: text("before_after").notNull().default(""),
   importedReviews: text("imported_reviews").notNull().default("[]"),
+  // Clone de página de vendas (ver imported_products): os mesmos campos.
+  subtitle: text("subtitle").notNull().default(""),
+  category: text("category").notNull().default(""),
+  videoUrl: text("video_url").notNull().default(""),
+  variations: text("variations").notNull().default("[]"),
+  descriptionBlocks: text("description_blocks").notNull().default("[]"),
   market: text("market").notNull().default("br"),
   language: text("language").notNull().default("auto"),
   createdAt: timestamp("created_at", { mode: "date", withTimezone: true })

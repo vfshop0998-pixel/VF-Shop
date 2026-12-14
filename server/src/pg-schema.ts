@@ -126,6 +126,13 @@ ALTER TABLE imported_products ADD COLUMN IF NOT EXISTS specs text NOT NULL DEFAU
 ALTER TABLE imported_products ADD COLUMN IF NOT EXISTS description_image text NOT NULL DEFAULT '';
 ALTER TABLE imported_products ADD COLUMN IF NOT EXISTS before_after text NOT NULL DEFAULT '';
 ALTER TABLE imported_products ADD COLUMN IF NOT EXISTS imported_reviews text NOT NULL DEFAULT '[]';
+-- Clone de página de vendas de qualquer link (2026-12-13): subtítulo,
+-- categoria, vídeo, variações e descrição em blocos da página de origem.
+ALTER TABLE imported_products ADD COLUMN IF NOT EXISTS subtitle text NOT NULL DEFAULT '';
+ALTER TABLE imported_products ADD COLUMN IF NOT EXISTS category text NOT NULL DEFAULT '';
+ALTER TABLE imported_products ADD COLUMN IF NOT EXISTS video_url text NOT NULL DEFAULT '';
+ALTER TABLE imported_products ADD COLUMN IF NOT EXISTS variations text NOT NULL DEFAULT '[]';
+ALTER TABLE imported_products ADD COLUMN IF NOT EXISTS description_blocks text NOT NULL DEFAULT '[]';
 
 CREATE TABLE IF NOT EXISTS catalog_products (
   id serial PRIMARY KEY,
@@ -226,6 +233,12 @@ CREATE TABLE IF NOT EXISTS affiliate_imports (
   language text NOT NULL DEFAULT 'auto',
   created_at timestamptz NOT NULL DEFAULT now()
 );
+-- Clone de página de vendas (ver imported_products): os mesmos campos.
+ALTER TABLE affiliate_imports ADD COLUMN IF NOT EXISTS subtitle text NOT NULL DEFAULT '';
+ALTER TABLE affiliate_imports ADD COLUMN IF NOT EXISTS category text NOT NULL DEFAULT '';
+ALTER TABLE affiliate_imports ADD COLUMN IF NOT EXISTS video_url text NOT NULL DEFAULT '';
+ALTER TABLE affiliate_imports ADD COLUMN IF NOT EXISTS variations text NOT NULL DEFAULT '[]';
+ALTER TABLE affiliate_imports ADD COLUMN IF NOT EXISTS description_blocks text NOT NULL DEFAULT '[]';
 CREATE UNIQUE INDEX IF NOT EXISTS affiliate_imports_affiliate_code_slug_unique
   ON affiliate_imports (affiliate_code, slug);
 

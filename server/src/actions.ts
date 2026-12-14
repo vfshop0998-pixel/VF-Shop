@@ -1388,6 +1388,14 @@ const importedShape = z.object({
   descriptionImage: z.string(),
   beforeAfter: beforeAfterShape.nullable(),
   importedReviews: z.array(importedReviewShape),
+  // Clone de página de vendas de qualquer link (2026-12-13): subtítulo,
+  // categoria, vídeo, variações e descrição em blocos da página de
+  // origem — a página clonada sai no design da VF Shop.
+  subtitle: z.string(),
+  category: z.string(),
+  videoUrl: z.string(),
+  variations: z.array(variationShape),
+  descriptionBlocks: z.array(descBlock),
 });
 
 type AffiliateRow = typeof schema.affiliates.$inferSelect;
@@ -1423,6 +1431,11 @@ function toImported(row: ImportedRow): z.infer<typeof importedShape> {
     descriptionImage: row.descriptionImage ?? "",
     beforeAfter: parseBeforeAfter(row.beforeAfter ?? ""),
     importedReviews: parseJsonList(row.importedReviews ?? "[]", isImportedReview),
+    subtitle: row.subtitle ?? "",
+    category: row.category ?? "",
+    videoUrl: row.videoUrl ?? "",
+    variations: parseJsonList(row.variations ?? "[]", isVariation),
+    descriptionBlocks: parseJsonList(row.descriptionBlocks ?? "[]", isDescBlock),
   };
 }
 
@@ -1903,6 +1916,13 @@ async function publishImportedToCatalog(
     descriptionImage: p.descriptionImage,
     beforeAfter: p.beforeAfter ? JSON.stringify(p.beforeAfter) : "",
     importedReviews: JSON.stringify(p.importedReviews.slice(0, 20)),
+    // Clone da página de vendas: subtítulo, categoria, vídeo, variações
+    // e descrição em blocos clonados — renderizados no design da VF Shop.
+    subtitle: p.subtitle.slice(0, 220),
+    category: p.category.slice(0, 80),
+    videoUrl: p.videoUrl,
+    variations: JSON.stringify(p.variations.slice(0, 4)),
+    descriptionBlocks: JSON.stringify(p.descriptionBlocks.slice(0, 30)),
   };
   if (p.sourceUrl) {
     const existing = await db
@@ -1923,6 +1943,11 @@ async function publishImportedToCatalog(
       const keepReviews = p.importedReviews.length === 0;
       const keepDescImage = !p.descriptionImage;
       const keepBeforeAfter = !p.beforeAfter;
+      const foundVariations = parseJsonList(found.variations ?? "[]", isVariation);
+      const foundDescBlocks = parseJsonList(
+        found.descriptionBlocks ?? "[]",
+        isDescBlock,
+      );
       const foundPhotos = parsePhotosJson(found.photos);
       await db
         .update(schema.catalogProducts)
@@ -1937,6 +1962,15 @@ async function publishImportedToCatalog(
           ...(keepReviews ? {} : { importedReviews: values.importedReviews }),
           ...(keepDescImage ? {} : { descriptionImage: values.descriptionImage }),
           ...(keepBeforeAfter ? {} : { beforeAfter: values.beforeAfter }),
+          ...(found.subtitle.trim() ? {} : { subtitle: values.subtitle }),
+          ...(found.category.trim() ? {} : { category: values.category }),
+          ...(found.videoUrl.trim() ? {} : { videoUrl: values.videoUrl }),
+          ...(foundVariations.length > 0
+            ? {}
+            : { variations: values.variations }),
+          ...(foundDescBlocks.length > 0
+            ? {}
+            : { descriptionBlocks: values.descriptionBlocks }),
         })
         .where(eq(schema.catalogProducts.id, found.id));
       return found.slug;
@@ -1992,15 +2026,38 @@ function makeAffiliateCode(name: string): string {
 // they expose; the admin sees exactly what was captured in the note.
 // ---------------------------------------------------------------------------
 
+const NAMED_ENTITIES: Record<string, string> = {
+  aacute: "á", agrave: "à", acirc: "â", atilde: "ã", auml: "ä",
+  eacute: "é", egrave: "è", ecirc: "ê", euml: "ë",
+  iacute: "í", igrave: "ì", icirc: "î", iuml: "ï",
+  oacute: "ó", ograve: "ò", ocirc: "ô", otilde: "õ", ouml: "ö",
+  uacute: "ú", ugrave: "ù", ucirc: "û", uuml: "ü",
+  ccedil: "ç", ntilde: "ñ",
+  Aacute: "Á", Agrave: "À", Acirc: "Â", Atilde: "Ã",
+  Eacute: "É", Ecirc: "Ê", Iacute: "Í",
+  Oacute: "Ó", Ocirc: "Ô", Otilde: "Õ", Uacute: "Ú", Ccedil: "Ç",
+};
+
 function decodeEntities(t: string): string {
   return t
-    .replace(/&amp;/g, "&")
-    .replace(/&quot;/g, '"')
-    .replace(/&#0?39;/g, "'")
-    .replace(/&apos;/g, "'")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&nbsp;/g, " ")
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => {
+      const code = Number.parseInt(hex, 16);
+      return code > 31 && code < 0x110000 ? String.fromCodePoint(code) : " ";
+    })
+    .replace(/&#(\d+);/g, (_, dec: string) => {
+      const code = Number.parseInt(dec, 10);
+      return code > 31 && code < 0x110000 ? String.fromCodePoint(code) : " ";
+    })
+    .replace(/&([A-Za-z]+);/g, (whole, name: string) => {
+      if (name === "amp") return "&";
+      if (name === "quot") return '"';
+      if (name === "apos") return "'";
+      if (name === "lt") return "<";
+      if (name === "gt") return ">";
+      if (name === "nbsp") return " ";
+      return NAMED_ENTITIES[name] ?? whole;
+    })
+    .replace(/[\uE000-\uF8FF]/g, " ")
     .trim();
 }
 
@@ -2049,48 +2106,6 @@ function detectSupplier(url: string): string {
   return "link";
 }
 
-/**
- * Extrai os dados estruturados (JSON-LD) de um produto da página:
- * descrição, fotos, preço, preço "de", avaliação, avaliações individuais
- * e características (additionalProperty). Devolve os blocos Product
- * encontrados, sem inventar nada — o que não existe na página fica vazio.
- */
-function extractJsonLdProducts(html: string): Record<string, unknown>[] {
-  const out: Record<string, unknown>[] = [];
-  const re =
-    /<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(html)) !== null) {
-    const raw = m[1] ?? "";
-    if (!raw.trim()) continue;
-    try {
-      const parsed = JSON.parse(raw) as unknown;
-      const walk = (v: unknown): void => {
-        if (Array.isArray(v)) {
-          for (const item of v) walk(item);
-          return;
-        }
-        if (typeof v === "object" && v !== null) {
-          const o = v as Record<string, unknown>;
-          const type = o["@type"];
-          if (
-            type === "Product" ||
-            (Array.isArray(type) && type.includes("Product"))
-          ) {
-            out.push(o);
-          }
-          const graph = o["@graph"];
-          if (graph !== undefined) walk(graph);
-        }
-      };
-      walk(parsed);
-    } catch {
-      /* JSON-LD inválido: ignora o bloco */
-    }
-  }
-  return out;
-}
-
 function jsonLdText(v: unknown): string {
   if (typeof v === "string") return decodeEntities(v);
   if (typeof v === "number") return String(v);
@@ -2133,94 +2148,730 @@ function extractSpecTables(html: string): SpecItem[] {
   return specs;
 }
 
+// ---------------------------------------------------------------------------
+// Clone de página de vendas de QUALQUER link (2026-12-13): o importador lê
+// tudo o que a página expõe ao servidor — JSON-LD (Product/ProductGroup/
+// VideoObject/Review/Breadcrumb), microdata (itemprop), OpenGraph/Twitter
+// cards, meta tags de preço, JSON embutido (ex.: variants de lojas Shopify)
+// e o HTML visível (galeria, seção de descrição, tabelas/listas de
+// especificação, selects/radios de variação). Só os DADOS do produto
+// entram: a página clonada é renderizada 100% no design da VF Shop
+// (cores, logo e layout da loja) — nada do visual/logo/textos
+// institucionais da loja de origem é copiado. Nada é inventado: o que o
+// site não expõe (ou bloqueia) fica vazio e a nota diz o que completar.
+// ---------------------------------------------------------------------------
+
+type DescBlock = z.infer<typeof descBlock>;
+
+function cleanText(t: string): string {
+  return decodeEntities(t).replace(/\s+/g, " ").trim();
+}
+
+/** HTML visível → texto com quebras de parágrafo/item preservadas. */
+function htmlFragmentToText(fragment: string): string {
+  const withBreaks = fragment
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(p|li|h[1-6]|div|tr)>/gi, "\n")
+    .replace(/<li[^>]*>/gi, "• ");
+  return decodeEntities(withBreaks.replace(/<[^>]+>/g, " "))
+    .split("\n")
+    .map((l) => l.replace(/\s+/g, " ").trim())
+    .filter((l) => l.length > 0)
+    .join("\n")
+    .trim();
+}
+
+/** Todas as meta tags da página: chave (property/name/itemprop) → valores. */
+function extractAllMeta(html: string): Map<string, string[]> {
+  const map = new Map<string, string[]>();
+  const re = /<meta[^>]+>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(html)) !== null) {
+    const tag = m[0];
+    const key =
+      tag.match(/(?:property|name|itemprop)=["']([^"']+)["']/i)?.[1] ?? "";
+    const content = tag.match(/content=["']([^"']*)["']/i)?.[1] ?? "";
+    if (!key || !content) continue;
+    const k = key.toLowerCase();
+    const list = map.get(k) ?? [];
+    list.push(decodeEntities(content));
+    map.set(k, list);
+  }
+  return map;
+}
+
+function firstMeta(map: Map<string, string[]>, keys: string[]): string {
+  for (const k of keys) {
+    const v = map.get(k)?.[0];
+    if (v && v.trim()) return v.trim();
+  }
+  return "";
+}
+
+/** Valor de microdata: <... itemprop="x" content="v"> ou texto do elemento. */
+function microdataValue(html: string, prop: string): string {
+  const withContent = html.match(
+    new RegExp(
+      `itemprop=["']${prop}["'][^>]*content=["']([^"']+)["']`,
+      "i",
+    ),
+  );
+  if (withContent?.[1]) return decodeEntities(withContent[1]);
+  const withContent2 = html.match(
+    new RegExp(
+      `content=["']([^"']+)["'][^>]*itemprop=["']${prop}["']`,
+      "i",
+    ),
+  );
+  if (withContent2?.[1]) return decodeEntities(withContent2[1]);
+  const text = html.match(
+    new RegExp(`itemprop=["']${prop}["'][^>]*>([^<]{1,300})<`, "i"),
+  );
+  if (text?.[1]) return cleanText(text[1]);
+  return "";
+}
+
+type JsonLdBundle = {
+  products: Record<string, unknown>[];
+  videos: Record<string, unknown>[];
+  breadcrumbs: string[];
+  reviews: Record<string, unknown>[];
+};
+
+/** Todos os blocos JSON-LD úteis: Product/ProductGroup, VideoObject,
+ * BreadcrumbList (categoria) e Review soltos. */
+function extractJsonLdBundle(html: string): JsonLdBundle {
+  const bundle: JsonLdBundle = {
+    products: [],
+    videos: [],
+    breadcrumbs: [],
+    reviews: [],
+  };
+  const re =
+    /<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
+  let m: RegExpExecArray | null;
+  const typeOf = (o: Record<string, unknown>): string[] => {
+    const t = o["@type"];
+    if (typeof t === "string") return [t];
+    if (Array.isArray(t))
+      return t.filter((x): x is string => typeof x === "string");
+    return [];
+  };
+  while ((m = re.exec(html)) !== null) {
+    const raw = (m[1] ?? "").trim();
+    if (!raw) continue;
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      const walk = (v: unknown, depth: number): void => {
+        if (depth > 6) return;
+        if (Array.isArray(v)) {
+          for (const item of v) walk(item, depth + 1);
+          return;
+        }
+        if (typeof v !== "object" || v === null) return;
+        const o = v as Record<string, unknown>;
+        const types = typeOf(o);
+        if (types.includes("Product") || types.includes("ProductGroup")) {
+          bundle.products.push(o);
+        }
+        if (types.includes("VideoObject")) bundle.videos.push(o);
+        if (types.includes("Review")) bundle.reviews.push(o);
+        if (types.includes("BreadcrumbList")) {
+          const items = o["itemListElement"];
+          const list = Array.isArray(items) ? items : items ? [items] : [];
+          for (const it of list) {
+            if (typeof it !== "object" || it === null) continue;
+            const rec = it as Record<string, unknown>;
+            const item = rec["item"];
+            const name =
+              jsonLdText(rec["name"]) ||
+              (typeof item === "object" && item !== null
+                ? jsonLdText((item as Record<string, unknown>)["name"])
+                : "");
+            if (name) bundle.breadcrumbs.push(name);
+          }
+        }
+        for (const key of ["@graph", "mainEntity", "hasVariant", "video"]) {
+          if (o[key] !== undefined && key !== "hasVariant") {
+            walk(o[key], depth + 1);
+          }
+        }
+        // hasVariant é lido na montagem das variações, não como produto
+        // principal — por isso não entra na lista de produtos.
+        const video = o["video"];
+        if (video !== undefined) walk(video, depth + 1);
+      };
+      walk(parsed, 0);
+    } catch {
+      /* JSON-LD inválido: ignora o bloco */
+    }
+  }
+  return bundle;
+}
+
+/** Dinheiro vindo de JSON-LD/meta: número = unidade da moeda (129.9),
+ * string pode vir "129.90", "1.234,56" ou "R$ 129,90". */
+function moneyUnknownToCents(v: unknown): number {
+  if (typeof v === "number" && Number.isFinite(v) && v > 0) {
+    return Math.round(v * 100);
+  }
+  if (typeof v === "string" && v.trim()) return parseMoneyToCents(v);
+  return 0;
+}
+
+const JUNK_IMAGE_RE =
+  /(sprite|icon|logo|placeholder|blank\.|1x1|spacer|payment|visa|mastercard|amex|boleto|pix[-_]|trust|badge|selo|avatar|flag|country|favicon|loading|spinner|watermark)/i;
+
+function isJunkImageUrl(abs: string): boolean {
+  if (JUNK_IMAGE_RE.test(abs)) return true;
+  // Miniatura com tamanho no caminho (ex.: /20x20.png) não é foto do produto.
+  const sizeSeg = abs.match(/\/(\d{1,3})x(\d{1,3})(?:\.|_|-|$)/i);
+  if (sizeSeg && Number(sizeSeg[1]) < 200 && Number(sizeSeg[2]) < 200)
+    return true;
+  // Miniatura pelo parâmetro de largura (?w=80, ?width=100).
+  const wParam = abs.match(/[?&](?:w|width)=(\d{1,4})\b/i);
+  if (wParam && Number(wParam[1]) < 200) return true;
+  return false;
+}
+
+/** Melhor URL de um srcset (a de maior largura declarada). */
+function bestFromSrcset(srcset: string): string {
+  let best = "";
+  let bestW = -1;
+  for (const part of srcset.split(",")) {
+    const seg = part.trim().split(/\s+/);
+    const url = seg[0] ?? "";
+    if (!url) continue;
+    const w = Number.parseInt((seg[1] ?? "").replace(/\D/g, ""), 10);
+    const width = Number.isFinite(w) ? w : 0;
+    if (width >= bestW) {
+      bestW = width;
+      best = url;
+    }
+  }
+  return best;
+}
+
+/** Seção de descrição visível da página (id/class com description/
+ * descricao/detalhes): texto + imagens da descrição. */
+function extractDescriptionSection(html: string): {
+  text: string;
+  images: string[];
+} {
+  const markerRe =
+    /<(?:div|section|article)[^>]+(?:id|class)=["'][^"']*(?:product[-_ ]?description|description|descricao|descrição|detalhes[-_ ]?do[-_ ]?produto|product[-_ ]?details)[^"']*["'][^>]*>/i;
+  const m = html.match(markerRe);
+  if (!m || m.index === undefined) return { text: "", images: [] };
+  // Captura um trecho generoso a partir da seção e corta nos marcadores
+  // típicos de fim (avaliações, relacionados, rodapé).
+  let slice = html.slice(m.index, m.index + 60_000);
+  const endMarkers = [
+    /<(?:div|section|footer)[^>]+(?:id|class)=["'][^"']*(?:reviews|avaliac|related|relacionados|footer|rodape)[^"']*["']/i,
+    /<\/main>/i,
+    /<footer[\s>]/i,
+  ];
+  let cut = slice.length;
+  for (const em of endMarkers) {
+    const em2 = slice.slice(200).search(em);
+    if (em2 >= 0) cut = Math.min(cut, em2 + 200);
+  }
+  slice = slice.slice(0, cut);
+  const images: string[] = [];
+  const imgRe =
+    /<img[^>]+(?:src|data-src|data-lazy-src)=["']([^"']+)["']/gi;
+  let im: RegExpExecArray | null;
+  while ((im = imgRe.exec(slice)) !== null) {
+    if (im[1]) images.push(im[1]);
+  }
+  return { text: htmlFragmentToText(slice), images };
+}
+
+
+/** Extrai um array JSON balanceado ([...]) a partir do índice do "[". */
+function extractBalancedJsonArray(text: string, start: number): string | null {
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    else if (ch === "[" || ch === "{") depth++;
+    else if (ch === "]" || ch === "}") {
+      depth--;
+      if (depth === 0) return text.slice(start, i + 1);
+    }
+  }
+  return null;
+}
+
+type RawVariationOption = {
+  label: string;
+  priceCents: number;
+  photo: string;
+};
+type RawVariationGroup = { name: string; options: RawVariationOption[] };
+
+/** Variações do JSON embutido estilo Shopify: "options":[{name,values}]
+ * + "variants":[{title,option1..3,price(cents),compare_at_price,
+ * featured_image}] — comum em lojas Shopify e clones. */
+function extractEmbeddedVariants(html: string): {
+  groups: RawVariationGroup[];
+  minPriceCents: number;
+  compareAtCents: number;
+} {
+  const empty = { groups: [] as RawVariationGroup[], minPriceCents: 0, compareAtCents: 0 };
+  const vIdx = html.search(/"variants"\s*:\s*\[/);
+  if (vIdx < 0) return empty;
+  const arrStart = html.indexOf("[", vIdx);
+  const arrJson = extractBalancedJsonArray(html, arrStart);
+  if (!arrJson) return empty;
+  let variants: unknown;
+  try {
+    variants = JSON.parse(arrJson);
+  } catch {
+    return empty;
+  }
+  if (!Array.isArray(variants) || variants.length === 0) return empty;
+  const rows = variants.filter(
+    (v): v is Record<string, unknown> =>
+      typeof v === "object" && v !== null,
+  );
+  // Só é variação de verdade se tiver título/opções e preço em centavos
+  // (inteiro) — senão é outro JSON qualquer da página.
+  const looksLike = rows.some(
+    (r) =>
+      (typeof r["title"] === "string" || typeof r["option1"] === "string") &&
+      typeof r["price"] === "number",
+  );
+  if (!looksLike) return empty;
+  // Nomes dos grupos: "options" do mesmo JSON do produto, quando existe.
+  let optionNames: string[] = [];
+  const oIdx = html.search(/"options"\s*:\s*\[/);
+  if (oIdx >= 0 && Math.abs(oIdx - vIdx) < 200_000) {
+    const oStart = html.indexOf("[", oIdx);
+    const oJson = extractBalancedJsonArray(html, oStart);
+    if (oJson) {
+      try {
+        const opts = JSON.parse(oJson) as unknown;
+        if (Array.isArray(opts)) {
+          optionNames = opts
+            .map((o) =>
+              typeof o === "string"
+                ? o
+                : jsonLdText((o as Record<string, unknown>)?.["name"]),
+            )
+            .filter(Boolean);
+        }
+      } catch {
+        /* sem nomes de grupo */
+      }
+    }
+  }
+  const groupCount = Math.max(
+    1,
+    ...rows.map(
+      (r) =>
+        [r["option1"], r["option2"], r["option3"]].filter(
+          (x) => typeof x === "string" && x.trim(),
+        ).length,
+    ),
+  );
+  const groups: RawVariationGroup[] = [];
+  let minPrice = 0;
+  let compareAt = 0;
+  for (let gi = 0; gi < groupCount; gi++) {
+    const byLabel = new Map<string, RawVariationOption>();
+    for (const r of rows) {
+      const labelRaw =
+        groupCount === 1
+          ? jsonLdText(r["option1"]) || jsonLdText(r["title"])
+          : jsonLdText(r[`option${gi + 1}`]);
+      const label = labelRaw.trim();
+      if (!label || /^default title$/i.test(label)) continue;
+      const price =
+        typeof r["price"] === "number" ? Math.round(r["price"]) : 0;
+      const cmp =
+        typeof r["compare_at_price"] === "number"
+          ? Math.round(r["compare_at_price"])
+          : 0;
+      if (price > 0 && (minPrice === 0 || price < minPrice)) minPrice = price;
+      if (cmp > compareAt) compareAt = cmp;
+      const feat = r["featured_image"];
+      const photo =
+        typeof feat === "object" && feat !== null
+          ? jsonLdText((feat as Record<string, unknown>)["src"])
+          : jsonLdText(r["image"]);
+      const existing = byLabel.get(label.toLowerCase());
+      if (!existing) {
+        byLabel.set(label.toLowerCase(), {
+          label,
+          priceCents: price,
+          photo,
+        });
+      } else if (!existing.photo && photo) {
+        existing.photo = photo;
+      }
+    }
+    const options = [...byLabel.values()];
+    if (options.length >= 2) {
+      groups.push({
+        name: optionNames[gi] || (groupCount === 1 ? "Opções" : `Opção ${gi + 1}`),
+        options,
+      });
+    }
+  }
+  return { groups, minPriceCents: minPrice, compareAtCents: compareAt };
+}
+
+/** Variações visíveis no HTML: <select> e grupos de radio com preço
+ * (data-price) quando a página expõe. Conservador: ignora quantidade,
+ * frete e pagamento. */
+function extractHtmlVariations(html: string): RawVariationGroup[] {
+  const groups: RawVariationGroup[] = [];
+  const skipName = /(qty|quant|frete|shipping|pagamento|payment|parcela|installment|country|pais|idioma|language|currency|moeda|variant group|sort|ordenar|filter|filtro)/i;
+  const placeholder = /^(selecione|escolha|select|choose|--|tamanhos?|cores?|opç(ão|ões))\.?$/i;
+  const selectRe = /<select([^>]*)>([\s\S]*?)<\/select>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = selectRe.exec(html)) !== null && groups.length < 4) {
+    const attrs = m[1] ?? "";
+    const nameAttr =
+      attrs.match(/(?:aria-label|name|id)=["']([^"']+)["']/i)?.[1] ?? "";
+    if (skipName.test(nameAttr)) continue;
+    const options: RawVariationOption[] = [];
+    const optRe = /<option([^>]*)>([\s\S]*?)<\/option>/gi;
+    let om: RegExpExecArray | null;
+    while ((om = optRe.exec(m[2] ?? "")) !== null) {
+      const label = cleanText((om[2] ?? "").replace(/<[^>]+>/g, " "))
+        .replace(/^option:\s*/i, "");
+      if (!label || placeholder.test(label)) continue;
+      const priceRaw =
+        (om[1] ?? "").match(/data-price=["']([\d.,]+)["']/i)?.[1] ?? "";
+      options.push({
+        label: label.slice(0, 80),
+        priceCents: priceRaw ? parseMoneyToCents(priceRaw) : 0,
+        photo: "",
+      });
+    }
+    if (options.length >= 2 && options.length <= 40) {
+      const cleanName = cleanText(
+        nameAttr.replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()),
+      );
+      groups.push({
+        name: cleanName && cleanName.length <= 40 ? cleanName : "Opções",
+        options,
+      });
+    }
+  }
+  if (groups.length > 0) return groups;
+  // Radios: agrupa por name, rótulo pelo <label for> ou pelo value.
+  const radioRe = /<input[^>]+type=["']radio["'][^>]*>/gi;
+  const byName = new Map<string, RawVariationOption[]>();
+  while ((m = radioRe.exec(html)) !== null) {
+    const tag = m[0];
+    const name = tag.match(/name=["']([^"']+)["']/i)?.[1] ?? "";
+    if (!name || skipName.test(name)) continue;
+    const id = tag.match(/id=["']([^"']+)["']/i)?.[1] ?? "";
+    let label = "";
+    if (id) {
+      const lab = html.match(
+        new RegExp(
+          `<label[^>]+for=["']${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}["'][^>]*>([\\s\\S]*?)</label>`,
+          "i",
+        ),
+      );
+      if (lab?.[1]) label = cleanText(lab[1].replace(/<[^>]+>/g, " "));
+    }
+    if (!label) label = cleanText(tag.match(/value=["']([^"']+)["']/i)?.[1] ?? "");
+    if (!label || label.length > 80) continue;
+    const priceRaw = tag.match(/data-price=["']([\d.,]+)["']/i)?.[1] ?? "";
+    const list = byName.get(name) ?? [];
+    if (!list.some((o) => o.label.toLowerCase() === label.toLowerCase())) {
+      list.push({
+        label,
+        priceCents: priceRaw ? parseMoneyToCents(priceRaw) : 0,
+        photo: "",
+      });
+    }
+    byName.set(name, list);
+  }
+  for (const [name, options] of byName) {
+    if (options.length >= 2 && options.length <= 40 && groups.length < 4) {
+      const cleanName = cleanText(
+        name.replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()),
+      );
+      groups.push({
+        name: cleanName && cleanName.length <= 40 ? cleanName : "Opções",
+        options,
+      });
+    }
+  }
+  return groups;
+}
+
 export function parseProductPage(html: string, pageUrl: string) {
   const notes: string[] = [];
-  const jsonLd = extractJsonLdProducts(html);
-  const productLd = jsonLd[0] ?? null;
-  const ldOffers = (productLd?.["offers"] ?? null) as
-    | Record<string, unknown>
-    | Record<string, unknown>[]
-    | null;
-  const offer = Array.isArray(ldOffers) ? (ldOffers[0] ?? {}) : (ldOffers ?? {});
-  // Title
-  let title = extractMeta(html, "og:title") || extractMeta(html, "twitter:title");
-  if (!title) title = jsonLdText(productLd?.["name"]);
+  const meta = extractAllMeta(html);
+  const bundle = extractJsonLdBundle(html);
+  // Produto principal: o bloco com mais dados (nome + ofertas/fotos).
+  const productLd =
+    [...bundle.products].sort((a, b) => {
+      const score = (o: Record<string, unknown>) =>
+        (o["name"] ? 2 : 0) + (o["offers"] ? 2 : 0) + (o["image"] ? 1 : 0) +
+        (o["description"] ? 1 : 0);
+      return score(b) - score(a);
+    })[0] ?? null;
+  const ldOffersRaw = productLd?.["offers"];
+  const ldOffers: Record<string, unknown>[] = Array.isArray(ldOffersRaw)
+    ? ldOffersRaw.filter(
+        (o): o is Record<string, unknown> =>
+          typeof o === "object" && o !== null,
+      )
+    : ldOffersRaw && typeof ldOffersRaw === "object"
+      ? [ldOffersRaw as Record<string, unknown>]
+      : [];
+  const offer = ldOffers[0] ?? {};
+  const abs = (raw: string): string => {
+    try {
+      return new URL(raw, pageUrl).toString();
+    } catch {
+      return "";
+    }
+  };
+
+  // ---- Título ------------------------------------------------------------
+  let title =
+    jsonLdText(productLd?.["name"]) ||
+    firstMeta(meta, ["og:title", "twitter:title"]) ||
+    microdataValue(html, "name");
+  if (!title) {
+    const m = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
+    if (m?.[1]) title = cleanText(m[1].replace(/<[^>]+>/g, " "));
+  }
   if (!title) {
     const m = html.match(/<title[^>]*>([^<]+)<\/title>/i);
     if (m?.[1]) title = decodeEntities(m[1]);
   }
-  // O og:title do AliExpress vem com sufixo da loja (ex.: "... -
-  // AliExpress 66") — limpa o sufixo, mantendo o título do produto.
-  const cleanedTitle = title
-    .replace(/\s*[-|–—]\s*AliExpress(?:\s+\d+)?\s*$/i, "")
-    .trim();
-  if (cleanedTitle) title = cleanedTitle;
-  if (!title) notes.push("título não encontrado na página");
-  // Description — JSON-LD primeiro (é a descrição do produto, não o
-  // slogan do site), depois os metadados.
-  let description = jsonLdText(productLd?.["description"]);
-  if (!description) {
-    description =
-      extractMeta(html, "og:description") ||
-      extractMeta(html, "description") ||
-      extractMeta(html, "twitter:description");
+  // Sufixos da loja de origem fora do título (ex.: "... - AliExpress 66",
+  // "... | Nome da Loja" quando bate com o og:site_name).
+  title = title.replace(/\s*[-|–—]\s*AliExpress(?:\s+\d+)?\s*$/i, "").trim();
+  const siteName = firstMeta(meta, ["og:site_name"]);
+  if (siteName && title.toLowerCase().endsWith(siteName.toLowerCase())) {
+    title = title
+      .slice(0, title.length - siteName.length)
+      .replace(/[\s\-|–—:]+$/, "")
+      .trim();
   }
+  if (!title) notes.push("título não encontrado na página");
+
+  // ---- Marca, categoria, SKU ---------------------------------------------
+  const brandRaw = productLd?.["brand"];
+  const brand =
+    (typeof brandRaw === "string"
+      ? brandRaw
+      : jsonLdText((brandRaw as Record<string, unknown> | undefined)?.["name"])) ||
+    firstMeta(meta, ["product:brand", "og:brand"]) ||
+    microdataValue(html, "brand");
+  const categoryRaw = productLd?.["category"];
+  let category =
+    (Array.isArray(categoryRaw)
+      ? jsonLdText(categoryRaw[categoryRaw.length - 1])
+      : jsonLdText(categoryRaw)) ||
+    firstMeta(meta, ["product:category", "og:category"]);
+  if (!category && bundle.breadcrumbs.length >= 2) {
+    // Trilha: Início > Categoria > Produto — a categoria é a penúltima.
+    category = bundle.breadcrumbs[bundle.breadcrumbs.length - 2] ?? "";
+  }
+  category = cleanText(category).slice(0, 80);
+  const cleanBrand = cleanText(brand).split(/\s*[|–—-]\s*/)[0]?.trim() ?? "";
+  const sku =
+    jsonLdText(productLd?.["sku"]) ||
+    jsonLdText(productLd?.["mpn"]) ||
+    firstMeta(meta, ["product:retailer_item_id", "product:sku"]) ||
+    microdataValue(html, "sku");
+
+  // ---- Descrição (completa) + subtítulo + imagens da descrição ----------
+  const section = extractDescriptionSection(html);
+  let description = "";
+  const ldDescRaw = jsonLdText(productLd?.["description"]);
+  const ldDescText = ldDescRaw.includes("<")
+    ? htmlFragmentToText(ldDescRaw)
+    : ldDescRaw.trim();
+  const metaDesc = firstMeta(meta, [
+    "og:description",
+    "description",
+    "twitter:description",
+  ]);
+  // A descrição mais completa vence: seção visível longa > JSON-LD > meta.
+  const candidates = [section.text, ldDescText, metaDesc]
+    .map((t) => t.trim())
+    .filter((t) => t.length > 0)
+    .sort((a, b) => b.length - a.length);
+  description = candidates[0] ?? "";
   // Slogans genéricos do site (ex.: "Smarter Shopping, Better Living!"
   // do AliExpress) NÃO são a descrição do produto — descarta e avisa.
   if (/smarter shopping|better living/i.test(description)) {
     description = "";
     notes.push("a página só trazia o slogan do site, sem descrição do produto");
   }
-  if (!description) notes.push("descrição não encontrada nos metadados da página");
-  // Photos: JSON-LD (image pode ser uma lista) primeiro, depois og:image
-  // e cada <img> com tamanho. Limite 20 fotos.
+  if (description && title && description.toLowerCase() === title.toLowerCase()) {
+    description = "";
+  }
+  if (!description) notes.push("descrição não encontrada na página");
+  // Subtítulo: descrição curta diferente da completa.
+  let subtitle = cleanText(
+    jsonLdText(productLd?.["disambiguatingDescription"]) ||
+      (metaDesc && metaDesc.trim() !== description ? metaDesc : ""),
+  );
+  if (/smarter shopping|better living/i.test(subtitle)) subtitle = "";
+  if (subtitle.length > 220) subtitle = subtitle.slice(0, 220).trim();
+  if (subtitle && description.startsWith(subtitle)) subtitle = "";
+
+  // ---- Fotos da galeria ----------------------------------------------------
   const photos: string[] = [];
   const pushPhoto = (raw: string) => {
-    try {
-      const abs = new URL(raw, pageUrl).toString();
-      if (!/\.(jpe?g|png|webp)(\?|#|$)/i.test(abs)) return;
-      if (/(sprite|icon|logo|placeholder|blank\.|1x1|spacer)/i.test(abs)) return;
-      // Miniaturas/ícones com o tamanho no caminho (ex.: /20x20.png do
-      // AliExpress) não são fotos do produto — fora da galeria.
-      const sizeSeg = abs.match(/\/(\d{1,3})x(\d{1,3})\.(?:jpe?g|png|webp)/i);
-      if (sizeSeg && Number(sizeSeg[1]) < 100 && Number(sizeSeg[2]) < 100) return;
-      if (!photos.includes(abs) && photos.length < 20) photos.push(abs);
-    } catch {
-      /* ignore bad URL */
+    if (!raw) return;
+    const url = abs(raw.trim());
+    if (!url) return;
+    if (!/\.(jpe?g|png|webp|gif)(\?|#|$)/i.test(url)) return;
+    if (isJunkImageUrl(url)) return;
+    if (!photos.includes(url) && photos.length < 20) photos.push(url);
+  };
+  const pushLdImages = (v: unknown) => {
+    const list = Array.isArray(v) ? v : v !== undefined ? [v] : [];
+    for (const img of list) {
+      const u =
+        typeof img === "string"
+          ? img
+          : jsonLdText((img as Record<string, unknown> | undefined)?.["url"]) ||
+            jsonLdText((img as Record<string, unknown> | undefined)?.["contentUrl"]);
+      if (u) pushPhoto(u);
     }
   };
-  const ldImages = productLd?.["image"];
-  const ldImageList = Array.isArray(ldImages) ? ldImages : ldImages !== undefined ? [ldImages] : [];
-  for (const img of ldImageList) {
-    const v = typeof img === "string" ? img : jsonLdText((img as Record<string, unknown>)?.["url"]);
-    if (v) pushPhoto(v);
+  pushLdImages(productLd?.["image"]);
+  for (const key of ["og:image", "og:image:secure_url", "twitter:image", "twitter:image:src"]) {
+    for (const v of meta.get(key) ?? []) pushPhoto(v);
   }
-  const ogImage = extractMeta(html, "og:image");
-  if (ogImage) pushPhoto(ogImage);
+  pushPhoto(microdataValue(html, "image"));
   // Casca vazia do AliExpress (window.runParams = {}): mesmo sem os
   // dados completos, a página traz a lista de fotos do produto em
-  // "imagePathList" — aproveita todas, sem duplicar. Preço, descrição,
-  // características e avaliações NÃO vêm nessa casca e nada é inventado.
-  const imageListRe = /"imagePathList"\s*:\s*\[([^\]]*)\]/g;
+  // "imagePathList" — aproveita todas, sem duplicar.
+  const imageListRe = /"(?:imagePathList|images|gallery|media)"\s*:\s*\[([^\]]{0,4000})\]/g;
   let ilm: RegExpExecArray | null;
   while ((ilm = imageListRe.exec(html)) !== null) {
-    const urlRe = /"(https?:\/\/[^"]+|\/\/[^"]+)"/g;
+    const urlRe = /"(https?:\/\/[^"]+\.(?:jpe?g|png|webp)[^"]*|\/\/[^"]+\.(?:jpe?g|png|webp)[^"]*)"/gi;
     let um: RegExpExecArray | null;
     while ((um = urlRe.exec(ilm[1] ?? "")) !== null) {
       const raw = um[1] ?? "";
       pushPhoto(raw.startsWith("//") ? `https:${raw}` : raw);
     }
   }
-  const imgRe = /<img[^>]+(?:src|data-src|data-lazy-src|data-zoom-image)=["']([^"']+)["']/gi;
-  let im: RegExpExecArray | null;
-  while ((im = imgRe.exec(html)) !== null) {
-    if (im[1]) pushPhoto(im[1]);
+  // <img> visíveis: srcset (maior), data-zoom/large/original e src.
+  const imgTagRe = /<img[^>]+>/gi;
+  let itm: RegExpExecArray | null;
+  while ((itm = imgTagRe.exec(html)) !== null) {
+    const tag = itm[0];
+    const srcset =
+      tag.match(/(?:data-srcset|srcset)=["']([^"']+)["']/i)?.[1] ?? "";
+    if (srcset) pushPhoto(bestFromSrcset(decodeEntities(srcset)));
+    const lazy =
+      tag.match(
+        /(?:data-zoom-image|data-large|data-original|data-image|data-src|data-lazy-src|src)=["']([^"']+)["']/i,
+      )?.[1] ?? "";
+    if (lazy && !lazy.startsWith("data:")) pushPhoto(decodeEntities(lazy));
   }
   if (photos.length === 0) notes.push("nenhuma foto encontrada na página");
-  // Price: JSON-LD / structured data first, then visible price patterns.
+
+  // Imagens da descrição (seção visível + imgs dentro da descrição LD).
+  const descriptionImages: string[] = [];
+  const pushDescImage = (raw: string) => {
+    const url = abs(raw.trim());
+    if (!url || !/\.(jpe?g|png|webp|gif)(\?|#|$)/i.test(url)) return;
+    if (isJunkImageUrl(url) || photos.includes(url)) return;
+    if (!descriptionImages.includes(url) && descriptionImages.length < 12) {
+      descriptionImages.push(url);
+    }
+  };
+  for (const img of section.images) pushDescImage(img);
+  if (ldDescRaw.includes("<img")) {
+    const re = /<img[^>]+src=["']([^"']+)["']/gi;
+    let dm: RegExpExecArray | null;
+    while ((dm = re.exec(ldDescRaw)) !== null) {
+      if (dm[1]) pushDescImage(dm[1]);
+    }
+  }
+
+  // ---- Vídeo do produto -----------------------------------------------------
+  let videoUrl = "";
+  const pushVideo = (raw: string) => {
+    if (videoUrl || !raw) return;
+    const url = abs(raw.trim());
+    if (!url) return;
+    // Só arquivo de vídeo direto (o player da VF Shop é <video>):
+    // embed de YouTube/Vimeo não entra.
+    if (!/\.(mp4|webm|mov)(\?|#|$)/i.test(url)) return;
+    videoUrl = url;
+  };
+  for (const v of bundle.videos) {
+    pushVideo(jsonLdText(v["contentUrl"]));
+  }
+  const ldVideo = productLd?.["video"];
+  if (ldVideo && typeof ldVideo === "object") {
+    pushVideo(jsonLdText((ldVideo as Record<string, unknown>)["contentUrl"]));
+  }
+  for (const key of ["og:video:secure_url", "og:video", "og:video:url", "twitter:player:stream"]) {
+    for (const v of meta.get(key) ?? []) pushVideo(v);
+  }
+  const videoTagRe =
+    /<(?:video|source)[^>]+src=["']([^"']+\.(?:mp4|webm|mov)[^"']*)["']/gi;
+  let vtm: RegExpExecArray | null;
+  while ((vtm = videoTagRe.exec(html)) !== null) {
+    if (vtm[1]) pushVideo(decodeEntities(vtm[1]));
+  }
+  if (!videoUrl) {
+    const embedded = html.match(
+      /"(?:video|videoUrl|video_url)"\s*:\s*"(https?:\/\/[^"]+\.(?:mp4|webm|mov)[^"]*)"/i,
+    );
+    if (embedded?.[1]) pushVideo(embedded[1].replace(/\\\//g, "/"));
+  }
+
+  // ---- Preço, preço "de" e moeda ---------------------------------------------
+  let currency =
+    jsonLdText(offer["priceCurrency"]) ||
+    firstMeta(meta, ["product:price:currency", "og:price:currency"]) ||
+    microdataValue(html, "priceCurrency");
+  currency = currency.toUpperCase().slice(0, 3);
   let priceCents = 0;
-  const ldPrice = jsonLdText(offer["price"]);
-  if (ldPrice) priceCents = parseMoneyToCents(ldPrice);
+  let compareAtCents = 0;
+  // Ofertas JSON-LD: preço direto, AggregateOffer (low/high) ou
+  // priceSpecification.
+  for (const o of ldOffers) {
+    const p =
+      moneyUnknownToCents(o["price"]) ||
+      moneyUnknownToCents(o["lowPrice"]) ||
+      moneyUnknownToCents(
+        (o["priceSpecification"] as Record<string, unknown> | undefined)?.["price"],
+      );
+    if (p > 0 && (priceCents === 0 || p < priceCents)) priceCents = p;
+    const high = moneyUnknownToCents(o["highPrice"]);
+    if (high > compareAtCents) compareAtCents = high;
+    const list = moneyUnknownToCents(o["listPrice"]);
+    if (list > compareAtCents) compareAtCents = list;
+    if (!currency) currency = jsonLdText(o["priceCurrency"]).toUpperCase().slice(0, 3);
+  }
+  if (priceCents === 0) {
+    priceCents =
+      parseMoneyToCents(
+        firstMeta(meta, ["product:price:amount", "og:price:amount"]),
+      ) || parseMoneyToCents(microdataValue(html, "price"));
+  }
   if (priceCents === 0) {
     const pricePatterns = [
       /"price"\s*:\s*"?([\d]{1,6}[.,]\d{2})"?/,
@@ -2237,49 +2888,163 @@ export function parseProductPage(html: string, pageUrl: string) {
       }
     }
   }
-  if (priceCents === 0) notes.push("preço não encontrado automaticamente — ajuste no Admin antes de publicar");
-  // Compare-at ("preço de"): preço antigo/lista, quando o fornecedor expõe.
-  let compareAtCents = 0;
-  const ldListPrice = jsonLdText(offer["listPrice"]);
-  if (ldListPrice) compareAtCents = parseMoneyToCents(ldListPrice);
+  if (compareAtCents === 0) {
+    compareAtCents = parseMoneyToCents(
+      firstMeta(meta, ["product:original_price:amount", "og:original_price:amount"]),
+    );
+  }
   if (compareAtCents === 0) {
     const comparePatterns = [
-      /"(?:listPrice|oldPrice|wasPrice|originalPrice|regularPrice)"\s*:\s*"?([\d]{1,6}[.,]\d{2})"?/,
-      /<s[^>]*>\s*(?:R\$|US\$)?\s*([\d]{1,6}[.,]\d{2})\s*<\/s>/i,
-      /<del[^>]*>\s*(?:R\$|US\$)?\s*([\d]{1,6}[.,]\d{2})\s*<\/del>/i,
+      /"(?:listPrice|oldPrice|wasPrice|originalPrice|regularPrice|compareAtPrice)"\s*:\s*"?([\d]{1,6}[.,]\d{2})"?/,
+      /<s[^>]*>\s*(?:R\$|US\$|\$)?\s*([\d]{1,6}[.,]\d{2})\s*<\/s>/i,
+      /<del[^>]*>\s*(?:R\$|US\$|\$)?\s*([\d]{1,6}[.,]\d{2})\s*<\/del>/i,
     ];
     for (const p of comparePatterns) {
       const m = html.match(p);
       if (m?.[1]) {
-        compareAtCents = parseMoneyToCents(m[1]);
-        if (compareAtCents > priceCents) break;
-        compareAtCents = 0;
+        const v = parseMoneyToCents(m[1]);
+        if (v > priceCents) {
+          compareAtCents = v;
+          break;
+        }
       }
     }
   }
+
+  // ---- Variações ---------------------------------------------------------------
+  const rawGroups: RawVariationGroup[] = [];
+  // a) JSON-LD hasVariant (ProductGroup) e ofertas nomeadas.
+  const hasVariant = productLd?.["hasVariant"];
+  const variantList = Array.isArray(hasVariant)
+    ? hasVariant
+    : hasVariant
+      ? [hasVariant]
+      : [];
+  if (variantList.length >= 2) {
+    const variesByRaw = productLd?.["variesBy"];
+    const variesBy = (Array.isArray(variesByRaw) ? variesByRaw : [variesByRaw])
+      .map((v) => jsonLdText(v).split("/").pop() ?? "")
+      .filter(Boolean);
+    const groupName =
+      variesBy.length === 1
+        ? cleanText(variesBy[0] ?? "").replace(/\b\w/g, (c) => c.toUpperCase())
+        : "Opções";
+    const options: RawVariationOption[] = [];
+    for (const v of variantList) {
+      if (typeof v !== "object" || v === null) continue;
+      const rec = v as Record<string, unknown>;
+      const label = cleanText(
+        jsonLdText(rec["color"]) ||
+          jsonLdText(rec["size"]) ||
+          jsonLdText(rec["name"]),
+      );
+      if (!label || options.some((o) => o.label.toLowerCase() === label.toLowerCase()))
+        continue;
+      const vOffers = rec["offers"];
+      const vOffer = Array.isArray(vOffers)
+        ? (vOffers[0] as Record<string, unknown> | undefined)
+        : (vOffers as Record<string, unknown> | undefined);
+      const vPrice = moneyUnknownToCents(vOffer?.["price"]);
+      const vImg = rec["image"];
+      const photo = abs(
+        typeof vImg === "string"
+          ? vImg
+          : jsonLdText((vImg as Record<string, unknown> | undefined)?.["url"]),
+      );
+      options.push({ label: label.slice(0, 80), priceCents: vPrice, photo });
+    }
+    if (options.length >= 2) rawGroups.push({ name: groupName || "Opções", options });
+  }
+  // b) JSON embutido estilo Shopify.
+  const embedded = extractEmbeddedVariants(html);
+  if (rawGroups.length === 0 && embedded.groups.length > 0) {
+    for (const g of embedded.groups) {
+      rawGroups.push({
+        name: g.name,
+        options: g.options.map((o) => ({
+          ...o,
+          photo: o.photo ? abs(o.photo.startsWith("//") ? `https:${o.photo}` : o.photo) : "",
+        })),
+      });
+    }
+    if (priceCents === 0 && embedded.minPriceCents > 0) {
+      priceCents = embedded.minPriceCents;
+    }
+    if (compareAtCents === 0 && embedded.compareAtCents > priceCents) {
+      compareAtCents = embedded.compareAtCents;
+    }
+  }
+  // c) Selects/radios visíveis.
+  if (rawGroups.length === 0) {
+    rawGroups.push(...extractHtmlVariations(html));
+  }
+  // Preço base = menor preço de variação, se a página não deu preço.
+  if (priceCents === 0) {
+    const variantPrices = rawGroups.flatMap((g) =>
+      g.options.map((o) => o.priceCents).filter((p) => p > 0),
+    );
+    if (variantPrices.length > 0) priceCents = Math.min(...variantPrices);
+  }
+  const variations: Variation[] = rawGroups.slice(0, 4).map((g) => ({
+    name: g.name.slice(0, 60),
+    options: g.options.slice(0, 40).map((o) => ({
+      label: o.label,
+      // Acréscimo em relação ao preço base (0 = mesmo preço).
+      priceDeltaCents:
+        o.priceCents > 0 && priceCents > 0 ? o.priceCents - priceCents : 0,
+      photo: o.photo && !isJunkImageUrl(o.photo) ? o.photo : "",
+    })),
+  }));
+  if (!currency && priceCents > 0) {
+    currency =
+      html.match(/"currency"\s*:\s*"([A-Z]{3})"/)?.[1]?.toUpperCase() ?? "";
+  }
   if (compareAtCents > 0 && compareAtCents <= priceCents) compareAtCents = 0;
-  // Rating + review count from structured data when present.
+  if (priceCents === 0)
+    notes.push("preço não encontrado automaticamente — ajuste no Admin antes de publicar");
+  if (currency && currency !== "BRL") {
+    notes.push(
+      `preço lido em ${currency} na página de origem — confira o preço de venda no Admin`,
+    );
+  }
+
+  // ---- Nota, contagem e avaliações individuais --------------------------------
   const agg = (productLd?.["aggregateRating"] ?? null) as Record<
     string,
     unknown
   > | null;
   const rating =
     jsonLdText(agg?.["ratingValue"]) ||
+    microdataValue(html, "ratingValue") ||
     (html.match(/"ratingValue"\s*:\s*"?([\d.]+)"?/)?.[1] ?? "");
   const countRaw =
     jsonLdText(agg?.["reviewCount"]) ||
     jsonLdText(agg?.["ratingCount"]) ||
+    microdataValue(html, "reviewCount") ||
+    microdataValue(html, "ratingCount") ||
     (html.match(/"reviewCount"\s*:\s*"?(\d+)"?/)?.[1] ??
       html.match(/"ratingCount"\s*:\s*"?(\d+)"?/)?.[1] ??
       "");
-  const reviewsCount = countRaw ? Number.parseInt(countRaw, 10) : 0;
-  // Avaliações individuais do fornecedor (JSON-LD "review"): nome do
-  // avaliador, nota, texto, foto/vídeo quando houver e data. No máximo 20.
+  const reviewsCount = countRaw ? Number.parseInt(countRaw, 10) || 0 : 0;
   const importedReviews: ImportedReview[] = [];
+  const pushReview = (r: ImportedReview) => {
+    if (importedReviews.length >= 20) return;
+    if (!r.name && !r.body) return;
+    const key = `${r.name.toLowerCase()}|${r.body.slice(0, 60).toLowerCase()}`;
+    if (
+      importedReviews.some(
+        (x) => `${x.name.toLowerCase()}|${x.body.slice(0, 60).toLowerCase()}` === key,
+      )
+    )
+      return;
+    importedReviews.push(r);
+  };
   const ldReviews = productLd?.["review"];
-  const ldReviewList = Array.isArray(ldReviews) ? ldReviews : ldReviews ? [ldReviews] : [];
+  const ldReviewList = [
+    ...(Array.isArray(ldReviews) ? ldReviews : ldReviews ? [ldReviews] : []),
+    ...bundle.reviews,
+  ];
   for (const r of ldReviewList) {
-    if (importedReviews.length >= 20) break;
     if (typeof r !== "object" || r === null) continue;
     const rev = r as Record<string, unknown>;
     const author = rev["author"];
@@ -2292,35 +3057,64 @@ export function parseProductPage(html: string, pageUrl: string) {
       typeof ratingObj === "object" && ratingObj !== null
         ? Number.parseFloat(jsonLdText((ratingObj as Record<string, unknown>)["ratingValue"]))
         : Number.parseFloat(jsonLdText(rev["ratingValue"]));
-    const body = jsonLdText(rev["reviewBody"]) || jsonLdText(rev["description"]);
+    const body = cleanText(
+      jsonLdText(rev["reviewBody"]) || jsonLdText(rev["description"]),
+    );
     if (!name && !body) continue;
     const media = rev["image"];
     const photoUrl =
-      typeof media === "string" ? media : jsonLdText((media as Record<string, unknown> | undefined)?.["url"]);
-    importedReviews.push({
-      name: name || "Cliente do fornecedor",
+      typeof media === "string"
+        ? media
+        : jsonLdText((media as Record<string, unknown> | undefined)?.["url"]);
+    pushReview({
+      name: cleanText(name) || "Cliente do fornecedor",
       rating: Number.isFinite(rRating) && rRating > 0 ? rRating : 0,
       body: body.slice(0, 1000),
-      photoUrl: photoUrl || "",
+      photoUrl: photoUrl ? abs(photoUrl) : "",
       videoUrl: "",
       date: jsonLdText(rev["datePublished"]),
     });
   }
+  // Avaliações em microdata (itemtype Review) quando não vieram do JSON-LD.
+  if (importedReviews.length === 0) {
+    const reviewBlockRe =
+      /itemtype=["'][^"']*\/Review["'][\s\S]{0,3000}?(?=itemtype=["'][^"']*\/Review["']|<\/body>)/gi;
+    let rm: RegExpExecArray | null;
+    while ((rm = reviewBlockRe.exec(html)) !== null && importedReviews.length < 20) {
+      const block = rm[0];
+      const name = microdataValue(block, "author") || microdataValue(block, "name");
+      const body = cleanText(microdataValue(block, "reviewBody"));
+      if (!body) continue;
+      const rRating = Number.parseFloat(microdataValue(block, "ratingValue"));
+      pushReview({
+        name: name || "Cliente do fornecedor",
+        rating: Number.isFinite(rRating) && rRating > 0 ? rRating : 0,
+        body: body.slice(0, 1000),
+        photoUrl: "",
+        videoUrl: "",
+        date: microdataValue(block, "datePublished"),
+      });
+    }
+  }
   if (importedReviews.length > 0) {
     notes.push(`${importedReviews.length} avaliação(ões) individual(is) importada(s)`);
   }
-  // Características: JSON-LD additionalProperty + tabelas da página.
+
+  // ---- Características -----------------------------------------------------------
   const specs: SpecItem[] = [];
   const seenSpec = new Set<string>();
   const pushSpec = (label: string, value: string) => {
-    const l = label.trim();
-    const v = value.trim();
+    const l = cleanText(label);
+    const v = cleanText(value);
     if (!l || !v || l.length > 80 || v.length > 200) return;
     const key = `${l.toLowerCase()}|${v.toLowerCase()}`;
     if (seenSpec.has(key)) return;
     seenSpec.add(key);
     if (specs.length < 30) specs.push({ label: l, value: v });
   };
+  if (cleanBrand) pushSpec("Marca", cleanBrand);
+  if (category) pushSpec("Categoria", category);
+  if (sku) pushSpec("SKU", sku);
   const ldProps = productLd?.["additionalProperty"];
   const ldPropList = Array.isArray(ldProps) ? ldProps : ldProps ? [ldProps] : [];
   for (const p of ldPropList) {
@@ -2328,21 +3122,74 @@ export function parseProductPage(html: string, pageUrl: string) {
     const prop = p as Record<string, unknown>;
     pushSpec(jsonLdText(prop["name"]), jsonLdText(prop["value"]));
   }
+  // Atributos soltos do JSON-LD que são característica do produto.
+  const ldAttrLabels: Record<string, string> = {
+    color: "Cor",
+    material: "Material",
+    model: "Modelo",
+    weight: "Peso",
+    height: "Altura",
+    width: "Largura",
+    depth: "Profundidade",
+  };
+  for (const [key, label] of Object.entries(ldAttrLabels)) {
+    const v = productLd?.[key];
+    const text =
+      typeof v === "string" || typeof v === "number"
+        ? jsonLdText(v)
+        : jsonLdText((v as Record<string, unknown> | undefined)?.["value"]);
+    if (text) pushSpec(label, text);
+  }
   for (const s of extractSpecTables(html)) pushSpec(s.label, s.value);
+  // Listas visíveis "Rótulo: valor" (especificações em <li>).
+  const liRe = /<li[^>]*>([\s\S]{0,300}?)<\/li>/gi;
+  let lm: RegExpExecArray | null;
+  let liScanned = 0;
+  while ((lm = liRe.exec(html)) !== null && liScanned < 400) {
+    liScanned++;
+    const text = cleanText((lm[1] ?? "").replace(/<[^>]+>/g, " "));
+    const colon = text.indexOf(":");
+    if (colon < 2 || colon > 60) continue;
+    const label = text.slice(0, colon);
+    const value = text.slice(colon + 1).trim();
+    if (!value || value.length > 160) continue;
+    if (/(https?|www\.|@)/i.test(value)) continue;
+    pushSpec(label, value);
+  }
   if (specs.length > 0) notes.push(`${specs.length} característica(s) importada(s)`);
+
+  // ---- Descrição em blocos (texto + imagens da descrição) ------------------------
+  const descriptionBlocks: DescBlock[] = [];
+  if (description) {
+    descriptionBlocks.push({ type: "text", content: description.slice(0, 4000) });
+  }
+  for (const img of descriptionImages.slice(0, 10)) {
+    descriptionBlocks.push({ type: "image", content: img });
+  }
+
   return {
     title,
+    subtitle,
     description,
     photos,
     priceCents,
     compareAtCents,
+    currency,
     rating,
     reviewsCount,
     specs,
     importedReviews,
+    category,
+    brand,
+    sku,
+    videoUrl,
+    variations,
+    descriptionImages,
+    descriptionBlocks,
     notes,
   };
 }
+
 
 // ---------------------------------------------------------------------------
 // Importação do AliExpress — por que o link curto volta vazio, e o que é
@@ -2474,26 +3321,51 @@ export async function resolveImportUrl(startUrl: string): Promise<ResolvedImport
   let html = "";
   let status = 0;
   let hops = 0;
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 25_000);
   try {
     for (let hop = 0; hop < 10; hop++) {
       hops = hop + 1;
-      const headers: Record<string, string> = { ...IMPORT_BROWSER_HEADERS };
-      if (jar.size > 0) headers["Cookie"] = cookieHeader(jar);
-      if (referer) {
-        headers["Referer"] = referer;
-        headers["Sec-Fetch-Site"] = "cross-site";
-      }
+      const buildHeaders = (withCookies: boolean) => {
+        const headers: Record<string, string> = { ...IMPORT_BROWSER_HEADERS };
+        if (withCookies && jar.size > 0) headers["Cookie"] = cookieHeader(jar);
+        if (referer) {
+          headers["Referer"] = referer;
+          headers["Sec-Fetch-Site"] = "cross-site";
+        }
+        return headers;
+      };
       let res: Response;
       try {
         res = await fetch(current, {
-          headers,
+          headers: buildHeaders(true),
           redirect: "manual",
-          signal: ctrl.signal,
+          signal: AbortSignal.timeout(15_000),
         });
+        // Alguns sites (anti-robô) travam/recusam a resposta quando o
+        // cookie do redirect é devolvido — tenta de novo sem cookies.
+        if (!res.ok && res.status !== 301 && res.status !== 302 &&
+            res.status !== 303 && res.status !== 307 && res.status !== 308 &&
+            jar.size > 0) {
+          jar.clear();
+          res = await fetch(current, {
+            headers: buildHeaders(false),
+            redirect: "manual",
+            signal: AbortSignal.timeout(15_000),
+          });
+        }
       } catch {
-        break; // conexão derrubada no meio da cadeia — fica com a última URL
+        // Conexão derrubada/timeout no meio da cadeia: se havia cookies
+        // no pedido, tenta uma vez sem eles antes de desistir.
+        if (jar.size === 0) break;
+        jar.clear();
+        try {
+          res = await fetch(current, {
+            headers: buildHeaders(false),
+            redirect: "manual",
+            signal: AbortSignal.timeout(15_000),
+          });
+        } catch {
+          break; // fica com a última URL conhecida
+        }
       }
       status = res.status;
       collectSetCookies(jar, res);
@@ -2516,8 +3388,8 @@ export async function resolveImportUrl(startUrl: string): Promise<ResolvedImport
       }
       break;
     }
-  } finally {
-    clearTimeout(timer);
+  } catch {
+    /* qualquer falha inesperada: devolve o que já foi resolvido */
   }
   return {
     finalUrl: current,
@@ -2872,6 +3744,7 @@ type FetchedSupplierProduct = {
   supplier: string;
   finalUrl: string;
   title: string;
+  subtitle: string;
   priceCents: number;
   compareAtCents: number;
   description: string;
@@ -2880,6 +3753,11 @@ type FetchedSupplierProduct = {
   reviewsCount: number;
   specs: SpecItem[];
   importedReviews: ImportedReview[];
+  category: string;
+  videoUrl: string;
+  variations: Variation[];
+  descriptionImage: string;
+  descriptionBlocks: DescBlock[];
   note: string;
 };
 
@@ -2902,8 +3780,11 @@ export async function fetchSupplierProduct(
   // a.aliexpress.com, que morrem no meio da cadeia de redirecionamento.
   const resolved = await resolveImportUrl(url);
   const finalUrl = resolved.finalUrl;
+  // ID do link que o dono colou manda: a adaptação de região do
+  // AliExpress troca o ID no redirect (ex.: .us com outro número) e o
+  // fallback canônico tem que tentar o produto original.
   const productId =
-    resolved.productId || extractAliExpressProductId(url);
+    extractAliExpressProductId(url) || resolved.productId;
   // O fornecedor é detectado também na URL final: um link curto de
   // outro encurtador (ex.: bit.ly) só revela o AliExpress depois de
   // resolvido.
@@ -2929,6 +3810,7 @@ export async function fetchSupplierProduct(
   if (!apiProduct && !html && productId && isAliExpress) {
     for (const candidate of [
       `https://www.aliexpress.com/item/${productId}.html`,
+      `https://pt.aliexpress.com/item/${productId}.html`,
       `https://m.aliexpress.com/item/${productId}.html`,
     ]) {
       if (candidate === finalUrl) continue;
@@ -2944,14 +3826,23 @@ export async function fetchSupplierProduct(
     ? parseProductPage(html.slice(0, 2_000_000), pageUrl)
     : {
         title: "",
+        subtitle: "",
         description: "",
         photos: [] as string[],
         priceCents: 0,
         compareAtCents: 0,
+        currency: "",
         rating: "",
         reviewsCount: 0,
         specs: [] as SpecItem[],
         importedReviews: [] as ImportedReview[],
+        category: "",
+        brand: "",
+        sku: "",
+        videoUrl: "",
+        variations: [] as Variation[],
+        descriptionImages: [] as string[],
+        descriptionBlocks: [] as DescBlock[],
         notes: [] as string[],
       };
   // 3) JSON embutido da página (window.runParams) preenche — e, para
@@ -3023,6 +3914,31 @@ export async function fetchSupplierProduct(
   }
   if (!partialAliExpress && parsed.photos.length > 0)
     noteParts.push(`${parsed.photos.length} foto(s) importada(s)`);
+  // Clone da página de vendas: resume o que foi clonado além do básico
+  // e o que a página não expôs (para completar à mão no editor). A
+  // página clonada sai sempre no design da VF Shop.
+  if (!partialAliExpress && (parsed.title || parsed.photos.length > 0)) {
+    const clonado: string[] = [];
+    if (parsed.description) clonado.push("descrição");
+    if (parsed.descriptionImages.length > 0)
+      clonado.push(`${parsed.descriptionImages.length} imagem(ns) da descrição`);
+    if (parsed.videoUrl) clonado.push("vídeo do produto");
+    if (parsed.variations.length > 0)
+      clonado.push(
+        `variações (${parsed.variations.map((v) => v.name).join(", ")})`,
+      );
+    if (parsed.category) clonado.push(`categoria ${parsed.category}`);
+    if (clonado.length > 0)
+      noteParts.push(`clonado da página: ${clonado.join(", ")}`);
+    const falta: string[] = [];
+    if (parsed.priceCents === 0) falta.push("o preço");
+    if (!parsed.description) falta.push("a descrição");
+    if (parsed.photos.length === 0) falta.push("as fotos");
+    if (falta.length > 0 && parsed.priceCents === 0)
+      noteParts.push(
+        `complete ${falta.join(", ")} à mão ${opts.editorHint} antes de publicar (sem preço, o produto fica com "Preço em definição" e o checkout bloqueado)`,
+      );
+  }
   if (parsed.reviewsCount > 0)
     noteParts.push(
       `${parsed.reviewsCount} avaliações no fornecedor (nota ${parsed.rating || "—"})`,
@@ -3050,6 +3966,7 @@ export async function fetchSupplierProduct(
     supplier,
     finalUrl,
     title: parsed.title,
+    subtitle: parsed.subtitle,
     priceCents: parsed.priceCents,
     compareAtCents: parsed.compareAtCents,
     description: parsed.description,
@@ -3058,6 +3975,11 @@ export async function fetchSupplierProduct(
     reviewsCount: parsed.reviewsCount,
     specs: parsed.specs,
     importedReviews: parsed.importedReviews,
+    category: parsed.category,
+    videoUrl: parsed.videoUrl,
+    variations: parsed.variations,
+    descriptionImage: parsed.descriptionImages[0] ?? "",
+    descriptionBlocks: parsed.descriptionBlocks,
     note: noteParts.join(" · "),
   };
 }
@@ -5790,9 +6712,14 @@ export const Actions = {
           market: args.market,
           language: args.language,
           specs: JSON.stringify(fetched.specs),
-          descriptionImage: "",
+          descriptionImage: fetched.descriptionImage,
           beforeAfter: "",
           importedReviews: JSON.stringify(fetched.importedReviews),
+          subtitle: fetched.subtitle,
+          category: fetched.category,
+          videoUrl: fetched.videoUrl,
+          variations: JSON.stringify(fetched.variations),
+          descriptionBlocks: JSON.stringify(fetched.descriptionBlocks),
         })
         .returning();
       const row = inserted[0];
@@ -6533,9 +7460,14 @@ export const Actions = {
           market: args.market,
           language: args.language,
           specs: JSON.stringify(fetched.specs),
-          descriptionImage: "",
+          descriptionImage: fetched.descriptionImage,
           beforeAfter: "",
           importedReviews: JSON.stringify(fetched.importedReviews),
+          subtitle: fetched.subtitle,
+          category: fetched.category,
+          videoUrl: fetched.videoUrl,
+          variations: JSON.stringify(fetched.variations),
+          descriptionBlocks: JSON.stringify(fetched.descriptionBlocks),
         })
         .returning();
       const row = inserted[0];
