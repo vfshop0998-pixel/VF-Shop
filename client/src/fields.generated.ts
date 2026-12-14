@@ -852,6 +852,67 @@ export const FIELDS = {
       "after": {
         "name": "after"
       }
+    },
+    "titleEn": {
+      "name": "titleEn",
+      "maxLength": 200
+    },
+    "subtitleEn": {
+      "name": "subtitleEn",
+      "maxLength": 220
+    },
+    "descriptionEn": {
+      "name": "descriptionEn",
+      "maxLength": 4000
+    },
+    "specsEn": {
+      "label": {
+        "name": "label"
+      },
+      "value": {
+        "name": "value"
+      }
+    },
+    "variationsEn": {
+      "name": {
+        "name": "name"
+      },
+      "options": {
+        "label": {
+          "name": "label"
+        },
+        "priceDeltaCents": {
+          "name": "priceDeltaCents",
+          "type": "number",
+          "step": "any"
+        },
+        "photo": {
+          "name": "photo"
+        }
+      }
+    },
+    "descriptionBlocksEn": {
+      "type": {
+        "name": "type"
+      },
+      "content": {
+        "name": "content",
+        "maxLength": 4000
+      }
+    },
+    "priceUsdCents": {
+      "name": "priceUsdCents",
+      "type": "number",
+      "step": 1,
+      "min": 0,
+      "max": 100000000
+    },
+    "compareAtUsdCents": {
+      "name": "compareAtUsdCents",
+      "type": "number",
+      "step": 1,
+      "min": 0,
+      "max": 100000000
     }
   },
   "deleteAffiliateImport": {
@@ -925,6 +986,14 @@ export const FIELDS = {
     },
     "customDescription": {
       "name": "customDescription",
+      "maxLength": 4000
+    },
+    "customTitleEn": {
+      "name": "customTitleEn",
+      "maxLength": 200
+    },
+    "customDescriptionEn": {
+      "name": "customDescriptionEn",
       "maxLength": 4000
     },
     "customPhotos": {
@@ -1285,6 +1354,67 @@ export const FIELDS = {
         "name": "date"
       }
     },
+    "titleEn": {
+      "name": "titleEn",
+      "maxLength": 200
+    },
+    "subtitleEn": {
+      "name": "subtitleEn",
+      "maxLength": 220
+    },
+    "descriptionEn": {
+      "name": "descriptionEn",
+      "maxLength": 4000
+    },
+    "specsEn": {
+      "label": {
+        "name": "label"
+      },
+      "value": {
+        "name": "value"
+      }
+    },
+    "variationsEn": {
+      "name": {
+        "name": "name"
+      },
+      "options": {
+        "label": {
+          "name": "label"
+        },
+        "priceDeltaCents": {
+          "name": "priceDeltaCents",
+          "type": "number",
+          "step": "any"
+        },
+        "photo": {
+          "name": "photo"
+        }
+      }
+    },
+    "descriptionBlocksEn": {
+      "type": {
+        "name": "type"
+      },
+      "content": {
+        "name": "content",
+        "maxLength": 4000
+      }
+    },
+    "priceUsdCents": {
+      "name": "priceUsdCents",
+      "type": "number",
+      "step": 1,
+      "min": 0,
+      "max": 100000000
+    },
+    "compareAtUsdCents": {
+      "name": "compareAtUsdCents",
+      "type": "number",
+      "step": 1,
+      "min": 0,
+      "max": 100000000
+    },
     "note": {
       "name": "note",
       "maxLength": 500
@@ -1525,6 +1655,67 @@ export const FIELDS = {
       "date": {
         "name": "date"
       }
+    },
+    "titleEn": {
+      "name": "titleEn",
+      "maxLength": 200
+    },
+    "subtitleEn": {
+      "name": "subtitleEn",
+      "maxLength": 220
+    },
+    "descriptionEn": {
+      "name": "descriptionEn",
+      "maxLength": 4000
+    },
+    "specsEn": {
+      "label": {
+        "name": "label"
+      },
+      "value": {
+        "name": "value"
+      }
+    },
+    "variationsEn": {
+      "name": {
+        "name": "name"
+      },
+      "options": {
+        "label": {
+          "name": "label"
+        },
+        "priceDeltaCents": {
+          "name": "priceDeltaCents",
+          "type": "number",
+          "step": "any"
+        },
+        "photo": {
+          "name": "photo"
+        }
+      }
+    },
+    "descriptionBlocksEn": {
+      "type": {
+        "name": "type"
+      },
+      "content": {
+        "name": "content",
+        "maxLength": 4000
+      }
+    },
+    "priceUsdCents": {
+      "name": "priceUsdCents",
+      "type": "number",
+      "step": 1,
+      "min": 0,
+      "max": 100000000
+    },
+    "compareAtUsdCents": {
+      "name": "compareAtUsdCents",
+      "type": "number",
+      "step": 1,
+      "min": 0,
+      "max": 100000000
     }
   },
   "deleteCatalogProduct": {

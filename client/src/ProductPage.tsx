@@ -105,24 +105,67 @@ export function ProductPage({
   }, [product, locale, setLocaleSession]);
 
   const photos = product?.photos ?? [];
+  // Conteúdo exibido: visitante em inglês vê a página em inglês do
+  // produto (gerada na importação e editável no Admin); sem conteúdo
+  // em inglês, cai no original. Espanhol usa o original por enquanto.
+  const inEnglish = locale === "en";
+  const dispTitle =
+    inEnglish && product?.titleEn ? product.titleEn : (product?.title ?? "");
+  const dispSubtitle =
+    inEnglish && product?.subtitleEn
+      ? product.subtitleEn
+      : (product?.subtitle ?? "");
+  const dispDescription =
+    inEnglish && product?.descriptionEn
+      ? product.descriptionEn
+      : (product?.description ?? "");
+  const dispSpecs =
+    inEnglish && (product?.specsEn ?? []).length > 0
+      ? product!.specsEn
+      : (product?.specs ?? []);
+  const dispVariations =
+    inEnglish && (product?.variationsEn ?? []).length > 0
+      ? product!.variationsEn
+      : (product?.variations ?? []);
+  const dispBlocks =
+    inEnglish && (product?.descriptionBlocksEn ?? []).length > 0
+      ? product!.descriptionBlocksEn
+      : (product?.descriptionBlocks ?? []);
   // Preço efetivo: preço do produto + acréscimo das opções de variação
   // escolhidas. A foto da opção escolhida (quando tem) vira a foto
   // principal da página.
-  const variationDelta = (product?.variations ?? []).reduce((acc, v) => {
+  const variationDelta = dispVariations.reduce((acc, v) => {
     const chosen = selectedVariation[v.name] ?? v.options[0]?.label;
     const opt = v.options.find((o) => o.label === chosen);
     return acc + (opt?.priceDeltaCents ?? 0);
   }, 0);
-  const variationPhoto = (product?.variations ?? [])
+  const variationPhoto = dispVariations
     .map((v) => {
       const chosen = selectedVariation[v.name] ?? v.options[0]?.label;
       return v.options.find((o) => o.label === chosen)?.photo ?? "";
     })
     .find((p) => p) ?? "";
-  const unitPrice = (product?.priceCents ?? 0) + variationDelta;
+  // Mercado desta página (definido abaixo): produto "intl" sempre
+  // internacional; "both" segue o visitante; "br" sempre Brasil.
+  const intl =
+    product?.market === "intl" ||
+    (product?.market === "both" && isIntl) ||
+    false;
+  // Preço próprio em dólar: no mercado internacional ele manda (em R$
+  // pela taxa do Admin só para a formatação/conversão fechar no US$
+  // exibido — o checkout cobra esse mesmo valor via PayPal).
+  const baseUnitPrice =
+    intl && (product?.priceUsdCents ?? 0) > 0
+      ? Math.round(product!.priceUsdCents * settings.usdRate)
+      : (product?.priceCents ?? 0);
+  const compareAtPrice =
+    intl && (product?.compareAtUsdCents ?? 0) > 0
+      ? Math.round(product!.compareAtUsdCents * settings.usdRate)
+      : (product?.compareAtCents ?? 0);
+  const unitPrice = baseUnitPrice + variationDelta;
   const discount =
-    product && product.compareAtCents > unitPrice
-      ? Math.round((1 - unitPrice / product.compareAtCents) * 100)
+    product && compareAtPrice > unitPrice
+      ? Math.round((1 - unitPrice / compareAtPrice) * 100)
       : 0;
   const pixPrice =
     product && settings.pixDiscountPercent > 0
@@ -142,17 +185,10 @@ export function ProductPage({
     }
     return best;
   })();
-  // Mercado desta página: produto "intl" é sempre internacional; produto
-  // "both" segue o mercado do visitante; produto "br" é sempre Brasil.
-  const intl =
-    product?.market === "intl" ||
-    (product?.market === "both" && isIntl) ||
-    false;
-
   const buyNow = () => {
     sessionStorage.setItem("vf-qty", String(qty));
     sessionStorage.setItem("vf-product-slug", slug);
-    const variation = (product?.variations ?? [])
+    const variation = dispVariations
       .map((v) => ({
         name: v.name,
         option: selectedVariation[v.name] ?? v.options[0]?.label ?? "",
@@ -219,13 +255,13 @@ export function ProductPage({
                 {variationPhoto ? (
                   <img
                     src={resolveMedia(variationPhoto)}
-                    alt={product.title}
+                    alt={dispTitle}
                     className="aspect-square w-full object-cover md:rounded-t-2xl"
                   />
                 ) : photos.length > 0 ? (
                   <img
                     src={resolveMedia(photos[photoIdx] ?? photos[0] ?? "")}
-                    alt={product.title}
+                    alt={dispTitle}
                     className="aspect-square w-full object-cover md:rounded-t-2xl"
                   />
                 ) : (
@@ -307,11 +343,11 @@ export function ProductPage({
                 </p>
               )}
               <h1 className="text-lg font-bold leading-snug">
-                {product.title}
+                {dispTitle}
               </h1>
-              {product.subtitle && (
+              {dispSubtitle && (
                 <p className="mt-1 text-sm text-[var(--dim)]">
-                  {product.subtitle}
+                  {dispSubtitle}
                 </p>
               )}
               {product.rating && (
@@ -337,9 +373,9 @@ export function ProductPage({
                   preço atual grande com o selo % OFF em verde ao lado,
                   Pix e parcelas logo abaixo, sem caixa. */}
               <div className="mt-3">
-                {product.compareAtCents > unitPrice && (
+                {compareAtPrice > unitPrice && (
                   <p className="text-xs text-[var(--dim)]">
-                    De <s>{money(product.compareAtCents)}</s>
+                    De <s>{money(compareAtPrice)}</s>
                   </p>
                 )}
                 <p className="flex flex-wrap items-center gap-2">
@@ -378,9 +414,9 @@ export function ProductPage({
 
               {/* Variações do produto (cor, voltagem, modelo, kit): a opção
                   escolhida pode mudar o preço e a foto principal. */}
-              {product.variations.length > 0 && (
+              {dispVariations.length > 0 && (
                 <div className="mt-4 space-y-3">
-                  {product.variations.map((v, vi) => {
+                  {dispVariations.map((v, vi) => {
                     const chosen = selectedVariation[v.name] ?? v.options[0]?.label ?? "";
                     return (
                       <div key={vi}>
@@ -516,13 +552,13 @@ export function ProductPage({
                 </li>
               </ul>
 
-              {product.description && (
+              {dispDescription && (
                 <div className="mt-6 border-t border-[var(--border)] pt-4">
                   <h2 className="font-display text-lg font-extrabold">
                     {tr("store.description")}
                   </h2>
                   <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed">
-                    {product.description}
+                    {dispDescription}
                   </p>
                 </div>
               )}
@@ -542,9 +578,9 @@ export function ProductPage({
 
               {/* Descrição em blocos: títulos, textos e mídias intercalados,
                   na ordem que o dono montou no Admin. */}
-              {product.descriptionBlocks.length > 0 && (
+              {dispBlocks.length > 0 && (
                 <div className="mt-6 space-y-4 border-t border-[var(--border)] pt-4">
-                  {product.descriptionBlocks.map((b, i) => (
+                  {dispBlocks.map((b, i) => (
                     <div key={i}>
                       {b.type === "heading" ? (
                         <h3 className="font-display text-base font-extrabold">{b.content}</h3>
@@ -575,20 +611,20 @@ export function ProductPage({
                 <div className="mt-6">
                   <img
                     src={resolveMedia(product.descriptionImage)}
-                    alt={product.title}
+                    alt={dispTitle}
                     className="w-full rounded-2xl object-cover"
                     loading="lazy"
                   />
                 </div>
               )}
 
-              {product.specs.length > 0 && (
+              {dispSpecs.length > 0 && (
                 <div className="mt-6 border-t border-[var(--border)] pt-4">
                   <h2 className="font-display text-lg font-extrabold">
                     {tr("product.specsTitle")}
                   </h2>
                   <dl className="mt-3 divide-y divide-[var(--border)] rounded-2xl border border-[var(--border)] px-4">
-                    {product.specs.map((s, i) => (
+                    {dispSpecs.map((s, i) => (
                       <div key={i} className="flex gap-3 py-2.5 text-sm">
                         <dt className="w-2/5 shrink-0 font-semibold text-[var(--dim)]">
                           {s.label}

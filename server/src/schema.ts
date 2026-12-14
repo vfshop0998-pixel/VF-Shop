@@ -110,6 +110,21 @@ export const importedProducts = pgTable("imported_products", {
   videoUrl: text("video_url").notNull().default(""),
   variations: text("variations").notNull().default("[]"),
   descriptionBlocks: text("description_blocks").notNull().default("[]"),
+  // Página de vendas em inglês (2026-12-14): o produto importado/clonado
+  // nasce também com o conteúdo em inglês para vender na gringa —
+  // título, subtítulo, descrição, características, variações e blocos
+  // traduzidos na importação (ou pré-preenchidos com o original quando a
+  // tradução automática não responde) e editáveis no Admin. O preço em
+  // dólar é próprio do produto (centavos de US$); 0 = converter do R$
+  // pela taxa do Admin (usdRate).
+  titleEn: text("title_en").notNull().default(""),
+  subtitleEn: text("subtitle_en").notNull().default(""),
+  descriptionEn: text("description_en").notNull().default(""),
+  specsEn: text("specs_en").notNull().default("[]"),
+  variationsEn: text("variations_en").notNull().default("[]"),
+  descriptionBlocksEn: text("description_blocks_en").notNull().default("[]"),
+  priceUsdCents: integer("price_usd_cents").notNull().default(0),
+  compareAtUsdCents: integer("compare_at_usd_cents").notNull().default(0),
   // Mercado onde o produto vende: "br" (Brasil, R$, Mercado Pago),
   // "intl" (fora do Brasil, US$, PayPal) ou "both" (os dois mercados).
   // Idioma da página de vendas do produto importado: "auto" (idioma do
@@ -157,6 +172,21 @@ export const affiliateImports = pgTable("affiliate_imports", {
   videoUrl: text("video_url").notNull().default(""),
   variations: text("variations").notNull().default("[]"),
   descriptionBlocks: text("description_blocks").notNull().default("[]"),
+  // Página de vendas em inglês (2026-12-14): o produto importado/clonado
+  // nasce também com o conteúdo em inglês para vender na gringa —
+  // título, subtítulo, descrição, características, variações e blocos
+  // traduzidos na importação (ou pré-preenchidos com o original quando a
+  // tradução automática não responde) e editáveis no Admin. O preço em
+  // dólar é próprio do produto (centavos de US$); 0 = converter do R$
+  // pela taxa do Admin (usdRate).
+  titleEn: text("title_en").notNull().default(""),
+  subtitleEn: text("subtitle_en").notNull().default(""),
+  descriptionEn: text("description_en").notNull().default(""),
+  specsEn: text("specs_en").notNull().default("[]"),
+  variationsEn: text("variations_en").notNull().default("[]"),
+  descriptionBlocksEn: text("description_blocks_en").notNull().default("[]"),
+  priceUsdCents: integer("price_usd_cents").notNull().default(0),
+  compareAtUsdCents: integer("compare_at_usd_cents").notNull().default(0),
   market: text("market").notNull().default("br"),
   language: text("language").notNull().default("auto"),
   createdAt: timestamp("created_at", { mode: "date", withTimezone: true })
@@ -212,6 +242,21 @@ export const catalogProducts = pgTable("catalog_products", {
   // 0) ou "fixed" = valor fixo em centavos por venda.
   commissionType: text("commission_type").notNull().default("percent"),
   commissionValue: integer("commission_value").notNull().default(0),
+  // Página de vendas em inglês (2026-12-14): o produto importado/clonado
+  // nasce também com o conteúdo em inglês para vender na gringa —
+  // título, subtítulo, descrição, características, variações e blocos
+  // traduzidos na importação (ou pré-preenchidos com o original quando a
+  // tradução automática não responde) e editáveis no Admin. O preço em
+  // dólar é próprio do produto (centavos de US$); 0 = converter do R$
+  // pela taxa do Admin (usdRate).
+  titleEn: text("title_en").notNull().default(""),
+  subtitleEn: text("subtitle_en").notNull().default(""),
+  descriptionEn: text("description_en").notNull().default(""),
+  specsEn: text("specs_en").notNull().default("[]"),
+  variationsEn: text("variations_en").notNull().default("[]"),
+  descriptionBlocksEn: text("description_blocks_en").notNull().default("[]"),
+  priceUsdCents: integer("price_usd_cents").notNull().default(0),
+  compareAtUsdCents: integer("compare_at_usd_cents").notNull().default(0),
   createdAt: timestamp("created_at", { mode: "date", withTimezone: true })
     .notNull()
     .defaultNow(),
@@ -253,6 +298,10 @@ export const affiliateProducts = pgTable("affiliate_products", {
     .notNull()
     .default(""),
   customBeforeAfter: text("custom_before_after").notNull().default(""),
+  // Título/descrição do afiliado em inglês (página dele para a gringa);
+  // vazio = usa o conteúdo em inglês do produto do dono.
+  customTitleEn: text("custom_title_en").notNull().default(""),
+  customDescriptionEn: text("custom_description_en").notNull().default(""),
   updatedAt: timestamp("updated_at", { mode: "date", withTimezone: true })
     .notNull()
     .defaultNow(),

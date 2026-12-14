@@ -1365,6 +1365,65 @@ function parseBeforeAfter(raw: string): BeforeAfter | null {
   return null;
 }
 
+// Conteúdo em inglês do produto importado/clonado (2026-12-14): a página
+// de vendas para a gringa nasce junto na importação — título, subtítulo,
+// descrição, características, variações e blocos em inglês, mais o preço
+// próprio em dólar (centavos de US$; 0 = converter do R$ pela taxa do
+// Admin). Tudo editável no Admin; republicar não apaga edição manual.
+const englishShapeFields = {
+  titleEn: z.string(),
+  subtitleEn: z.string(),
+  descriptionEn: z.string(),
+  specsEn: z.array(specShape),
+  variationsEn: z.array(variationShape),
+  descriptionBlocksEn: z.array(descBlock),
+  priceUsdCents: z.number(),
+  compareAtUsdCents: z.number(),
+};
+type EnglishContent = {
+  titleEn: string;
+  subtitleEn: string;
+  descriptionEn: string;
+  specsEn: SpecItem[];
+  variationsEn: Variation[];
+  descriptionBlocksEn: z.infer<typeof descBlock>[];
+  priceUsdCents: number;
+  compareAtUsdCents: number;
+};
+const EMPTY_ENGLISH: EnglishContent = {
+  titleEn: "",
+  subtitleEn: "",
+  descriptionEn: "",
+  specsEn: [],
+  variationsEn: [],
+  descriptionBlocksEn: [],
+  priceUsdCents: 0,
+  compareAtUsdCents: 0,
+};
+/** Lê os campos em inglês de uma linha do banco (importado, catálogo ou
+ * importação do afiliado — as três tabelas têm as mesmas colunas). */
+function englishOfRow(row: {
+  titleEn?: string | null;
+  subtitleEn?: string | null;
+  descriptionEn?: string | null;
+  specsEn?: string | null;
+  variationsEn?: string | null;
+  descriptionBlocksEn?: string | null;
+  priceUsdCents?: number | null;
+  compareAtUsdCents?: number | null;
+}): EnglishContent {
+  return {
+    titleEn: row.titleEn ?? "",
+    subtitleEn: row.subtitleEn ?? "",
+    descriptionEn: row.descriptionEn ?? "",
+    specsEn: parseJsonList(row.specsEn ?? "[]", isSpecItem),
+    variationsEn: parseJsonList(row.variationsEn ?? "[]", isVariation),
+    descriptionBlocksEn: parseJsonList(row.descriptionBlocksEn ?? "[]", isDescBlock),
+    priceUsdCents: row.priceUsdCents ?? 0,
+    compareAtUsdCents: row.compareAtUsdCents ?? 0,
+  };
+}
+
 const importedShape = z.object({
   id: z.number(),
   supplier: z.string(),
@@ -1396,6 +1455,7 @@ const importedShape = z.object({
   videoUrl: z.string(),
   variations: z.array(variationShape),
   descriptionBlocks: z.array(descBlock),
+  ...englishShapeFields,
 });
 
 type AffiliateRow = typeof schema.affiliates.$inferSelect;
@@ -1436,6 +1496,7 @@ function toImported(row: ImportedRow): z.infer<typeof importedShape> {
     videoUrl: row.videoUrl ?? "",
     variations: parseJsonList(row.variations ?? "[]", isVariation),
     descriptionBlocks: parseJsonList(row.descriptionBlocks ?? "[]", isDescBlock),
+    ...englishOfRow(row),
   };
 }
 
@@ -1548,6 +1609,7 @@ const catalogShape = z.object({
   freeShipping: z.boolean(),
   videoUrl: z.string(),
   descriptionBlocks: z.array(descBlock),
+  ...englishShapeFields,
   commissionType: z.string(),
   commissionValue: z.number(),
 });
@@ -1596,6 +1658,7 @@ function toCatalog(row: CatalogRow): z.infer<typeof catalogShape> {
     freeShipping: row.freeShipping === 1,
     videoUrl: row.videoUrl ?? "",
     descriptionBlocks: parseJsonList(row.descriptionBlocks ?? "[]", isDescBlock),
+    ...englishOfRow(row),
     commissionType:
       row.commissionType === "fixed" ? "fixed" : "percent",
     commissionValue: row.commissionValue ?? 0,
@@ -1630,6 +1693,7 @@ function catalogRowToSellable(row: CatalogRow): SellableProduct {
     freeShipping: row.freeShipping === 1,
     videoUrl: row.videoUrl ?? "",
     descriptionBlocks: parseJsonList(row.descriptionBlocks ?? "[]", isDescBlock),
+    ...englishOfRow(row),
     commissionType: row.commissionType === "fixed" ? "fixed" : "percent",
     commissionValue: row.commissionValue ?? 0,
   };
@@ -1663,6 +1727,7 @@ function mainProductToSellable(s: StoreSettings): SellableProduct {
     freeShipping: false,
     videoUrl: "",
     descriptionBlocks: [],
+    ...EMPTY_ENGLISH,
     commissionType: "percent",
     commissionValue: 0,
   };
@@ -1769,6 +1834,15 @@ type SellableProduct = {
   freeShipping: boolean;
   videoUrl: string;
   descriptionBlocks: z.infer<typeof descBlock>[];
+  /** Conteúdo em inglês + preço em dólar (página para a gringa). */
+  titleEn: string;
+  subtitleEn: string;
+  descriptionEn: string;
+  specsEn: SpecItem[];
+  variationsEn: Variation[];
+  descriptionBlocksEn: z.infer<typeof descBlock>[];
+  priceUsdCents: number;
+  compareAtUsdCents: number;
   commissionType: "percent" | "fixed";
   commissionValue: number;
 };
@@ -1803,6 +1877,9 @@ async function listSellableProducts(
 type AffiliateOverride = {
   customTitle: string;
   customDescription: string;
+  /** Título/descrição do afiliado em inglês (página dele na gringa). */
+  customTitleEn: string;
+  customDescriptionEn: string;
   customPriceCents: number | null;
   /** Fotos, imagem de descrição e Antes/Depois próprios do afiliado
    * (só a cópia dele; vazio = usa os do produto do dono). */
@@ -1826,6 +1903,8 @@ async function loadAffiliateOverrides(
     map.set(r.productSlug, {
       customTitle: r.customTitle,
       customDescription: r.customDescription,
+      customTitleEn: r.customTitleEn ?? "",
+      customDescriptionEn: r.customDescriptionEn ?? "",
       customPriceCents: r.customPriceCents,
       customPhotos: parsePhotosJson(r.customPhotos ?? "[]"),
       customDescriptionImage: r.customDescriptionImage ?? "",
@@ -1854,6 +1933,14 @@ function applyOverride(p: SellableProduct, ov?: AffiliateOverride) {
     customPriceCents: ov?.customPriceCents ?? null,
     customTitle: ov?.customTitle ?? "",
     customDescription: ov?.customDescription ?? "",
+    // Página em inglês pelo link dele: título/descrição em inglês do
+    // afiliado quando ele preencheu; senão, os do produto do dono.
+    titleEn: ov?.customTitleEn.trim() ? ov.customTitleEn.trim() : p.titleEn,
+    descriptionEn: ov?.customDescriptionEn.trim()
+      ? ov.customDescriptionEn.trim()
+      : p.descriptionEn,
+    customTitleEn: ov?.customTitleEn ?? "",
+    customDescriptionEn: ov?.customDescriptionEn ?? "",
     photos:
       useAffiliateMedia && ov.customPhotos.length > 0
         ? ov.customPhotos
@@ -1923,6 +2010,15 @@ async function publishImportedToCatalog(
     videoUrl: p.videoUrl,
     variations: JSON.stringify(p.variations.slice(0, 4)),
     descriptionBlocks: JSON.stringify(p.descriptionBlocks.slice(0, 30)),
+    // Página em inglês + preço em dólar viajam junto para a vitrine.
+    titleEn: p.titleEn.slice(0, 200),
+    subtitleEn: p.subtitleEn.slice(0, 220),
+    descriptionEn: p.descriptionEn.slice(0, 4000),
+    specsEn: JSON.stringify(p.specsEn.slice(0, 30)),
+    variationsEn: JSON.stringify(p.variationsEn.slice(0, 4)),
+    descriptionBlocksEn: JSON.stringify(p.descriptionBlocksEn.slice(0, 30)),
+    priceUsdCents: p.priceUsdCents,
+    compareAtUsdCents: p.compareAtUsdCents,
   };
   if (p.sourceUrl) {
     const existing = await db
@@ -1971,6 +2067,31 @@ async function publishImportedToCatalog(
           ...(foundDescBlocks.length > 0
             ? {}
             : { descriptionBlocks: values.descriptionBlocks }),
+          // Inglês editado à mão pelo dono nunca é apagado ao
+          // republicar: só preenche o que ainda está vazio/sem preço.
+          ...(found.titleEn.trim() ? {} : { titleEn: values.titleEn }),
+          ...(found.subtitleEn.trim()
+            ? {}
+            : { subtitleEn: values.subtitleEn }),
+          ...(found.descriptionEn.trim()
+            ? {}
+            : { descriptionEn: values.descriptionEn }),
+          ...(parseJsonList(found.specsEn ?? "[]", isSpecItem).length > 0
+            ? {}
+            : { specsEn: values.specsEn }),
+          ...(parseJsonList(found.variationsEn ?? "[]", isVariation).length > 0
+            ? {}
+            : { variationsEn: values.variationsEn }),
+          ...(parseJsonList(found.descriptionBlocksEn ?? "[]", isDescBlock)
+            .length > 0
+            ? {}
+            : { descriptionBlocksEn: values.descriptionBlocksEn }),
+          ...(found.priceUsdCents > 0
+            ? {}
+            : { priceUsdCents: values.priceUsdCents }),
+          ...(found.compareAtUsdCents > 0
+            ? {}
+            : { compareAtUsdCents: values.compareAtUsdCents }),
         })
         .where(eq(schema.catalogProducts.id, found.id));
       return found.slug;
@@ -3731,6 +3852,230 @@ async function ensureReviewsSeeded(ctx: Ctx): Promise<void> {
   }
 }
 
+
+// ---------------------------------------------------------------------------
+// Página de vendas em inglês do produto importado/clonado (2026-12-14).
+//
+// Ao importar/clonar, o produto nasce TAMBÉM com o conteúdo em inglês
+// (título, subtítulo, descrição, características, variações e blocos)
+// para vender na gringa, sem o dono precisar importar duas vezes.
+// Como traduz, sem chave de API paga:
+// - conteúdo já em inglês: usa como está;
+// - português/espanhol: tenta o MyMemory (gratuito, sem chave) com
+//   timeout curto e validação da resposta — a cota gratuita é por IP e
+//   pode estar esgotada, então QUALQUER falha cai na reserva;
+// - reserva honesta: campos em inglês pré-preenchidos com o original
+//   (com glossário PT→EN para rótulos curtos comuns, ex.: Cor→Color) e
+//   nota na importação avisando para revisar no editor. Nunca inventa
+//   tradução e nunca quebra a importação por causa da tradução.
+// ---------------------------------------------------------------------------
+
+type DetectedLang = "pt" | "en" | "es" | "unknown";
+
+/** Detecção simples de idioma por palavras comuns e acentos. */
+export function detectContentLang(text: string): DetectedLang {
+  const t = ` ${text.toLowerCase()} `;
+  const count = (words: string[]) =>
+    words.reduce((acc, w) => acc + (t.split(` ${w} `).length - 1), 0);
+  const pt = count(["de","com","para","sem","elétrica","elétrico","limpeza","cabeças","recarregável","produto","kit","unidades","cor","tamanho","preto","branco","uso","casa","banheiro","cozinha","portátil","potente","garantia"]);
+  const en = count(["the","with","for","and","electric","cleaning","rechargeable","portable","set","brush","heads","wireless","waterproof","home","kitchen","bathroom","color","size","black","white","product","use"]);
+  const es = count(["con","para","sin","eléctrico","eléctrica","limpieza","recargable","portátil","producto","hogar","baño","cocina","color","tamaño","negro","blanco","uso"]);
+  const accentsPt = (text.match(/[ãõçáéíóúâêôà]/gi) ?? []).length;
+  const accentsEs = (text.match(/[ñ¡¿]/g) ?? []).length;
+  const scorePt = pt * 2 + accentsPt;
+  const scoreEs = es * 2 + accentsEs * 3;
+  const scoreEn = en * 2;
+  const best = Math.max(scorePt, scoreEs, scoreEn);
+  if (best === 0) return "unknown";
+  if (scoreEn === best && scoreEn > scorePt && scoreEn > scoreEs) return "en";
+  if (scoreEs === best && scoreEs > scorePt) return "es";
+  return "pt";
+}
+
+/** Glossário PT/ES→EN de rótulos curtos comuns (variações e
+ * características): tradução determinística, usada quando o serviço
+ * gratuito não responde. Só troca a palavra inteira conhecida. */
+const LABEL_GLOSSARY: Record<string, string> = {
+  cor: "Color", color: "Color", tamanho: "Size", tamaño: "Size",
+  modelo: "Model", voltagem: "Voltage", voltaje: "Voltage",
+  material: "Material", marca: "Brand", categoria: "Category",
+  peso: "Weight", dimensões: "Dimensions", dimensoes: "Dimensions",
+  comprimento: "Length", largura: "Width", altura: "Height",
+  potência: "Power", potencia: "Power", bateria: "Battery",
+  capacidade: "Capacity", quantidade: "Quantity", tipo: "Type",
+  preto: "Black", branco: "White", cinza: "Gray", azul: "Blue",
+  vermelho: "Red", verde: "Green", rosa: "Pink", amarelo: "Yellow",
+  laranja: "Orange", roxo: "Purple", marrom: "Brown", prata: "Silver",
+  dourado: "Gold", transparente: "Transparent", pequeno: "Small",
+  médio: "Medium", grande: "Large", único: "One size",
+  negro: "Black", blanco: "White", gris: "Gray", rojo: "Red",
+  amarillo: "Yellow", naranja: "Orange",
+};
+function glossaryLabel(text: string): string {
+  const key = text.trim().toLowerCase();
+  return LABEL_GLOSSARY[key] ?? text;
+}
+
+/** Uma chamada ao MyMemory (gratuito, sem chave). Devolve "" em qualquer
+ * falha: sem rede, timeout, cota esgotada ou resposta inválida. */
+async function translateChunkFree(
+  text: string,
+  source: "pt" | "es",
+): Promise<string> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 6_000);
+  try {
+    const url =
+      "https://api.mymemory.translated.net/get?q=" +
+      encodeURIComponent(text) +
+      `&langpair=${source}|en`;
+    const res = await fetch(url, { signal: ctrl.signal });
+    if (!res.ok) return "";
+    const data = (await res.json()) as {
+      responseStatus?: number | string;
+      responseData?: { translatedText?: string };
+    };
+    if (String(data.responseStatus) !== "200") return "";
+    const out = (data.responseData?.translatedText ?? "").trim();
+    if (!out || /MYMEMORY WARNING|QUERY LENGTH LIMIT|INVALID/i.test(out))
+      return "";
+    return out;
+  } catch {
+    return "";
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Traduz um texto (quebrando em pedaços de até ~450 caracteres, limite
+ * do serviço gratuito). Devolve null se qualquer pedaço falhar — nesse
+ * caso o campo inteiro fica com o original, sem meio-termo. */
+async function translateTextFree(
+  text: string,
+  source: "pt" | "es",
+): Promise<string | null> {
+  const clean = text.trim();
+  if (!clean) return "";
+  const chunks: string[] = [];
+  let rest = clean;
+  while (rest.length > 450) {
+    let cut = rest.lastIndexOf(". ", 450);
+    if (cut < 200) cut = rest.lastIndexOf(" ", 450);
+    if (cut < 100) cut = 450;
+    chunks.push(rest.slice(0, cut + 1).trim());
+    rest = rest.slice(cut + 1).trim();
+  }
+  if (rest) chunks.push(rest);
+  const out: string[] = [];
+  for (const chunk of chunks.slice(0, 12)) {
+    const translated = await translateChunkFree(chunk, source);
+    if (!translated) return null;
+    out.push(translated);
+  }
+  return out.join(" ");
+}
+
+export type EnglishBuildResult = {
+  english: EnglishContent;
+  /** "ja-ingles" | "traduzido" | "original" (reserva) | "vazio" */
+  mode: "ja-ingles" | "traduzido" | "original" | "vazio";
+};
+
+/**
+ * Monta o conteúdo em inglês a partir do conteúdo importado. Nunca
+ * lança: na pior hipótese, devolve o original pré-preenchido.
+ * `translate` é injetável para teste local sem rede.
+ */
+export async function buildEnglishContent(
+  input: {
+    title: string;
+    subtitle: string;
+    description: string;
+    specs: SpecItem[];
+    variations: Variation[];
+    descriptionBlocks: z.infer<typeof descBlock>[];
+    priceUsdCents: number;
+    compareAtUsdCents: number;
+  },
+  translate: (
+    text: string,
+    source: "pt" | "es",
+  ) => Promise<string | null> = translateTextFree,
+): Promise<EnglishBuildResult> {
+  const base: EnglishContent = {
+    titleEn: input.title,
+    subtitleEn: input.subtitle,
+    descriptionEn: input.description,
+    specsEn: input.specs.map((sp) => ({
+      label: glossaryLabel(sp.label),
+      value: glossaryLabel(sp.value),
+    })),
+    variationsEn: input.variations.map((v) => ({
+      name: glossaryLabel(v.name),
+      options: v.options.map((o) => ({ ...o, label: glossaryLabel(o.label) })),
+    })),
+    descriptionBlocksEn: input.descriptionBlocks.map((b) => ({ ...b })),
+    priceUsdCents: input.priceUsdCents,
+    compareAtUsdCents: input.compareAtUsdCents,
+  };
+  const sample = `${input.title} ${input.subtitle} ${input.description}`.trim();
+  if (!sample) return { english: base, mode: "vazio" };
+  const lang = detectContentLang(sample);
+  if (lang === "en") return { english: base, mode: "ja-ingles" };
+  const source: "pt" | "es" = lang === "es" ? "es" : "pt";
+  try {
+    // Título primeiro: se nem ele traduzir (cota/rede), nem tenta o
+    // resto — reserva rápida, sem travar a importação.
+    const titleEn = input.title ? await translate(input.title, source) : "";
+    if (input.title && !titleEn) return { english: base, mode: "original" };
+    const tr = async (text: string): Promise<string> => {
+      if (!text.trim()) return text;
+      const out = await translate(text, source);
+      return out ?? text;
+    };
+    const english: EnglishContent = {
+      ...base,
+      titleEn: titleEn || base.titleEn,
+      subtitleEn: await tr(input.subtitle),
+      descriptionEn: await tr(input.description),
+      specsEn: await Promise.all(
+        input.specs.map(async (sp) => ({
+          label: (await tr(sp.label)) || glossaryLabel(sp.label),
+          value: (await tr(sp.value)) || glossaryLabel(sp.value),
+        })),
+      ),
+      variationsEn: await Promise.all(
+        input.variations.map(async (v) => ({
+          name: (await tr(v.name)) || glossaryLabel(v.name),
+          options: await Promise.all(
+            v.options.map(async (o) => ({
+              ...o,
+              label: (await tr(o.label)) || glossaryLabel(o.label),
+            })),
+          ),
+        })),
+      ),
+      descriptionBlocksEn: await Promise.all(
+        input.descriptionBlocks.map(async (b) =>
+          b.type === "heading" || b.type === "text"
+            ? { ...b, content: await tr(b.content) }
+            : { ...b },
+        ),
+      ),
+    };
+    return { english, mode: "traduzido" };
+  } catch {
+    return { english: base, mode: "original" };
+  }
+}
+
+/** Preço em dólar a partir do preço em R$ e da taxa do Admin
+ * (usdRate = R$ por US$ 1; padrão 5,0 — R$ 129,90 = US$ 25,98). */
+export function usdFromBrlCents(brlCents: number, usdRate: number): number {
+  if (brlCents <= 0 || !(usdRate > 0)) return 0;
+  return Math.round(brlCents / usdRate);
+}
+
 /**
  * Lê UM produto do fornecedor pelo link e devolve os dados capturados
  * (título, fotos, preço, descrição, características e avaliações) —
@@ -3758,6 +4103,9 @@ type FetchedSupplierProduct = {
   variations: Variation[];
   descriptionImage: string;
   descriptionBlocks: DescBlock[];
+  /** Página em inglês gerada na importação + preço em dólar. */
+  english: EnglishContent;
+  englishMode: EnglishBuildResult["mode"];
   note: string;
 };
 
@@ -3876,6 +4224,9 @@ export async function fetchSupplierProduct(
     parsed.priceCents = apiProduct.priceCents;
     parsed.compareAtCents = apiProduct.compareAtCents;
     if (apiProduct.rating) parsed.rating = apiProduct.rating;
+    // A API devolve o preço na moeda pedida: BRL no mercado Brasil,
+    // USD nos demais (ver target_currency).
+    parsed.currency = market === "br" ? "BRL" : "USD";
   }
   const supplier = detectSupplier(finalUrl);
   // Casca vazia do AliExpress: vieram título e/ou fotos, mas sem preço
@@ -3962,6 +4313,48 @@ export async function fetchSupplierProduct(
       );
     }
   }
+  // Preço em dólar do produto: se a página de origem já precificou em
+  // US$, esse é o preço em dólar e o preço em R$ é a conversão pela
+  // taxa do Admin; se precificou em R$ (ou sem moeda), o dólar é a
+  // conversão do R$ (mesma relação da escova: R$ 129,90 = US$ 25,98
+  // com a taxa padrão). Editável depois no Admin.
+  let priceUsdCents = 0;
+  let compareAtUsdCents = 0;
+  if (parsed.priceCents > 0 && parsed.currency === "USD") {
+    priceUsdCents = parsed.priceCents;
+    compareAtUsdCents = parsed.compareAtCents;
+    parsed.priceCents = Math.round(parsed.priceCents * s.usdRate);
+    parsed.compareAtCents =
+      parsed.compareAtCents > 0
+        ? Math.round(parsed.compareAtCents * s.usdRate)
+        : 0;
+  } else {
+    priceUsdCents = usdFromBrlCents(parsed.priceCents, s.usdRate);
+    compareAtUsdCents = usdFromBrlCents(parsed.compareAtCents, s.usdRate);
+  }
+  // Página em inglês nasce junto (título/descrição/características/
+  // variações/blocos). Nunca quebra a importação: sem tradução, os
+  // campos vão pré-preenchidos com o original para revisar no editor.
+  const { english, mode: englishMode } = await buildEnglishContent({
+    title: parsed.title,
+    subtitle: parsed.subtitle,
+    description: parsed.description,
+    specs: parsed.specs,
+    variations: parsed.variations,
+    descriptionBlocks: parsed.descriptionBlocks,
+    priceUsdCents,
+    compareAtUsdCents,
+  });
+  if (englishMode === "traduzido")
+    noteParts.push(
+      "página em inglês gerada automaticamente (título e descrição traduzidos) — revise no editor se quiser",
+    );
+  else if (englishMode === "ja-ingles")
+    noteParts.push("conteúdo já em inglês — página para a gringa pronta");
+  else if (englishMode === "original")
+    noteParts.push(
+      "página em inglês criada com o texto original (a tradução automática gratuita não respondeu agora) — traduza/revise os campos em inglês no editor antes de vender para fora",
+    );
   return {
     supplier,
     finalUrl,
@@ -3980,6 +4373,8 @@ export async function fetchSupplierProduct(
     variations: parsed.variations,
     descriptionImage: parsed.descriptionImages[0] ?? "",
     descriptionBlocks: parsed.descriptionBlocks,
+    english,
+    englishMode,
     note: noteParts.join(" · "),
   };
 }
@@ -4277,6 +4672,11 @@ export const Actions = {
       let productMarket = "both";
       let baseUnitPrice = s.priceCents;
       let unitPrice = s.priceCents;
+      // Preço próprio em dólar do produto (página para a gringa): no
+      // checkout internacional ele manda, convertido de volta para R$
+      // pela taxa do Admin só para o total/PayPal fecharem no US$
+      // exibido. Preço personalizado de afiliado em R$ desliga isso.
+      let productPriceUsdCents = 0;
       let productTitle = s.productTitle;
       let productImage = s.photos[0] ?? "";
       if (wantedSlug && wantedSlug !== MAIN_PRODUCT_SLUG) {
@@ -4315,8 +4715,46 @@ export const Actions = {
           productMarket = imp.market || "br";
           baseUnitPrice = imp.priceCents;
           unitPrice = imp.priceCents;
+          productPriceUsdCents = imp.priceUsdCents ?? 0;
           productTitle = imp.title;
           productImage = parsePhotosJson(imp.photos)[0] ?? "";
+          // Variações/descrição do produto dele valem no checkout como
+          // as da vitrine (antes ficavam de fora e a variação escolhida
+          // na página era recusada aqui).
+          sellable = {
+            slug: imp.slug,
+            title: imp.title,
+            subtitle: imp.subtitle ?? "",
+            basePriceCents: imp.priceCents,
+            compareAtCents: imp.compareAtCents,
+            description: imp.description,
+            photos: parsePhotosJson(imp.photos),
+            supplier: imp.supplier,
+            rating: imp.rating,
+            reviewsCount: imp.reviewsCount,
+            market: imp.market || "br",
+            language: imp.language || "auto",
+            specs: parseJsonList(imp.specs ?? "[]", isSpecItem),
+            descriptionImage: imp.descriptionImage ?? "",
+            beforeAfter: parseBeforeAfter(imp.beforeAfter ?? ""),
+            importedReviews: parseJsonList(
+              imp.importedReviews ?? "[]",
+              isImportedReview,
+            ),
+            badges: [],
+            category: imp.category ?? "",
+            variations: parseJsonList(imp.variations ?? "[]", isVariation),
+            quantityTiers: [],
+            freeShipping: false,
+            videoUrl: imp.videoUrl ?? "",
+            descriptionBlocks: parseJsonList(
+              imp.descriptionBlocks ?? "[]",
+              isDescBlock,
+            ),
+            ...englishOfRow(imp),
+            commissionType: "percent",
+            commissionValue: 0,
+          };
         } else {
           if (prod.priceCents <= 0) {
             throw new Error(
@@ -4330,6 +4768,10 @@ export const Actions = {
           productMarket = prod.market || "br";
           baseUnitPrice = prod.priceCents;
           unitPrice = applied.salePriceCents;
+          productPriceUsdCents =
+            applied.customPriceCents != null && applied.customPriceCents > 0
+              ? 0
+              : prod.priceUsdCents ?? 0;
           productTitle = applied.title;
           productImage = applied.photos[0] ?? "";
         }
@@ -4352,6 +4794,13 @@ export const Actions = {
             : "Este produto só vende fora do Brasil.",
         );
       }
+      // Checkout internacional com preço próprio em dólar: o preço
+      // unitário passa a ser esse US$ (em R$ pela taxa do Admin, para
+      // o PayPal cobrar exatamente o dólar exibido na página).
+      if (market === "intl" && productPriceUsdCents > 0) {
+        unitPrice = Math.round(productPriceUsdCents * s.usdRate);
+        baseUnitPrice = unitPrice;
+      }
       // Variações escolhidas (cor, voltagem, modelo, kit): validadas
       // contra o produto — nome e opção precisam existir. Cada opção
       // pode mudar o preço unitário (acréscimo); a foto da primeira
@@ -4362,13 +4811,29 @@ export const Actions = {
         }
         let photoSet = false;
         for (const chosen of args.variations) {
-          const v = sellable.variations.find((x) => x.name === chosen.name);
-          const opt = v?.options.find((o) => o.label === chosen.option);
+          // A página em inglês manda nome/opção em inglês: casa pelo
+          // índice com a variação original (mesma ordem nas duas).
+          let vIdx = sellable.variations.findIndex(
+            (x) => x.name === chosen.name,
+          );
+          if (vIdx < 0)
+            vIdx = sellable.variationsEn.findIndex(
+              (x) => x.name === chosen.name,
+            );
+          const v = vIdx >= 0 ? sellable.variations[vIdx] : undefined;
+          let oIdx = v
+            ? v.options.findIndex((o) => o.label === chosen.option)
+            : -1;
+          if (oIdx < 0 && vIdx >= 0)
+            oIdx = (sellable.variationsEn[vIdx]?.options ?? []).findIndex(
+              (o) => o.label === chosen.option,
+            );
+          const opt = v && oIdx >= 0 ? v.options[oIdx] : undefined;
           if (!v || !opt) {
             throw new Error("Variação inválida para este produto.");
           }
           unitPrice += opt.priceDeltaCents;
-          variationLabels.push(`${v.name}: ${opt.label}`);
+          variationLabels.push(`${chosen.name}: ${chosen.option}`);
           if (opt.photo && !photoSet) {
             productImage = opt.photo;
             photoSet = true;
@@ -6265,6 +6730,10 @@ export const Actions = {
           customPriceCents: z.number().nullable(),
           customTitle: z.string(),
           customDescription: z.string(),
+          customTitleEn: z.string(),
+          customDescriptionEn: z.string(),
+          baseTitleEn: z.string(),
+          baseDescriptionEn: z.string(),
           baseDescription: z.string(),
           // Fotos e mídia do produto do dono (base) e do afiliado (só a
           // cópia dele): fotos, imagem de descrição e Antes/Depois.
@@ -6390,6 +6859,10 @@ export const Actions = {
           customPriceCents: applied.customPriceCents,
           customTitle: applied.customTitle,
           customDescription: applied.customDescription,
+          customTitleEn: applied.customTitleEn,
+          customDescriptionEn: applied.customDescriptionEn,
+          baseTitleEn: p.titleEn,
+          baseDescriptionEn: p.descriptionEn,
           baseDescription: p.description,
           basePhotos: p.photos,
           baseDescriptionImage: p.descriptionImage,
@@ -6720,6 +7193,16 @@ export const Actions = {
           videoUrl: fetched.videoUrl,
           variations: JSON.stringify(fetched.variations),
           descriptionBlocks: JSON.stringify(fetched.descriptionBlocks),
+          titleEn: fetched.english.titleEn,
+          subtitleEn: fetched.english.subtitleEn,
+          descriptionEn: fetched.english.descriptionEn,
+          specsEn: JSON.stringify(fetched.english.specsEn),
+          variationsEn: JSON.stringify(fetched.english.variationsEn),
+          descriptionBlocksEn: JSON.stringify(
+            fetched.english.descriptionBlocksEn,
+          ),
+          priceUsdCents: fetched.english.priceUsdCents,
+          compareAtUsdCents: fetched.english.compareAtUsdCents,
         })
         .returning();
       const row = inserted[0];
@@ -6741,6 +7224,15 @@ export const Actions = {
       photos: z.array(z.string().max(2000)).max(20).default([]),
       descriptionImage: z.string().max(2000).default(""),
       beforeAfter: beforeAfterShape.nullable().default(null),
+      // Página em inglês editável (opcionais, mantêm o atual se ausentes).
+      titleEn: z.string().trim().max(200).optional(),
+      subtitleEn: z.string().trim().max(220).optional(),
+      descriptionEn: z.string().trim().max(4000).optional(),
+      specsEn: z.array(specShape).max(30).optional(),
+      variationsEn: z.array(variationShape).max(10).optional(),
+      descriptionBlocksEn: z.array(descBlock).max(60).optional(),
+      priceUsdCents: z.number().int().min(0).max(100000000).optional(),
+      compareAtUsdCents: z.number().int().min(0).max(100000000).optional(),
     }),
     response: okResponse,
     async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
@@ -6771,6 +7263,32 @@ export const Actions = {
           beforeAfter: args.beforeAfter
             ? JSON.stringify(args.beforeAfter)
             : "",
+          ...(args.titleEn !== undefined ? { titleEn: args.titleEn } : {}),
+          ...(args.subtitleEn !== undefined
+            ? { subtitleEn: args.subtitleEn }
+            : {}),
+          ...(args.descriptionEn !== undefined
+            ? { descriptionEn: args.descriptionEn }
+            : {}),
+          ...(args.specsEn !== undefined
+            ? { specsEn: JSON.stringify(args.specsEn.slice(0, 30)) }
+            : {}),
+          ...(args.variationsEn !== undefined
+            ? { variationsEn: JSON.stringify(args.variationsEn.slice(0, 10)) }
+            : {}),
+          ...(args.descriptionBlocksEn !== undefined
+            ? {
+                descriptionBlocksEn: JSON.stringify(
+                  args.descriptionBlocksEn.slice(0, 60),
+                ),
+              }
+            : {}),
+          ...(args.priceUsdCents !== undefined
+            ? { priceUsdCents: args.priceUsdCents }
+            : {}),
+          ...(args.compareAtUsdCents !== undefined
+            ? { compareAtUsdCents: args.compareAtUsdCents }
+            : {}),
         })
         .where(eq(schema.affiliateImports.id, row.id));
       ctx.invalidateQueries();
@@ -6903,6 +7421,10 @@ export const Actions = {
       customPriceCents: z.number().int().min(0).max(100000000).nullable(),
       customTitle: z.string().max(200).default(""),
       customDescription: z.string().max(4000).default(""),
+      // Título/descrição dele em inglês (página para a gringa pelo
+      // link dele); vazio = usa o conteúdo em inglês do produto.
+      customTitleEn: z.string().max(200).default(""),
+      customDescriptionEn: z.string().max(4000).default(""),
       // Mídia própria do afiliado (só a cópia dele): fotos (URLs), imagem
       // de descrição e Antes/Depois. Opcionais: sem eles, vale o do dono.
       customPhotos: z.array(mediaUrl).max(20).optional(),
@@ -6931,6 +7453,8 @@ export const Actions = {
         productSlug: args.productSlug,
         customTitle: args.customTitle.trim(),
         customDescription: args.customDescription.trim(),
+        customTitleEn: args.customTitleEn.trim(),
+        customDescriptionEn: args.customDescriptionEn.trim(),
         customPriceCents:
           args.customPriceCents != null && args.customPriceCents > 0
             ? args.customPriceCents
@@ -7468,6 +7992,16 @@ export const Actions = {
           videoUrl: fetched.videoUrl,
           variations: JSON.stringify(fetched.variations),
           descriptionBlocks: JSON.stringify(fetched.descriptionBlocks),
+          titleEn: fetched.english.titleEn,
+          subtitleEn: fetched.english.subtitleEn,
+          descriptionEn: fetched.english.descriptionEn,
+          specsEn: JSON.stringify(fetched.english.specsEn),
+          variationsEn: JSON.stringify(fetched.english.variationsEn),
+          descriptionBlocksEn: JSON.stringify(
+            fetched.english.descriptionBlocksEn,
+          ),
+          priceUsdCents: fetched.english.priceUsdCents,
+          compareAtUsdCents: fetched.english.compareAtUsdCents,
         })
         .returning();
       const row = inserted[0];
@@ -7536,6 +8070,18 @@ export const Actions = {
       const s = await loadSettings(ctx);
       assertAdmin(s, args.pin);
       const db = ctx.db<typeof schema>();
+      // Produto manual também nasce com página em inglês + preço em
+      // dólar convertido pela taxa do Admin (editável depois).
+      const { english } = await buildEnglishContent({
+        title: args.title.trim(),
+        subtitle: "",
+        description: args.description,
+        specs: args.specs,
+        variations: [],
+        descriptionBlocks: [],
+        priceUsdCents: usdFromBrlCents(args.priceCents, s.usdRate),
+        compareAtUsdCents: usdFromBrlCents(args.compareAtCents, s.usdRate),
+      });
       const inserted = await db
         .insert(schema.importedProducts)
         .values({
@@ -7556,6 +8102,14 @@ export const Actions = {
           descriptionImage: args.descriptionImage,
           beforeAfter: args.beforeAfter ? JSON.stringify(args.beforeAfter) : "",
           importedReviews: JSON.stringify(args.importedReviews),
+          titleEn: english.titleEn,
+          subtitleEn: english.subtitleEn,
+          descriptionEn: english.descriptionEn,
+          specsEn: JSON.stringify(english.specsEn),
+          variationsEn: JSON.stringify(english.variationsEn),
+          descriptionBlocksEn: JSON.stringify(english.descriptionBlocksEn),
+          priceUsdCents: english.priceUsdCents,
+          compareAtUsdCents: english.compareAtUsdCents,
           createdAt: new Date(),
         })
         .returning({ id: schema.importedProducts.id });
@@ -7582,6 +8136,15 @@ export const Actions = {
       descriptionImage: z.string().trim().max(2000).optional(),
       beforeAfter: beforeAfterShape.nullable().optional(),
       importedReviews: z.array(importedReviewShape).max(50).optional(),
+      // Página em inglês editável (opcionais, mantêm o atual se ausentes).
+      titleEn: z.string().trim().max(200).optional(),
+      subtitleEn: z.string().trim().max(220).optional(),
+      descriptionEn: z.string().trim().max(4000).optional(),
+      specsEn: z.array(specShape).max(30).optional(),
+      variationsEn: z.array(variationShape).max(10).optional(),
+      descriptionBlocksEn: z.array(descBlock).max(60).optional(),
+      priceUsdCents: z.number().int().min(0).max(100000000).optional(),
+      compareAtUsdCents: z.number().int().min(0).max(100000000).optional(),
       note: z.string().trim().max(500).optional(),
     }),
     response: okResponse,
@@ -7631,6 +8194,32 @@ export const Actions = {
             : {}),
           ...(args.importedReviews !== undefined
             ? { importedReviews: JSON.stringify(args.importedReviews) }
+            : {}),
+          ...(args.titleEn !== undefined ? { titleEn: args.titleEn } : {}),
+          ...(args.subtitleEn !== undefined
+            ? { subtitleEn: args.subtitleEn }
+            : {}),
+          ...(args.descriptionEn !== undefined
+            ? { descriptionEn: args.descriptionEn }
+            : {}),
+          ...(args.specsEn !== undefined
+            ? { specsEn: JSON.stringify(args.specsEn.slice(0, 30)) }
+            : {}),
+          ...(args.variationsEn !== undefined
+            ? { variationsEn: JSON.stringify(args.variationsEn.slice(0, 10)) }
+            : {}),
+          ...(args.descriptionBlocksEn !== undefined
+            ? {
+                descriptionBlocksEn: JSON.stringify(
+                  args.descriptionBlocksEn.slice(0, 60),
+                ),
+              }
+            : {}),
+          ...(args.priceUsdCents !== undefined
+            ? { priceUsdCents: args.priceUsdCents }
+            : {}),
+          ...(args.compareAtUsdCents !== undefined
+            ? { compareAtUsdCents: args.compareAtUsdCents }
             : {}),
           ...(args.note !== undefined ? { note: args.note } : {}),
         })
@@ -7718,6 +8307,7 @@ export const Actions = {
           freeShipping: z.boolean(),
           videoUrl: z.string(),
           descriptionBlocks: z.array(descBlock),
+          ...englishShapeFields,
           commissionType: z.string(),
           commissionValue: z.number(),
         })
@@ -7765,7 +8355,7 @@ export const Actions = {
               slug: imp.slug,
               supplier: imp.supplier,
               title: imp.title,
-              subtitle: "",
+              subtitle: imp.subtitle ?? "",
               basePriceCents: imp.priceCents,
               priceCents: imp.priceCents,
               compareAtCents: imp.compareAtCents,
@@ -7786,12 +8376,16 @@ export const Actions = {
                 isImportedReview,
               ),
               badges: [],
-              category: "",
-              variations: [],
+              category: imp.category ?? "",
+              variations: parseJsonList(imp.variations ?? "[]", isVariation),
               quantityTiers: [],
               freeShipping: false,
-              videoUrl: "",
-              descriptionBlocks: [],
+              videoUrl: imp.videoUrl ?? "",
+              descriptionBlocks: parseJsonList(
+                imp.descriptionBlocks ?? "[]",
+                isDescBlock,
+              ),
+              ...englishOfRow(imp),
               commissionType: "percent",
               commissionValue: 0,
             },
@@ -7839,6 +8433,19 @@ export const Actions = {
           freeShipping: sellable.freeShipping,
           videoUrl: sellable.videoUrl,
           descriptionBlocks: sellable.descriptionBlocks,
+          titleEn: applied.titleEn,
+          subtitleEn: sellable.subtitleEn,
+          descriptionEn: applied.descriptionEn,
+          specsEn: sellable.specsEn,
+          variationsEn: sellable.variationsEn,
+          descriptionBlocksEn: sellable.descriptionBlocksEn,
+          // Preço em dólar próprio só vale sem preço personalizado do
+          // afiliado; com preço dele em R$, o dólar é a conversão.
+          priceUsdCents:
+            applied.customPriceCents != null && applied.customPriceCents > 0
+              ? 0
+              : sellable.priceUsdCents,
+          compareAtUsdCents: sellable.compareAtUsdCents,
           commissionType: sellable.commissionType,
           commissionValue: sellable.commissionValue,
         },
@@ -7873,6 +8480,8 @@ export const Actions = {
           reviewsCount: z.number(),
           market: z.string(),
           language: z.string(),
+          titleEn: z.string(),
+          priceUsdCents: z.number(),
           economics: economicsShape.nullable(),
         }),
       ),
@@ -7934,6 +8543,8 @@ export const Actions = {
           reviewsCount: p.reviewsCount,
           market: p.market,
           language: p.language,
+          titleEn: applied.titleEn,
+          priceUsdCents: p.priceUsdCents,
           economics: eco
             ? { commissionPercent, feePercent: s.feePercent, ...eco }
             : null,
@@ -8055,6 +8666,15 @@ export const Actions = {
       // Avaliações do fornecedor editáveis no Admin (nome, nota, texto,
       // foto, vídeo, data) — mesmas da importação, editáveis à mão.
       importedReviews: z.array(importedReviewShape).max(50).optional(),
+      // Página em inglês editável (opcionais, mantêm o atual se ausentes).
+      titleEn: z.string().trim().max(200).optional(),
+      subtitleEn: z.string().trim().max(220).optional(),
+      descriptionEn: z.string().trim().max(4000).optional(),
+      specsEn: z.array(specShape).max(30).optional(),
+      variationsEn: z.array(variationShape).max(10).optional(),
+      descriptionBlocksEn: z.array(descBlock).max(60).optional(),
+      priceUsdCents: z.number().int().min(0).max(100000000).optional(),
+      compareAtUsdCents: z.number().int().min(0).max(100000000).optional(),
     }),
     response: okResponse,
     handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
@@ -8134,6 +8754,32 @@ export const Actions = {
                   args.importedReviews.slice(0, 50),
                 ),
               }
+            : {}),
+          ...(args.titleEn !== undefined ? { titleEn: args.titleEn } : {}),
+          ...(args.subtitleEn !== undefined
+            ? { subtitleEn: args.subtitleEn }
+            : {}),
+          ...(args.descriptionEn !== undefined
+            ? { descriptionEn: args.descriptionEn }
+            : {}),
+          ...(args.specsEn !== undefined
+            ? { specsEn: JSON.stringify(args.specsEn.slice(0, 30)) }
+            : {}),
+          ...(args.variationsEn !== undefined
+            ? { variationsEn: JSON.stringify(args.variationsEn.slice(0, 10)) }
+            : {}),
+          ...(args.descriptionBlocksEn !== undefined
+            ? {
+                descriptionBlocksEn: JSON.stringify(
+                  args.descriptionBlocksEn.slice(0, 60),
+                ),
+              }
+            : {}),
+          ...(args.priceUsdCents !== undefined
+            ? { priceUsdCents: args.priceUsdCents }
+            : {}),
+          ...(args.compareAtUsdCents !== undefined
+            ? { compareAtUsdCents: args.compareAtUsdCents }
             : {}),
         })
         .where(eq(schema.catalogProducts.id, args.id));

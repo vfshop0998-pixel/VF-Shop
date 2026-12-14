@@ -33,7 +33,7 @@ const SUPPLIER_LABEL: Record<string, string> = {
  * e do painel do afiliado.
  */
 export function VitrinePage({ settings }: { settings: Settings }) {
-  const { t: tr, money, isIntl } = useLocale();
+  const { t: tr, money, isIntl, locale } = useLocale();
   const [code, setCode] = useState(
     () => sessionStorage.getItem("vf-vitrine-code") ?? "",
   );
@@ -224,6 +224,12 @@ export function VitrinePage({ settings }: { settings: Settings }) {
                       : affiliateCode
                         ? `#/produto/${p.slug}?ref=${affiliateCode}`
                         : `#/produto/${p.slug}`;
+                  const dispTitle =
+                    locale === "en" && p.titleEn ? p.titleEn : p.title;
+                  const dispPrice =
+                    market === "intl" && p.priceUsdCents > 0
+                      ? Math.round(p.priceUsdCents * settings.usdRate)
+                      : p.salePriceCents;
                   return (
                     <article
                       key={p.slug}
@@ -232,13 +238,13 @@ export function VitrinePage({ settings }: { settings: Settings }) {
                       <button
                         type="button"
                         onClick={() => go(href)}
-                        aria-label={tr("vitrine.openSaleAria", { title: p.title })}
+                        aria-label={tr("vitrine.openSaleAria", { title: dispTitle })}
                         className="block text-left"
                       >
                         {p.photo ? (
                           <img
                             src={resolveMedia(p.photo)}
-                            alt={p.title}
+                            alt={dispTitle}
                             className="aspect-square w-full object-cover"
                             loading="lazy"
                           />
@@ -254,7 +260,7 @@ export function VitrinePage({ settings }: { settings: Settings }) {
                             </span>
                           )}
                           <span className="line-clamp-2 block text-sm font-bold leading-snug">
-                            {p.title}
+                            {dispTitle}
                           </span>
                           {p.rating && (
                             <span className="mt-1 flex items-center gap-1 text-xs font-semibold text-[var(--dim)]">
@@ -271,7 +277,7 @@ export function VitrinePage({ settings }: { settings: Settings }) {
                             </span>
                           )}
                           <span className="font-display block text-lg font-black">
-                            {money(p.salePriceCents)}
+                            {money(dispPrice)}
                           </span>
                           {isAffiliate && p.salePriceCents !== p.basePriceCents && (
                             <span className="block text-xs font-semibold text-[var(--dim)]">

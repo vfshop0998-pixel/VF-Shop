@@ -372,9 +372,23 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
   const settings: Settings = catalogProduct
     ? {
         ...baseSettings,
-        productTitle: catalogProduct.title,
-        priceCents: catalogProduct.priceCents,
-        compareAtCents: catalogProduct.compareAtCents,
+        // Checkout em inglês mostra o título em inglês do produto;
+        // no mercado internacional, o preço próprio em dólar manda
+        // (em R$ pela taxa do Admin, igual ao servidor cobra).
+        productTitle:
+          locale === "en" && catalogProduct.titleEn
+            ? catalogProduct.titleEn
+            : catalogProduct.title,
+        priceCents:
+          isIntl && catalogProduct.priceUsdCents > 0
+            ? Math.round(catalogProduct.priceUsdCents * baseSettings.usdRate)
+            : catalogProduct.priceCents,
+        compareAtCents:
+          isIntl && catalogProduct.compareAtUsdCents > 0
+            ? Math.round(
+                catalogProduct.compareAtUsdCents * baseSettings.usdRate,
+              )
+            : catalogProduct.compareAtCents,
         photos: catalogProduct.photos,
       }
     : baseSettings;

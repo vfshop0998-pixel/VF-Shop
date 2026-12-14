@@ -61,6 +61,11 @@ function AffiliateProductEditor({
   );
   const [title, setTitle] = useState(product.customTitle);
   const [description, setDescription] = useState(product.customDescription);
+  // Página dele em inglês (vender na gringa pelo link dele).
+  const [titleEn, setTitleEn] = useState(product.customTitleEn ?? "");
+  const [descriptionEn, setDescriptionEn] = useState(
+    product.customDescriptionEn ?? "",
+  );
   const [msg, setMsg] = useState("");
   // Mídia própria do afiliado (só a cópia dele): fotos, imagem de
   // descrição e Antes/Depois. Vazio = usa os do produto do dono. A
@@ -105,6 +110,8 @@ function AffiliateProductEditor({
         customPriceCents: parsedPrice,
         customTitle: title,
         customDescription: description,
+        customTitleEn: titleEn,
+        customDescriptionEn: descriptionEn,
         customPhotos: isCatalog ? photos.filter((u) => u.trim().length > 0) : [],
         customDescriptionImage: isCatalog ? descImage.trim() : "",
         customBeforeAfter:
@@ -195,6 +202,40 @@ function AffiliateProductEditor({
           }
           className={affInputCls}
         />
+      </div>
+      <div className="mt-4 rounded-xl border border-[var(--border)] p-3">
+        <p className="text-sm font-extrabold">Sua página em inglês (vender na gringa)</p>
+        <p className="mt-0.5 text-xs text-[var(--dim)]">
+          Quem abre seu link de fora do Brasil vê a página em inglês, com
+          preço em dólar e PayPal. Vazio = usa o texto em inglês da loja.
+        </p>
+        <div className="mt-2 space-y-3">
+          <div>
+            <label htmlFor={`aff-title-en-${product.slug}`} className={affLabelCls}>
+              Seu título em inglês (opcional)
+            </label>
+            <input
+              id={`aff-title-en-${product.slug}`}
+              value={titleEn}
+              onChange={(e) => setTitleEn(e.target.value)}
+              placeholder={product.baseTitleEn || product.title}
+              className={affInputCls}
+            />
+          </div>
+          <div>
+            <label htmlFor={`aff-desc-en-${product.slug}`} className={affLabelCls}>
+              Sua descrição em inglês (opcional)
+            </label>
+            <textarea
+              id={`aff-desc-en-${product.slug}`}
+              value={descriptionEn}
+              onChange={(e) => setDescriptionEn(e.target.value)}
+              rows={3}
+              placeholder={product.baseDescriptionEn || "Write your description in English…"}
+              className={affInputCls}
+            />
+          </div>
+        </div>
       </div>
 
       {isCatalog && (
@@ -609,6 +650,11 @@ function AffiliateImportEditor({
   );
   const [title, setTitle] = useState(product.title);
   const [description, setDescription] = useState(product.description);
+  const [titleEn, setTitleEn] = useState(product.titleEn ?? "");
+  const [descriptionEn, setDescriptionEn] = useState(product.descriptionEn ?? "");
+  const [priceUsd, setPriceUsd] = useState(
+    product.priceUsdCents > 0 ? String(product.priceUsdCents / 100) : "",
+  );
   const [photos, setPhotos] = useState<string[]>(product.photos);
   const [newPhotoUrl, setNewPhotoUrl] = useState("");
   const [descImage, setDescImage] = useState(product.descriptionImage);
@@ -644,6 +690,10 @@ function AffiliateImportEditor({
           beforeUrl.trim() || afterUrl.trim()
             ? { before: beforeUrl.trim(), after: afterUrl.trim() }
             : null,
+        titleEn: titleEn.trim(),
+        descriptionEn: descriptionEn.trim(),
+        priceUsdCents:
+          Math.round(Number(priceUsd.replace(",", ".")) * 100) || 0,
       }),
     onSuccess: () => {
       setMsg(t("aff.importSaved"));
@@ -761,6 +811,52 @@ function AffiliateImportEditor({
           placeholder={t("aff.importDescPh")}
           className={affInputCls}
         />
+      </div>
+      <div className="mt-4 rounded-xl border border-[var(--border)] p-3">
+        <p className="text-sm font-extrabold">Página em inglês (vender na gringa)</p>
+        <p className="mt-0.5 text-xs text-[var(--dim)]">
+          Gerada na importação. Quem abre seu link de fora do Brasil vê
+          esta versão, com preço em dólar e PayPal.
+        </p>
+        <div className="mt-2 space-y-3">
+          <div>
+            <label htmlFor={`aff-imp-title-en-${product.slug}`} className={affLabelCls}>
+              Título em inglês
+            </label>
+            <input
+              id={`aff-imp-title-en-${product.slug}`}
+              value={titleEn}
+              onChange={(e) => setTitleEn(e.target.value)}
+              className={affInputCls}
+            />
+          </div>
+          <div>
+            <label htmlFor={`aff-imp-desc-en-${product.slug}`} className={affLabelCls}>
+              Descrição em inglês
+            </label>
+            <textarea
+              id={`aff-imp-desc-en-${product.slug}`}
+              value={descriptionEn}
+              onChange={(e) => setDescriptionEn(e.target.value)}
+              rows={3}
+              className={affInputCls}
+            />
+          </div>
+          <div>
+            <label htmlFor={`aff-imp-price-usd-${product.slug}`} className={affLabelCls}>
+              Preço em dólar (US$)
+            </label>
+            <input
+              id={`aff-imp-price-usd-${product.slug}`}
+              value={priceUsd}
+              onChange={(e) => setPriceUsd(e.target.value)}
+              inputMode="decimal"
+              placeholder="Ex.: 25.98"
+              className={`${affInputCls} max-w-[160px]`}
+            />
+            <p className="mt-1 text-xs text-[var(--dim)]">Vazio/zero = converter do preço em R$ pela taxa do dólar da loja.</p>
+          </div>
+        </div>
       </div>
 
       <div className="mt-4 space-y-4 rounded-xl bg-[var(--space-surface-alt)] p-4">
@@ -926,7 +1022,7 @@ function AffiliateImportSection({
   const { t } = useLocale();
   const queryClient = useQueryClient();
   const [url, setUrl] = useState("");
-  const [market, setMarket] = useState<"br" | "intl" | "both">("br");
+  const [market, setMarket] = useState<"br" | "intl" | "both">("both");
   const [language, setLanguage] = useState<"auto" | "en" | "es">("auto");
   const [msg, setMsg] = useState("");
   const imp = useMutation({

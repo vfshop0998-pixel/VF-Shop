@@ -2330,7 +2330,7 @@ function ManualProductForm({ pin }: { pin: string }) {
   const [descriptionImage, setDescriptionImage] = useState("");
   const [beforeUrl, setBeforeUrl] = useState("");
   const [afterUrl, setAfterUrl] = useState("");
-  const [market, setMarket] = useState<"br" | "intl" | "both">("br");
+  const [market, setMarket] = useState<"br" | "intl" | "both">("both");
   const [language, setLanguage] = useState<"auto" | "en" | "es">("auto");
   const [msg, setMsg] = useState("");
   const create = useMutation({
@@ -2469,6 +2469,12 @@ function ImportedDraftEditor({ pin, product }: { pin: string; product: ImportedA
   const [title, setTitle] = useState(product.title);
   const [price, setPrice] = useState(String(product.priceCents / 100));
   const [description, setDescription] = useState(product.description);
+  // Página em inglês do rascunho (gerada na importação, editável aqui).
+  const [titleEn, setTitleEn] = useState(product.titleEn ?? "");
+  const [descriptionEn, setDescriptionEn] = useState(product.descriptionEn ?? "");
+  const [priceUsd, setPriceUsd] = useState(
+    product.priceUsdCents > 0 ? String(product.priceUsdCents / 100) : "",
+  );
   const [photos, setPhotos] = useState<string[]>(product.photos);
   const [market, setMarket] = useState<"br" | "intl" | "both">(
     product.market === "intl" || product.market === "both" ? product.market : "br",
@@ -2488,6 +2494,10 @@ function ImportedDraftEditor({ pin, product }: { pin: string; product: ImportedA
         photos: photos.filter((u) => u.trim().length > 0),
         market,
         language,
+        titleEn: titleEn.trim(),
+        descriptionEn: descriptionEn.trim(),
+        priceUsdCents:
+          Math.round(Number(priceUsd.replace(",", ".")) * 100) || 0,
       }),
     onSuccess: () => {
       setMsg("Rascunho atualizado.");
@@ -2538,6 +2548,28 @@ function ImportedDraftEditor({ pin, product }: { pin: string; product: ImportedA
             <label htmlFor={`draft-desc-${product.id}`} className={labelCls}>Descrição</label>
             <textarea id={`draft-desc-${product.id}`} value={description} onChange={(e) => setDescription(e.target.value)} rows={3} className={inputCls} />
           </div>
+          <div className="rounded-xl border border-[var(--border)] p-3">
+            <p className="text-sm font-extrabold">Página em inglês (vender na gringa)</p>
+            <p className="mt-0.5 text-xs text-[var(--dim)]">
+              Gerada na importação. Revise a tradução e o preço em dólar —
+              visitante de fora do Brasil vê esta versão, com PayPal.
+            </p>
+            <div className="mt-2 space-y-3">
+              <div>
+                <label htmlFor={`draft-title-en-${product.id}`} className={labelCls}>Título em inglês</label>
+                <input id={`draft-title-en-${product.id}`} value={titleEn} onChange={(e) => setTitleEn(e.target.value)} className={inputCls} />
+              </div>
+              <div>
+                <label htmlFor={`draft-desc-en-${product.id}`} className={labelCls}>Descrição em inglês</label>
+                <textarea id={`draft-desc-en-${product.id}`} value={descriptionEn} onChange={(e) => setDescriptionEn(e.target.value)} rows={3} className={inputCls} />
+              </div>
+              <div>
+                <label htmlFor={`draft-price-usd-${product.id}`} className={labelCls}>Preço em dólar (US$)</label>
+                <input id={`draft-price-usd-${product.id}`} value={priceUsd} onChange={(e) => setPriceUsd(e.target.value)} inputMode="decimal" placeholder="Ex.: 25.98" className={`${inputCls} max-w-[160px]`} />
+                <p className="mt-1 text-xs text-[var(--dim)]">Vazio/zero = converter do preço em R$ pela taxa do dólar do Admin.</p>
+              </div>
+            </div>
+          </div>
           <div>
             <span className={labelCls}>Fotos ({photos.length})</span>
             <ImageListEditor pin={pin} values={photos} onChange={setPhotos} idPrefix={`draft-photos-${product.id}`} />
@@ -2566,7 +2598,7 @@ function ImportsPanel({ pin }: { pin: string }) {
   const [msg, setMsg] = useState("");
   // Mercado e idioma da importação: decidem em qual vitrine o produto
   // aparece e em que idioma sai a página de vendas dele.
-  const [impMarket, setImpMarket] = useState<"br" | "intl" | "both">("br");
+  const [impMarket, setImpMarket] = useState<"br" | "intl" | "both">("both");
   const [impLanguage, setImpLanguage] = useState<"auto" | "en" | "es">("auto");
   const list = useQuery({
     queryKey: ["admin-imported", pin],
@@ -2799,6 +2831,16 @@ function CatalogRowEditor({ pin, product, index, total }: { pin: string; product
   const [editing, setEditing] = useState(false);
   const [subtitle, setSubtitle] = useState(product.subtitle);
   const [description, setDescription] = useState(product.description);
+  // Página em inglês (gerada na importação, editável aqui) + preço em dólar.
+  const [titleEn, setTitleEn] = useState(product.titleEn ?? "");
+  const [subtitleEn, setSubtitleEn] = useState(product.subtitleEn ?? "");
+  const [descriptionEn, setDescriptionEn] = useState(product.descriptionEn ?? "");
+  const [priceUsd, setPriceUsd] = useState(
+    product.priceUsdCents > 0 ? String(product.priceUsdCents / 100) : "",
+  );
+  const [compareAtUsd, setCompareAtUsd] = useState(
+    product.compareAtUsdCents > 0 ? String(product.compareAtUsdCents / 100) : "",
+  );
   const [photos, setPhotos] = useState<string[]>(product.photos);
   const [descriptionImage, setDescriptionImage] = useState(product.descriptionImage);
   const [beforeUrl, setBeforeUrl] = useState(product.beforeAfter?.before ?? "");
@@ -2853,6 +2895,13 @@ function CatalogRowEditor({ pin, product, index, total }: { pin: string; product
     setLanguage(product.language === "en" || product.language === "es" ? product.language : "auto");
     setSubtitle(product.subtitle);
     setDescription(product.description);
+    setTitleEn(product.titleEn ?? "");
+    setSubtitleEn(product.subtitleEn ?? "");
+    setDescriptionEn(product.descriptionEn ?? "");
+    setPriceUsd(product.priceUsdCents > 0 ? String(product.priceUsdCents / 100) : "");
+    setCompareAtUsd(
+      product.compareAtUsdCents > 0 ? String(product.compareAtUsdCents / 100) : "",
+    );
     setPhotos(product.photos);
     setDescriptionImage(product.descriptionImage);
     setBeforeUrl(product.beforeAfter?.before ?? "");
@@ -2904,6 +2953,13 @@ function CatalogRowEditor({ pin, product, index, total }: { pin: string; product
         language,
         subtitle: subtitle.trim(),
         description: description.trim(),
+        titleEn: titleEn.trim(),
+        subtitleEn: subtitleEn.trim(),
+        descriptionEn: descriptionEn.trim(),
+        priceUsdCents:
+          Math.round(Number(priceUsd.replace(",", ".")) * 100) || 0,
+        compareAtUsdCents:
+          Math.round(Number(compareAtUsd.replace(",", ".")) * 100) || 0,
         photos: photos.filter((u) => u.trim().length > 0),
         descriptionImage: descriptionImage.trim(),
         beforeAfter:
@@ -3093,6 +3149,39 @@ function CatalogRowEditor({ pin, product, index, total }: { pin: string; product
           <div>
             <label htmlFor={`cat-desc-${product.id}`} className={labelCls}>{t("admin.catDescription")}</label>
             <textarea id={`cat-desc-${product.id}`} value={description} onChange={(e) => setDescription(e.target.value)} rows={4} className={inputCls} />
+          </div>
+          <div className="rounded-xl border border-[var(--border)] p-3">
+            <p className="text-sm font-extrabold">Página em inglês (vender na gringa)</p>
+            <p className="mt-0.5 text-xs text-[var(--dim)]">
+              Visitante de fora do Brasil vê esta versão, com preço em dólar
+              e PayPal. Características, variações e blocos em inglês foram
+              gerados na importação junto com estes textos.
+            </p>
+            <div className="mt-2 space-y-3">
+              <div>
+                <label htmlFor={`cat-title-en-${product.id}`} className={labelCls}>Título em inglês</label>
+                <input id={`cat-title-en-${product.id}`} value={titleEn} onChange={(e) => setTitleEn(e.target.value)} className={inputCls} />
+              </div>
+              <div>
+                <label htmlFor={`cat-sub-en-${product.id}`} className={labelCls}>Subtítulo em inglês</label>
+                <input id={`cat-sub-en-${product.id}`} value={subtitleEn} onChange={(e) => setSubtitleEn(e.target.value)} className={inputCls} />
+              </div>
+              <div>
+                <label htmlFor={`cat-desc-en-${product.id}`} className={labelCls}>Descrição em inglês</label>
+                <textarea id={`cat-desc-en-${product.id}`} value={descriptionEn} onChange={(e) => setDescriptionEn(e.target.value)} rows={4} className={inputCls} />
+              </div>
+              <div className="flex flex-wrap gap-3">
+                <div>
+                  <label htmlFor={`cat-price-usd-${product.id}`} className={labelCls}>Preço em dólar (US$)</label>
+                  <input id={`cat-price-usd-${product.id}`} value={priceUsd} onChange={(e) => setPriceUsd(e.target.value)} inputMode="decimal" placeholder="Ex.: 25.98" className={`${inputCls} max-w-[150px]`} />
+                </div>
+                <div>
+                  <label htmlFor={`cat-compare-usd-${product.id}`} className={labelCls}>Preço “de” em dólar (US$)</label>
+                  <input id={`cat-compare-usd-${product.id}`} value={compareAtUsd} onChange={(e) => setCompareAtUsd(e.target.value)} inputMode="decimal" placeholder="Ex.: 49.98" className={`${inputCls} max-w-[170px]`} />
+                </div>
+              </div>
+              <p className="text-xs text-[var(--dim)]">Preço em dólar vazio/zero = converter do preço em R$ pela taxa do dólar do Admin.</p>
+            </div>
           </div>
           <div>
             <span className={labelCls}>{t("admin.catPhotos")} ({photos.length})</span>
