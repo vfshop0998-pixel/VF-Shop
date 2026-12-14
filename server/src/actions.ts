@@ -2105,6 +2105,14 @@ function extractSpecTables(html: string): SpecItem[] {
     const l = decodeEntities(label.replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
     const v = decodeEntities(value.replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
     if (!l || !v || l.length > 80 || v.length > 200) return;
+    // Rodapé do AliExpress usa <dl> para links do site — não é
+    // característica do produto.
+    if (
+      /^(aliexpress multi-language sites|browse by category|alibaba group)$/i.test(
+        l,
+      )
+    )
+      return;
     const key = `${l.toLowerCase()}|${v.toLowerCase()}`;
     if (seen.has(key)) return;
     seen.add(key);
@@ -2125,7 +2133,7 @@ function extractSpecTables(html: string): SpecItem[] {
   return specs;
 }
 
-function parseProductPage(html: string, pageUrl: string) {
+export function parseProductPage(html: string, pageUrl: string) {
   const notes: string[] = [];
   const jsonLd = extractJsonLdProducts(html);
   const productLd = jsonLd[0] ?? null;
@@ -2141,6 +2149,12 @@ function parseProductPage(html: string, pageUrl: string) {
     const m = html.match(/<title[^>]*>([^<]+)<\/title>/i);
     if (m?.[1]) title = decodeEntities(m[1]);
   }
+  // O og:title do AliExpress vem com sufixo da loja (ex.: "... -
+  // AliExpress 66") — limpa o sufixo, mantendo o título do produto.
+  const cleanedTitle = title
+    .replace(/\s*[-|–—]\s*AliExpress(?:\s+\d+)?\s*$/i, "")
+    .trim();
+  if (cleanedTitle) title = cleanedTitle;
   if (!title) notes.push("título não encontrado na página");
   // Description — JSON-LD primeiro (é a descrição do produto, não o
   // slogan do site), depois os metadados.
@@ -2183,6 +2197,20 @@ function parseProductPage(html: string, pageUrl: string) {
   }
   const ogImage = extractMeta(html, "og:image");
   if (ogImage) pushPhoto(ogImage);
+  // Casca vazia do AliExpress (window.runParams = {}): mesmo sem os
+  // dados completos, a página traz a lista de fotos do produto em
+  // "imagePathList" — aproveita todas, sem duplicar. Preço, descrição,
+  // características e avaliações NÃO vêm nessa casca e nada é inventado.
+  const imageListRe = /"imagePathList"\s*:\s*\[([^\]]*)\]/g;
+  let ilm: RegExpExecArray | null;
+  while ((ilm = imageListRe.exec(html)) !== null) {
+    const urlRe = /"(https?:\/\/[^"]+|\/\/[^"]+)"/g;
+    let um: RegExpExecArray | null;
+    while ((um = urlRe.exec(ilm[1] ?? "")) !== null) {
+      const raw = um[1] ?? "";
+      pushPhoto(raw.startsWith("//") ? `https:${raw}` : raw);
+    }
+  }
   const imgRe = /<img[^>]+(?:src|data-src|data-lazy-src|data-zoom-image)=["']([^"']+)["']/gi;
   let im: RegExpExecArray | null;
   while ((im = imgRe.exec(html)) !== null) {
@@ -2394,14 +2422,24 @@ const BLOCKED_PAGE_MARKERS = [
 /** Página vazia, de verificação anti-robô ou de login = bloqueada, sem dados. */
 export function isBlockedProductHtml(html: string, pageUrl: string): boolean {
   if (!html || html.trim().length < 200) return true;
-  const lower = html.toLowerCase();
-  if (BLOCKED_PAGE_MARKERS.some((m) => lower.includes(m))) return true;
   try {
     if (new URL(pageUrl).hostname.toLowerCase().startsWith("login."))
       return true;
   } catch {
     /* URL inválida: não bloqueia por isso */
   }
+  // Página de produto normal do AliExpress traz os scripts de
+  // sincronização de cookies/login embutidos (sync_cookie_read,
+  // login.aliexpress.com) — isso NÃO é bloqueio. Se a página traz
+  // dados do produto (og:title ou a lista de fotos imagePathList),
+  // ela é aproveitável mesmo citando esses marcadores; bloqueio de
+  // verdade (captcha, verificação, login) não traz dado nenhum.
+  const hasProductData =
+    extractMeta(html, "og:title").length > 0 ||
+    /"imagePathList"\s*:\s*\[\s*"/.test(html);
+  if (hasProductData) return false;
+  const lower = html.toLowerCase();
+  if (BLOCKED_PAGE_MARKERS.some((m) => lower.includes(m))) return true;
   return false;
 }
 
@@ -2845,7 +2883,7 @@ type FetchedSupplierProduct = {
   note: string;
 };
 
-async function fetchSupplierProduct(
+export async function fetchSupplierProduct(
   s: StoreSettings,
   url: string,
   market: "br" | "intl" | "both",
@@ -2882,22 +2920,24 @@ async function fetchSupplierProduct(
       language,
     );
   }
-  // 2) Página final do produto. Se ela veio bloqueada (anti-robô) e
-  // temos o ID do produto, tenta a versão móvel, que é mais leve.
+  // 2) Página final do produto. Se ela veio bloqueada/vazia (a cadeia
+  // de redirecionamentos às vezes morre no passo de sincronização de
+  // cookies do AliExpress) e temos o ID do produto, tenta a URL
+  // canônica do produto e depois a versão móvel, que é mais leve.
   let html = resolved.blocked ? "" : resolved.html;
   let pageUrl = finalUrl;
-  if (
-    !apiProduct &&
-    resolved.blocked &&
-    productId &&
-    isAliExpress
-  ) {
-    const mobile = await resolveImportUrl(
+  if (!apiProduct && !html && productId && isAliExpress) {
+    for (const candidate of [
+      `https://www.aliexpress.com/item/${productId}.html`,
       `https://m.aliexpress.com/item/${productId}.html`,
-    );
-    if (!mobile.blocked && mobile.html) {
-      html = mobile.html;
-      pageUrl = mobile.finalUrl;
+    ]) {
+      if (candidate === finalUrl) continue;
+      const retry = await resolveImportUrl(candidate);
+      if (!retry.blocked && retry.html) {
+        html = retry.html;
+        pageUrl = retry.finalUrl;
+        break;
+      }
     }
   }
   const parsed = html
@@ -2947,6 +2987,14 @@ async function fetchSupplierProduct(
     if (apiProduct.rating) parsed.rating = apiProduct.rating;
   }
   const supplier = detectSupplier(finalUrl);
+  // Casca vazia do AliExpress: vieram título e/ou fotos, mas sem preço
+  // (o resto só carrega no navegador de uma pessoa). A nota diz o que
+  // veio e o que completar à mão — nada de "bloqueou a leitura".
+  const partialAliExpress =
+    isAliExpress &&
+    !apiProduct &&
+    parsed.priceCents === 0 &&
+    (parsed.title.length > 0 || parsed.photos.length > 0);
   const noteParts: string[] = [];
   if (finalUrl !== url) {
     noteParts.push(
@@ -2957,8 +3005,23 @@ async function fetchSupplierProduct(
   }
   if (apiProduct)
     noteParts.push("importado pela API oficial do AliExpress");
-  if (parsed.notes.length > 0) noteParts.push(...parsed.notes);
-  if (parsed.photos.length > 0)
+  if (!partialAliExpress && parsed.notes.length > 0)
+    noteParts.push(...parsed.notes);
+  if (partialAliExpress) {
+    const veio: string[] = [];
+    if (parsed.title) veio.push("o título");
+    if (parsed.photos.length > 0)
+      veio.push(`${parsed.photos.length} foto(s)`);
+    const falta: string[] = ["o preço"];
+    if (!parsed.description) falta.push("a descrição");
+    noteParts.push(
+      `O AliExpress só liberou ${veio.join(" e ")} desta página — o restante só carrega no navegador. Complete ${falta.join(" e ")} à mão ${opts.editorHint} antes de publicar (o produto fica com "Preço em definição" até o preço ser preenchido). ` +
+        (opts.canConfigureApiKeys
+          ? "Com as chaves da API oficial do AliExpress configuradas em Produto & Loja → Fornecedores, a importação vem completa."
+          : "Com as chaves da API oficial do AliExpress configuradas pelo dono da loja, a importação vem completa."),
+    );
+  }
+  if (!partialAliExpress && parsed.photos.length > 0)
     noteParts.push(`${parsed.photos.length} foto(s) importada(s)`);
   if (parsed.reviewsCount > 0)
     noteParts.push(
