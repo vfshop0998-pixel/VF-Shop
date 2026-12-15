@@ -30,6 +30,7 @@ import {
   type VisualCaps,
   type VisualProductData,
 } from "./VisualEditor";
+import { AssistantBox } from "./AssistantBox";
 
 /** Editor visual do afiliado: os mesmos blocos do dono, sem mercado/
  * comissão (isso é do Flavio). Só a cópia dele muda. */
@@ -1682,7 +1683,9 @@ export function AffiliatePage({ initialCode }: { initialCode: string }) {
               )}
             </section>
 
-            <section className="grid grid-cols-2 gap-3 sm:grid-cols-3" aria-label={t("aff.statsAria")}>
+<AssistantBox affiliateCode={aff.code} />
+
+                        <section className="grid grid-cols-2 gap-3 sm:grid-cols-3" aria-label={t("aff.statsAria")}>
               {[
                 { icon: MousePointerClick, label: t("aff.statClicks"), value: String(aff.clicks) },
                 { icon: ShoppingBag, label: t("aff.statSales"), value: String(panel.data.totals.salesCount) },

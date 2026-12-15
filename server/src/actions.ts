@@ -5364,6 +5364,1266 @@ export async function fetchSupplierProduct(
   };
 }
 
+// ---------------------------------------------------------------------------
+// Assistente de comandos da loja (2026-12-15, pedido do Flavio)
+// ---------------------------------------------------------------------------
+// Um campozinho de prompt dentro da loja — no Admin (dono) e no painel
+// do afiliado — que entende comandos em português e executa usando as
+// funções que a loja já tem: importador clonador, avaliações, preços,
+// ofertas editáveis e categorias de nicho. NÃO é uma IA externa e não
+// usa chave nenhuma: é um interpretador de comandos da própria loja.
+//
+// Limite importante: o assistente NÃO inventa avaliações de clientes
+// fictícias como se fossem reais. Ele importa avaliações reais de um
+// link (descartando as que citam a loja de origem, como o importador
+// já faz), organiza e data as avaliações importadas/reais que já
+// existem no produto. Pedido de avaliações sem link nem fonte recebe
+// de volta o pedido do link, sem depoimento inventado.
+//
+// Segurança: comando do dono (PIN) afeta a loja; comando do afiliado
+// (código dele) só afeta a cópia e os produtos dele — nunca a vitrine
+// do dono nem outro afiliado. Apagar produto ou avaliações em massa
+// exige confirmação explícita no painel (confirm = true).
+
+const assistantResultShape = z.object({
+  ok: z.boolean(),
+  status: z.enum(["done", "needs_info", "needs_confirmation"]),
+  message: z.string(),
+  details: z.array(z.string()),
+  examples: z.array(z.string()),
+});
+type AssistantResult = z.infer<typeof assistantResultShape>;
+type AssistantActor =
+  | { kind: "owner" }
+  | { kind: "affiliate"; code: string };
+
+const ASSISTANT_EXAMPLES_OWNER = [
+  "importa esse produto https://exemplo.com/produto",
+  "importa as avaliações desse link https://exemplo.com/produto para o depilador",
+  "organiza as avaliações do depilador com as mais recentes em cima e as antigas embaixo",
+  "coloca o preço da escova em 119,90",
+  "muda a oferta para Oferta Relâmpago até às 22h",
+  "coloca o depilador em Beleza e Cuidados",
+  "publica o depilador",
+];
+const ASSISTANT_EXAMPLES_AFFILIATE = [
+  "importa esse produto https://exemplo.com/produto",
+  "importa as avaliações desse link https://exemplo.com/produto para o meu depilador",
+  "organiza as avaliações do meu depilador com as mais recentes em cima",
+  "coloca o meu preço da escova em 139,90",
+  "coloca o depilador em Beleza e Cuidados na minha cópia",
+];
+
+function assistantDone(message: string, details: string[] = []): AssistantResult {
+  return { ok: true, status: "done", message, details, examples: [] };
+}
+function assistantNeeds(
+  message: string,
+  examples: string[],
+  details: string[] = [],
+): AssistantResult {
+  return { ok: false, status: "needs_info", message, details, examples };
+}
+function assistantConfirm(message: string, details: string[] = []): AssistantResult {
+  return { ok: false, status: "needs_confirmation", message, details, examples: [] };
+}
+
+const normCmd = (v: string): string =>
+  normalizeCategoryText(v).replace(/\s+/g, " ").trim();
+
+function extractCommandUrl(command: string): string {
+  const m = command.match(/https?:\/\/[^\s"'<>]+/i);
+  if (!m) return "";
+  return m[0].replace(/[).,;:!?]+$/, "");
+}
+
+/** Valor em reais citado no comando ("119,90", "R$ 1.299,90", "119 reais"). */
+function parseCommandMoneyCents(command: string): number {
+  const text = command.replace(/https?:\/\/[^\s]+/gi, " ");
+  const matches = [
+    ...text.matchAll(
+      /(r\$\s*)?(\d{1,3}(?:\.\d{3})+,\d{1,2}|\d+,\d{1,2}|\d+\.\d{2}|\d+)(\s*reais)?/gi,
+    ),
+  ];
+  let best = 0;
+  for (const m of matches) {
+    const raw = m[2] ?? "";
+    const strong = Boolean(m[1] || m[3] || /[.,]/.test(raw));
+    if (!strong && best > 0) continue;
+    const value = Number(raw.replace(/\.(?=\d{3}\b)/g, "").replace(",", "."));
+    if (Number.isFinite(value) && value > 0) best = Math.round(value * 100);
+  }
+  return best;
+}
+
+/** Valor citado com cara de preço (R$, centavos ou "reais") — número
+ * solto no título ("5 em 1") não conta como preço. */
+function commandHasStrongMoney(command: string): boolean {
+  return /(r\$\s*\d|\d+[.,]\d{1,2}\b|\d+\s*reais\b)/i.test(command);
+}
+
+function dateKeyAddDays(key: string, days: number): string {
+  const d = new Date(`${key}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+function dateKeyBR(key: string): string {
+  const [y, m, d] = key.split("-");
+  return d && m && y ? `${d}/${m}/${y}` : key;
+}
+function parseReviewDateKey(raw: string): string {
+  const iso = raw.match(/(\d{4})-(\d{2})-(\d{2})/);
+  if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
+  const br = raw.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (br) {
+    return `${br[3]}-${(br[2] ?? "").padStart(2, "0")}-${(br[1] ?? "").padStart(2, "0")}`;
+  }
+  return "";
+}
+
+/** Organiza avaliações reais já existentes: mais recentes em cima,
+ * antigas embaixo, datas redistribuídas de hoje para trás (uma por
+ * dia). Não cria nem altera texto nenhum. Com `spreadMedia`, as
+ * avaliações com foto/vídeo são espalhadas perto do topo. */
+function organizeReviewList(
+  reviews: ImportedReview[],
+  spreadMedia: boolean,
+): ImportedReview[] {
+  const dated = reviews.filter((r) => parseReviewDateKey(r.date)).length;
+  let ordered = [...reviews];
+  if (dated >= 2) {
+    ordered = ordered
+      .map((r, i) => ({ r, i, key: parseReviewDateKey(r.date) }))
+      .sort((a, b) =>
+        a.key && b.key
+          ? b.key.localeCompare(a.key) || a.i - b.i
+          : a.key
+            ? -1
+            : b.key
+              ? 1
+              : a.i - b.i,
+      )
+      .map((x) => x.r);
+  }
+  if (spreadMedia) {
+    const media = ordered.filter((r) => r.photoUrl || r.videoUrl);
+    const text = ordered.filter((r) => !r.photoUrl && !r.videoUrl);
+    if (media.length > 0 && text.length > 0) {
+      const merged: ImportedReview[] = [];
+      let mi = 0;
+      let ti = 0;
+      while (mi < media.length || ti < text.length) {
+        if (mi < media.length) merged.push(media[mi++] as ImportedReview);
+        for (let k = 0; k < 3 && ti < text.length; k++) {
+          merged.push(text[ti++] as ImportedReview);
+        }
+      }
+      ordered = merged;
+    }
+  }
+  const today = dayKeySP(new Date());
+  return ordered.map((r, i) => ({ ...r, date: dateKeyAddDays(today, -i) }));
+}
+
+type AssistantTarget = {
+  kind: "main" | "catalog" | "draft" | "affiliateImport" | "affiliateCopy";
+  id: number;
+  slug: string;
+  title: string;
+  active: boolean;
+};
+
+const TITLE_STOPWORDS = new Set([
+  "de", "da", "do", "das", "dos", "em", "para", "com", "sem", "uma",
+  "um", "o", "a", "e", "no", "na", "por", "que", "seu", "sua",
+]);
+function titleTokens(title: string): string[] {
+  return normCmd(title)
+    .replace(/[^a-z0-9 ]/g, " ")
+    .split(" ")
+    .filter((w) => w.length >= 3 && !TITLE_STOPWORDS.has(w));
+}
+
+/** Casa o produto citado no comando pelo nome (ex.: "depilador",
+ * "escova"). Ambíguo ou não encontrado devolve o motivo, sem chutar. */
+function matchAssistantTarget(
+  targets: AssistantTarget[],
+  commandNorm: string,
+): { target: AssistantTarget } | { error: string; candidates: string[] } {
+  const cleanCommand = commandNorm.replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ");
+  const scored = targets
+    .map((t) => {
+      const tokens = [...new Set(titleTokens(t.title))];
+      const hits = tokens.filter((w) =>
+        new RegExp(`(^| )${w}( |$)`).test(` ${cleanCommand} `),
+      );
+      let score = hits.length;
+      if (t.slug && cleanCommand.includes(t.slug.replace(/-/g, " "))) score += 3;
+      if (t.kind === "main" && /\bescova\b/.test(cleanCommand)) score += 2;
+      const longest = hits.reduce((m, w) => Math.max(m, w.length), 0);
+      return { t, score, longest, ratio: tokens.length ? hits.length / tokens.length : 0 };
+    })
+    .filter((x) => x.score > 0 && (x.score >= 2 || x.longest >= 5))
+    .sort((a, b) => b.score - a.score || b.ratio - a.ratio);
+  const top = scored[0];
+  if (!top) {
+    return {
+      error:
+        "Não achei esse produto pelo nome citado. Confira o nome ou cite uma palavra bem própria dele (ex.: “depilador”, “escova”).",
+      candidates: targets.slice(0, 8).map((t) => t.title),
+    };
+  }
+  const second = scored[1];
+  if (
+    second &&
+    second.score === top.score &&
+    Math.abs(second.ratio - top.ratio) < 0.34 &&
+    second.t.title !== top.t.title
+  ) {
+    return {
+      error:
+        "Achei mais de um produto com esse nome. Repita o comando citando o título mais completo de um deles:",
+      candidates: scored.slice(0, 4).map((x) => x.t.title),
+    };
+  }
+  return { target: top.t };
+}
+
+async function assistantTargets(
+  ctx: Ctx,
+  s: StoreSettings,
+  actor: AssistantActor,
+): Promise<AssistantTarget[]> {
+  const db = ctx.db<typeof schema>();
+  if (actor.kind === "affiliate") {
+    const own = await db
+      .select()
+      .from(schema.affiliateImports)
+      .where(eq(schema.affiliateImports.affiliateCode, actor.code))
+      .limit(100);
+    const sellable = await listSellableProducts(ctx, s, false);
+    return [
+      ...own.map((r) => ({
+        kind: "affiliateImport" as const,
+        id: r.id,
+        slug: r.slug,
+        title: r.title,
+        active: true,
+      })),
+      ...sellable.map((p) => ({
+        kind: "affiliateCopy" as const,
+        id: 0,
+        slug: p.slug,
+        title: p.title,
+        active: true,
+      })),
+    ];
+  }
+  const catalog = await db
+    .select()
+    .from(schema.catalogProducts)
+    .orderBy(schema.catalogProducts.sortOrder, desc(schema.catalogProducts.id))
+    .limit(200);
+  const drafts = await db
+    .select()
+    .from(schema.importedProducts)
+    .orderBy(desc(schema.importedProducts.id))
+    .limit(100);
+  return [
+    {
+      kind: "main",
+      id: 0,
+      slug: MAIN_PRODUCT_SLUG,
+      title: s.productTitle,
+      active: true,
+    },
+    ...catalog.map((r) => ({
+      kind: "catalog" as const,
+      id: r.id,
+      slug: r.slug,
+      title: r.title,
+      active: r.active === 1,
+    })),
+    // Rascunho já publicado é editado pelo produto da vitrine, não
+    // pelo rascunho — fora da lista para não gerar ambiguidade.
+    ...drafts
+      .filter((r) => r.status !== "publicado")
+      .map((r) => ({
+        kind: "draft" as const,
+        id: r.id,
+        slug: "",
+        title: r.title,
+        active: false,
+      })),
+  ];
+}
+
+/** Grava campos na cópia do afiliado preservando o resto do que ele
+ * já personalizou. Só a linha (código dele, slug) é tocada. */
+async function upsertAffiliateCopy(
+  ctx: Ctx,
+  code: string,
+  slug: string,
+  patch: {
+    customPriceCents?: number | null;
+    customCategory?: string;
+    customImportedReviews?: ImportedReview[];
+  },
+): Promise<void> {
+  const db = ctx.db<typeof schema>();
+  const rows = await db
+    .select()
+    .from(schema.affiliateProducts)
+    .where(
+      and(
+        eq(schema.affiliateProducts.affiliateCode, code),
+        eq(schema.affiliateProducts.productSlug, slug),
+      ),
+    )
+    .limit(1);
+  const found = rows[0];
+  const values = {
+    affiliateCode: code,
+    productSlug: slug,
+    customTitle: found?.customTitle ?? "",
+    customDescription: found?.customDescription ?? "",
+    customTitleEn: found?.customTitleEn ?? "",
+    customDescriptionEn: found?.customDescriptionEn ?? "",
+    customPriceCents:
+      patch.customPriceCents !== undefined
+        ? patch.customPriceCents
+        : (found?.customPriceCents ?? null),
+    customPhotos: found?.customPhotos ?? "[]",
+    customDescriptionImage: found?.customDescriptionImage ?? "",
+    customBeforeAfter: found?.customBeforeAfter ?? "",
+    customSubtitle: found?.customSubtitle ?? "",
+    customSubtitleEn: found?.customSubtitleEn ?? "",
+    customCompareAtCents: found?.customCompareAtCents ?? null,
+    customPriceUsdCents: found?.customPriceUsdCents ?? null,
+    customCompareAtUsdCents: found?.customCompareAtUsdCents ?? null,
+    customVideoUrl: found?.customVideoUrl ?? "",
+    customBadges: found?.customBadges ?? "[]",
+    customCategory:
+      patch.customCategory !== undefined
+        ? patch.customCategory
+        : (found?.customCategory ?? ""),
+    customSpecs: found?.customSpecs ?? "[]",
+    customSpecsEn: found?.customSpecsEn ?? "[]",
+    customVariations: found?.customVariations ?? "[]",
+    customVariationsEn: found?.customVariationsEn ?? "[]",
+    customDescriptionBlocks: found?.customDescriptionBlocks ?? "[]",
+    customDescriptionBlocksEn: found?.customDescriptionBlocksEn ?? "[]",
+    customImportedReviews:
+      patch.customImportedReviews !== undefined
+        ? JSON.stringify(patch.customImportedReviews.slice(0, 50))
+        : (found?.customImportedReviews ?? "[]"),
+    customQuantityTiers: found?.customQuantityTiers ?? "[]",
+    customFreeShipping: found?.customFreeShipping ?? "",
+    updatedAt: new Date(),
+  };
+  if (found) {
+    await db
+      .update(schema.affiliateProducts)
+      .set(values)
+      .where(eq(schema.affiliateProducts.id, found.id));
+  } else {
+    await db.insert(schema.affiliateProducts).values(values);
+  }
+}
+
+/** Avaliações atuais do alvo (lista importada; a escova usa a tabela). */
+async function assistantTargetReviews(
+  ctx: Ctx,
+  actor: AssistantActor,
+  target: AssistantTarget,
+): Promise<ImportedReview[]> {
+  const db = ctx.db<typeof schema>();
+  if (target.kind === "catalog") {
+    const rows = await db
+      .select()
+      .from(schema.catalogProducts)
+      .where(eq(schema.catalogProducts.id, target.id))
+      .limit(1);
+    return parseJsonList(rows[0]?.importedReviews ?? "[]", isImportedReview);
+  }
+  if (target.kind === "draft") {
+    const rows = await db
+      .select()
+      .from(schema.importedProducts)
+      .where(eq(schema.importedProducts.id, target.id))
+      .limit(1);
+    return parseJsonList(rows[0]?.importedReviews ?? "[]", isImportedReview);
+  }
+  if (target.kind === "affiliateImport" && actor.kind === "affiliate") {
+    const rows = await db
+      .select()
+      .from(schema.affiliateImports)
+      .where(
+        and(
+          eq(schema.affiliateImports.id, target.id),
+          eq(schema.affiliateImports.affiliateCode, actor.code),
+        ),
+      )
+      .limit(1);
+    return parseJsonList(rows[0]?.importedReviews ?? "[]", isImportedReview);
+  }
+  if (target.kind === "affiliateCopy" && actor.kind === "affiliate") {
+    const overrides = await loadAffiliateOverrides(ctx, actor.code);
+    const custom = overrides.get(target.slug)?.customImportedReviews ?? [];
+    if (custom.length > 0) return custom;
+    const catalog = await db
+      .select()
+      .from(schema.catalogProducts)
+      .where(eq(schema.catalogProducts.slug, target.slug))
+      .limit(1);
+    return parseJsonList(catalog[0]?.importedReviews ?? "[]", isImportedReview);
+  }
+  return [];
+}
+
+async function assistantSaveTargetReviews(
+  ctx: Ctx,
+  actor: AssistantActor,
+  target: AssistantTarget,
+  reviews: ImportedReview[],
+): Promise<void> {
+  const db = ctx.db<typeof schema>();
+  const json = JSON.stringify(reviews.slice(0, 50));
+  if (target.kind === "catalog") {
+    await db
+      .update(schema.catalogProducts)
+      .set({ importedReviews: json })
+      .where(eq(schema.catalogProducts.id, target.id));
+  } else if (target.kind === "draft") {
+    await db
+      .update(schema.importedProducts)
+      .set({ importedReviews: json })
+      .where(eq(schema.importedProducts.id, target.id));
+  } else if (target.kind === "affiliateImport" && actor.kind === "affiliate") {
+    await db
+      .update(schema.affiliateImports)
+      .set({ importedReviews: json })
+      .where(
+        and(
+          eq(schema.affiliateImports.id, target.id),
+          eq(schema.affiliateImports.affiliateCode, actor.code),
+        ),
+      );
+  } else if (target.kind === "affiliateCopy" && actor.kind === "affiliate") {
+    await upsertAffiliateCopy(ctx, actor.code, target.slug, {
+      customImportedReviews: reviews,
+    });
+  }
+}
+
+async function runAssistantCommand(
+  ctx: Ctx,
+  actor: AssistantActor,
+  rawCommand: string,
+  confirm: boolean,
+): Promise<AssistantResult> {
+  const s = await loadSettings(ctx);
+  const db = ctx.db<typeof schema>();
+  const command = rawCommand.trim();
+  const norm = normCmd(command);
+  const url = extractCommandUrl(command);
+  const examples =
+    actor.kind === "owner"
+      ? ASSISTANT_EXAMPLES_OWNER
+      : ASSISTANT_EXAMPLES_AFFILIATE;
+  const targets = await assistantTargets(ctx, s, actor);
+  const matchOrAsk = (text: string) => matchAssistantTarget(targets, text);
+
+  // ---- Ajuda -------------------------------------------------------------
+  if (/^(ajuda|help|o que voce (faz|consegue)|comandos)\b/.test(norm)) {
+    return assistantDone(
+      "Eu executo comandos em português aqui dentro da loja. Toque num exemplo, troque o produto/link/valor e aperte Executar.",
+      [
+        "Importo produto e avaliações reais de um link, organizo as datas das avaliações, mudo preço, categoria e oferta, publico e despublico produto.",
+        "Avaliação eu não invento: só importo avaliação real de um link ou organizo as que já existem no produto.",
+      ],
+    );
+  }
+
+  const mentionsReviews = /avalia|depoimento|comentario/.test(norm);
+  const wantsOrganize =
+    mentionsReviews &&
+    /(organiza|ordena|arruma|recentes|antigas|datas|em cima|embaixo)/.test(norm);
+  const wantsImportReviews =
+    mentionsReviews &&
+    (url !== "" || /(importa|traz|pega|busca|copia)/.test(norm));
+
+  // ---- Apagar (exige confirmação) ---------------------------------------
+  if (/(apaga|exclui|remove|deleta)/.test(norm) && (mentionsReviews || /produto/.test(norm) || "target" in matchOrAsk(norm))) {
+    const m = matchOrAsk(norm);
+    if ("error" in m) return assistantNeeds(m.error, examples, m.candidates);
+    const target = m.target;
+    const what = mentionsReviews ? "todas as avaliações" : "o produto";
+    if (target.kind === "main" && !mentionsReviews) {
+      return assistantNeeds(
+        "A escova é o produto principal da loja e não pode ser apagada pelo assistente.",
+        examples,
+      );
+    }
+    if (target.kind === "affiliateCopy") {
+      return assistantNeeds(
+        "Esse produto é do dono da loja — você só mexe na sua cópia dele (preço, categoria e avaliações da sua cópia). Apagar o produto, só o dono.",
+        examples,
+      );
+    }
+    if (!confirm) {
+      return assistantConfirm(
+        `Tem certeza que quer apagar ${what} de “${target.title}”? Isso não tem desfazer. Toque em Confirmar para apagar mesmo.`,
+      );
+    }
+    if (mentionsReviews) {
+      if (target.kind === "main") {
+        await db.delete(schema.reviews);
+      } else {
+        await assistantSaveTargetReviews(ctx, actor, target, []);
+      }
+      ctx.invalidateQueries();
+      return assistantDone(`Apaguei as avaliações de “${target.title}”.`);
+    }
+    if (target.kind === "catalog") {
+      await db
+        .delete(schema.catalogProducts)
+        .where(eq(schema.catalogProducts.id, target.id));
+    } else if (target.kind === "draft") {
+      await db
+        .delete(schema.importedProducts)
+        .where(eq(schema.importedProducts.id, target.id));
+    } else if (target.kind === "affiliateImport" && actor.kind === "affiliate") {
+      await db
+        .delete(schema.affiliateImports)
+        .where(
+          and(
+            eq(schema.affiliateImports.id, target.id),
+            eq(schema.affiliateImports.affiliateCode, actor.code),
+          ),
+        );
+    }
+    ctx.invalidateQueries();
+    return assistantDone(`Apaguei o produto “${target.title}”.`);
+  }
+
+  // ---- Avaliações sem fonte: não inventa --------------------------------
+  if (
+    mentionsReviews &&
+    !url &&
+    !/(organiza|ordena|arruma)/.test(norm) &&
+    (/(\d+)\s*(avalia|depoimento)/.test(norm) ||
+      /(coloca|cria|gera|adiciona|inventa|quero|preciso|poe|bota)/.test(norm))
+  ) {
+    const qty = norm.match(/(\d+)\s*(avalia|depoimento)/)?.[1];
+    return assistantNeeds(
+      `Avaliação eu não invento${qty ? ` — não consigo criar ${qty} avaliações fictícias` : ""}. Eu importo as avaliações reais de um link e já deixo organizadas, com foto/vídeo quando a página expõe, recentes em cima e antigas embaixo. Cole o link do produto de onde as avaliações vão vir.`,
+      [
+        "importa as avaliações desse link https://exemplo.com/produto para o depilador",
+        "organiza as avaliações do depilador com as mais recentes em cima e as antigas embaixo",
+      ],
+    );
+  }
+
+  // ---- Importar avaliações de um link ------------------------------------
+  if (wantsImportReviews) {
+    if (!url) {
+      return assistantNeeds(
+        "Faltou o link de onde as avaliações vão vir. Cole o link do produto junto do comando.",
+        [
+          "importa as avaliações desse link https://exemplo.com/produto para o depilador",
+        ],
+      );
+    }
+    const m = matchOrAsk(norm.replace(normCmd(url), " "));
+    if ("error" in m) return assistantNeeds(m.error, examples, m.candidates);
+    const target = m.target;
+    if (target.kind === "affiliateCopy" && target.slug === MAIN_PRODUCT_SLUG) {
+      return assistantNeeds(
+        "As avaliações da escova são da loja e só o dono mexe nelas. Na sua cópia dos outros produtos, eu importo e organizo normalmente.",
+        examples,
+      );
+    }
+    const fetched = await fetchSupplierProduct(s, url, "both", "auto", {
+      editorHint:
+        actor.kind === "owner"
+          ? "no editor da página do produto"
+          : "no editor do seu painel de afiliado",
+      canConfigureApiKeys: actor.kind === "owner",
+    });
+    const incoming = fetched.importedReviews;
+    if (incoming.length === 0) {
+      return assistantNeeds(
+        `Li o link, mas a página não expôs nenhuma avaliação individual para importar (sites como AliExpress e Shopee costumam bloquear essa leitura). Não mudei nada em “${target.title}” e não inventei avaliação. Tente o link de outra página do mesmo produto ou cadastre as avaliações reais no bloco Avaliações do editor.`,
+        examples,
+        fetched.note ? [fetched.note] : [],
+      );
+    }
+    const qtyWanted = Number(norm.match(/(\d+)\s*(avalia|depoimento)/)?.[1] ?? 0);
+    const spreadMedia = /(foto|imagem|midia|video)/.test(norm);
+    const organize =
+      wantsOrganize || /(organiza|datas|recentes|em cima|embaixo)/.test(norm);
+    let added = 0;
+    let total = 0;
+    let withMedia = 0;
+    if (target.kind === "main") {
+      const existing = await db.select().from(schema.reviews).limit(500);
+      const seen = new Set(
+        existing.map((r) => normCmd(`${r.name}|${r.body}`)),
+      );
+      for (const r of incoming) {
+        const key = normCmd(`${r.name}|${r.body}`);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        await db.insert(schema.reviews).values({
+          name: r.name.slice(0, 80) || "Cliente",
+          rating: Math.min(5, Math.max(1, Math.round(r.rating || 5))),
+          title: "",
+          body: r.body.slice(0, 2000),
+          photoUrl: r.photoUrl,
+          videoUrl: r.videoUrl,
+          verified: 0,
+          createdAt: parseReviewDateKey(r.date)
+            ? new Date(`${parseReviewDateKey(r.date)}T12:00:00Z`)
+            : new Date(),
+        });
+        added += 1;
+      }
+      total = existing.length + added;
+      withMedia = incoming.filter((r) => r.photoUrl || r.videoUrl).length;
+      if (organize) {
+        await organizeMainReviews(ctx, spreadMedia);
+      }
+    } else {
+      const current = await assistantTargetReviews(ctx, actor, target);
+      const seen = new Set(current.map((r) => normCmd(`${r.name}|${r.body}`)));
+      const fresh = incoming.filter((r) => {
+        const key = normCmd(`${r.name}|${r.body}`);
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+      added = fresh.length;
+      let merged = [...fresh, ...current].slice(0, 50);
+      merged = organize
+        ? organizeReviewList(merged, spreadMedia)
+        : merged
+            .map((r, i) => ({ r, i, key: parseReviewDateKey(r.date) }))
+            .sort((a, b) =>
+              a.key && b.key
+                ? b.key.localeCompare(a.key) || a.i - b.i
+                : a.key
+                  ? -1
+                  : b.key
+                    ? 1
+                    : a.i - b.i,
+            )
+            .map((x) => x.r);
+      await assistantSaveTargetReviews(ctx, actor, target, merged);
+      total = merged.length;
+      withMedia = merged.filter((r) => r.photoUrl || r.videoUrl).length;
+    }
+    ctx.invalidateQueries();
+    const details = [
+      `${added} avaliação(ões) nova(s) importada(s) do link; o produto ficou com ${total} no total, ${withMedia} com foto ou vídeo.`,
+      "Avaliações que citavam a loja de origem foram descartadas na leitura, como no importador.",
+    ];
+    if (qtyWanted > total) {
+      details.push(
+        `Você pediu ${qtyWanted}, mas só existem ${total} avaliações reais disponíveis — o restante eu não invento. Importe de outro link do mesmo produto para somar mais.`,
+      );
+    }
+    if (organize) {
+      details.push(
+        `Datas organizadas: a mais recente ficou em cima com a data de hoje (${dateKeyBR(dayKeySP(new Date()))}) e as antigas foram descendo embaixo.`,
+      );
+    }
+    return assistantDone(
+      `Importei as avaliações reais do link para “${target.title}”.`,
+      details,
+    );
+  }
+
+  // ---- Organizar avaliações existentes -----------------------------------
+  if (wantsOrganize) {
+    const m = matchOrAsk(norm);
+    if ("error" in m) return assistantNeeds(m.error, examples, m.candidates);
+    const target = m.target;
+    const spreadMedia = /(foto|imagem|midia|video)/.test(norm);
+    if (target.kind === "main") {
+      const count = await organizeMainReviews(ctx, spreadMedia);
+      if (count === 0) {
+        return assistantNeeds(
+          "A escova ainda não tem avaliações para organizar. Importe de um link ou cadastre no Admin, aba Avaliações.",
+          examples,
+        );
+      }
+      ctx.invalidateQueries();
+      return assistantDone(
+        `Organizei as ${count} avaliações da escova: recentes em cima, antigas embaixo.`,
+        [
+          `A mais recente ficou com a data de hoje (${dateKeyBR(dayKeySP(new Date()))}) e as datas foram descendo uma por dia. Nenhum texto foi criado ou alterado.`,
+        ],
+      );
+    }
+    if (target.kind === "affiliateCopy" && target.slug === MAIN_PRODUCT_SLUG) {
+      return assistantNeeds(
+        "As avaliações da escova são da loja e só o dono mexe nelas.",
+        examples,
+      );
+    }
+    const current = await assistantTargetReviews(ctx, actor, target);
+    if (current.length === 0) {
+      return assistantNeeds(
+        `“${target.title}” ainda não tem avaliações para organizar. Importe as avaliações reais de um link primeiro.`,
+        [
+          "importa as avaliações desse link https://exemplo.com/produto para o depilador",
+        ],
+      );
+    }
+    const organized = organizeReviewList(current, spreadMedia);
+    await assistantSaveTargetReviews(ctx, actor, target, organized);
+    ctx.invalidateQueries();
+    const withMedia = organized.filter((r) => r.photoUrl || r.videoUrl).length;
+    return assistantDone(
+      `Organizei as ${organized.length} avaliações de “${target.title}”: recentes em cima, antigas embaixo.`,
+      [
+        `A primeira ficou com a data de hoje (${dateKeyBR(organized[0]?.date ?? "")}) e a última com ${dateKeyBR(organized[organized.length - 1]?.date ?? "")}.`,
+        `${withMedia} avaliação(ões) com foto ou vídeo. Nenhum texto foi criado ou alterado.`,
+      ],
+    );
+  }
+
+  // ---- Importar / clonar produto de um link ------------------------------
+  if (
+    url &&
+    /(importa|clona|traz|adiciona|coloca|cadastra|pega)/.test(norm)
+  ) {
+    const publishToo = /(e publica|ja publica|publica (ele|tambem|direto))/.test(norm);
+    if (actor.kind === "owner") {
+      const existing = await db
+        .select()
+        .from(schema.importedProducts)
+        .where(eq(schema.importedProducts.sourceUrl, url))
+        .limit(1);
+      const isEmpty = (r: ImportedRow) =>
+        r.title === "Produto importado (sem título)" &&
+        r.priceCents === 0 &&
+        parsePhotosJson(r.photos).length === 0;
+      if (existing[0] && !isEmpty(existing[0])) {
+        return assistantDone(
+          `Esse link já estava importado: “${existing[0].title}”. Não dupliquei.`,
+          ["Ele está na aba Importar / Vitrine do Admin para revisar e publicar."],
+        );
+      }
+      if (existing[0]) {
+        await db
+          .delete(schema.importedProducts)
+          .where(eq(schema.importedProducts.id, existing[0].id));
+      }
+      const fetched = await fetchSupplierProduct(s, url, "both", "auto", {
+        editorHint: "no editor da página do produto",
+        canConfigureApiKeys: true,
+      });
+      const inserted = await db
+        .insert(schema.importedProducts)
+        .values({
+          supplier: fetched.supplier,
+          sourceUrl: fetched.finalUrl,
+          title: fetched.title || "Produto importado (sem título)",
+          priceCents: fetched.priceCents,
+          compareAtCents: fetched.compareAtCents,
+          description: fetched.description,
+          photos: JSON.stringify(fetched.photos),
+          rating: fetched.rating,
+          reviewsCount: fetched.reviewsCount,
+          status: "importado",
+          note: fetched.note,
+          market: "both",
+          language: "auto",
+          specs: JSON.stringify(fetched.specs),
+          descriptionImage: fetched.descriptionImage,
+          beforeAfter: fetched.beforeAfter
+            ? JSON.stringify(fetched.beforeAfter)
+            : "",
+          importedReviews: JSON.stringify(fetched.importedReviews),
+          subtitle: fetched.subtitle,
+          category: fetched.category,
+          videoUrl: fetched.videoUrl,
+          variations: JSON.stringify(fetched.variations),
+          descriptionBlocks: JSON.stringify(fetched.descriptionBlocks),
+          titleEn: fetched.english.titleEn,
+          subtitleEn: fetched.english.subtitleEn,
+          descriptionEn: fetched.english.descriptionEn,
+          specsEn: JSON.stringify(fetched.english.specsEn),
+          variationsEn: JSON.stringify(fetched.english.variationsEn),
+          descriptionBlocksEn: JSON.stringify(
+            fetched.english.descriptionBlocksEn,
+          ),
+          priceUsdCents: fetched.english.priceUsdCents,
+          compareAtUsdCents: fetched.english.compareAtUsdCents,
+        })
+        .returning();
+      const row = inserted[0];
+      if (!row) throw new Error("Não foi possível salvar o produto importado.");
+      const details = [fetched.note].filter(Boolean);
+      let publishedSlug = "";
+      if (publishToo && row.priceCents > 0) {
+        publishedSlug = await publishImportedToCatalog(ctx, toImported(row));
+        await db
+          .update(schema.importedProducts)
+          .set({ status: "publicado" })
+          .where(eq(schema.importedProducts.id, row.id));
+        details.push(
+          `Publiquei na loja: página #/produto/${publishedSlug}, já na categoria e na página inicial.`,
+        );
+      } else if (publishToo) {
+        details.push(
+          "Não publiquei ainda porque o produto veio sem preço — defina o preço e peça “publica” de novo.",
+        );
+      } else {
+        details.push(
+          "Ele entrou como rascunho na aba Importar / Vitrine. Confira no editor e peça “publica …” quando estiver pronto.",
+        );
+      }
+      ctx.invalidateQueries();
+      return assistantDone(`Importei “${row.title}” do link.`, details);
+    }
+    // Afiliado: importa só para ele.
+    const code = actor.code;
+    const existing = await db
+      .select()
+      .from(schema.affiliateImports)
+      .where(
+        and(
+          eq(schema.affiliateImports.affiliateCode, code),
+          eq(schema.affiliateImports.sourceUrl, url),
+        ),
+      )
+      .limit(1);
+    const isEmptyAff = (r: AffiliateImportRow) =>
+      r.title === "Produto importado (sem título)" &&
+      r.priceCents === 0 &&
+      parsePhotosJson(r.photos).length === 0;
+    if (existing[0] && !isEmptyAff(existing[0])) {
+      return assistantDone(
+        `Esse link já estava importado por você: “${existing[0].title}”. Não dupliquei.`,
+      );
+    }
+    if (existing[0]) {
+      await db
+        .delete(schema.affiliateImports)
+        .where(eq(schema.affiliateImports.id, existing[0].id));
+    }
+    const fetched = await fetchSupplierProduct(s, url, "both", "auto", {
+      editorHint: "no editor do seu painel de afiliado",
+      canConfigureApiKeys: false,
+    });
+    const slug = await uniqueAffiliateImportSlug(
+      ctx,
+      code,
+      fetched.title || "Produto importado",
+    );
+    const inserted = await db
+      .insert(schema.affiliateImports)
+      .values({
+        affiliateCode: code,
+        slug,
+        supplier: fetched.supplier,
+        sourceUrl: fetched.finalUrl,
+        title: fetched.title || "Produto importado (sem título)",
+        priceCents: fetched.priceCents,
+        compareAtCents: fetched.compareAtCents,
+        description: fetched.description,
+        photos: JSON.stringify(fetched.photos),
+        rating: fetched.rating,
+        reviewsCount: fetched.reviewsCount,
+        note: fetched.note,
+        market: "both",
+        language: "auto",
+        specs: JSON.stringify(fetched.specs),
+        descriptionImage: fetched.descriptionImage,
+        beforeAfter: fetched.beforeAfter
+          ? JSON.stringify(fetched.beforeAfter)
+          : "",
+        importedReviews: JSON.stringify(fetched.importedReviews),
+        subtitle: fetched.subtitle,
+        category: fetched.category,
+        videoUrl: fetched.videoUrl,
+        variations: JSON.stringify(fetched.variations),
+        descriptionBlocks: JSON.stringify(fetched.descriptionBlocks),
+        titleEn: fetched.english.titleEn,
+        subtitleEn: fetched.english.subtitleEn,
+        descriptionEn: fetched.english.descriptionEn,
+        specsEn: JSON.stringify(fetched.english.specsEn),
+        variationsEn: JSON.stringify(fetched.english.variationsEn),
+        descriptionBlocksEn: JSON.stringify(
+          fetched.english.descriptionBlocksEn,
+        ),
+        priceUsdCents: fetched.english.priceUsdCents,
+        compareAtUsdCents: fetched.english.compareAtUsdCents,
+      })
+      .returning();
+    const row = inserted[0];
+    if (!row) throw new Error("Não foi possível salvar o produto importado.");
+    ctx.invalidateQueries();
+    return assistantDone(`Importei “${row.title}” para o seu painel.`, [
+      fetched.note,
+      "Ele é só seu e só vende pelo seu link — não entrou na vitrine do dono.",
+    ].filter(Boolean));
+  }
+  if (/(importa|clona)/.test(norm) && !url) {
+    return assistantNeeds(
+      "Faltou o link. Cole o link do produto junto do comando.",
+      ["importa esse produto https://exemplo.com/produto"],
+    );
+  }
+
+  // ---- Oferta (só o dono) -------------------------------------------------
+  if (/oferta/.test(norm) && /(muda|troca|coloca|cria|ativa|desativa|desliga|liga|renomeia)/.test(norm)) {
+    if (actor.kind !== "owner") {
+      return assistantNeeds(
+        "A oferta da loja quem muda é o dono, no Admin. No seu painel você muda o seu preço, a sua categoria e as avaliações da sua cópia.",
+        examples,
+      );
+    }
+    if (/(desliga|desativa|esconde|tira)/.test(norm)) {
+      s.offer = { ...s.offer, showOfferBar: false };
+      await saveSettings(ctx, s);
+      ctx.invalidateQueries();
+      return assistantDone("Desliguei a faixa da oferta com cronômetro.");
+    }
+    const nameMatch = command.match(
+      /(?:oferta\s+para|para|chama(?:r)?\s+de|nome\s+para)\s+(.+?)(?:\s+at[eé](?=\s|$)|\s+por\s+\d|\s*$)/i,
+    );
+    const shortMatch = command.match(
+      /oferta\s+(.+?)(?:\s+at[eé](?=\s|$)|\s+por\s+\d|\s*$)/i,
+    );
+    let rawName = (nameMatch?.[1] ?? shortMatch?.[1] ?? "")
+      .replace(/^(a|o)\s+/i, "")
+      .trim();
+    if (rawName && !/^oferta\b/i.test(rawName)) rawName = `Oferta ${rawName}`;
+    const offer = { ...s.offer, showOfferBar: true };
+    const details: string[] = [];
+    if (rawName) {
+      offer.namePt = rawName.toUpperCase().slice(0, 120);
+      if (normCmd(rawName) === "oferta do dia") {
+        offer.nameEn = "DEAL OF THE DAY";
+        offer.nameEs = "OFERTA DEL DÍA";
+      }
+      offer.marqueePt = offer.marqueePt.map((item, i) =>
+        i === 0 ? offer.namePt : item,
+      );
+      details.push(`Nome da oferta: ${offer.namePt}.`);
+    }
+    const timeMatch = norm.match(/ate (?:as )?(\d{1,2})(?::(\d{2}))?\s*h?\b/);
+    const durationMatch = norm.match(/por (\d+)\s*(minutos|min|horas|hora|h)\b/);
+    if (/fim do dia|hoje/.test(norm) && !timeMatch) {
+      offer.countdownMode = "endOfDay";
+      offer.countdownEndsAt = "";
+      details.push("Cronômetro até as 23:59 de hoje, reiniciando amanhã.");
+    } else if (timeMatch) {
+      const hh = Math.min(23, Number(timeMatch[1]));
+      const mm = Math.min(59, Number(timeMatch[2] ?? 0));
+      const today = dayKeySP(new Date());
+      const nowSP = new Date().toLocaleTimeString("en-GB", {
+        timeZone: "America/Sao_Paulo",
+        hour12: false,
+      });
+      const passed =
+        hh < Number(nowSP.slice(0, 2)) ||
+        (hh === Number(nowSP.slice(0, 2)) && mm <= Number(nowSP.slice(3, 5)));
+      const day = passed ? dateKeyAddDays(today, 1) : today;
+      offer.countdownMode = "fixed";
+      offer.countdownEndsAt = `${day}T${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
+      details.push(
+        `Cronômetro até ${dateKeyBR(day)} às ${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")} (horário de Brasília).`,
+      );
+    } else if (durationMatch) {
+      const amount = Number(durationMatch[1]);
+      const minutes = /hora|h/.test(durationMatch[2] ?? "")
+        ? amount * 60
+        : amount;
+      if (minutes <= 240) {
+        offer.countdownMode = "minutes";
+        s.countdownMinutes = Math.max(1, minutes);
+        details.push(`Cronômetro em ciclo de ${minutes} minutos.`);
+      } else {
+        const end = new Date(Date.now() + minutes * 60_000);
+        const day = dayKeySP(end);
+        const hhmm = end.toLocaleTimeString("en-GB", {
+          timeZone: "America/Sao_Paulo",
+          hour12: false,
+        });
+        offer.countdownMode = "fixed";
+        offer.countdownEndsAt = `${day}T${hhmm.slice(0, 5)}`;
+        details.push(
+          `Cronômetro até ${dateKeyBR(day)} às ${hhmm.slice(0, 5)} (horário de Brasília).`,
+        );
+      }
+    }
+    if (!rawName && !timeMatch && !durationMatch && !/fim do dia|hoje/.test(norm)) {
+      return assistantNeeds(
+        "Não entendi o nome nem o horário da oferta. Diga o nome e até que horas ela vai.",
+        ["muda a oferta para Oferta Relâmpago até às 22h"],
+      );
+    }
+    s.offer = offer;
+    await saveSettings(ctx, s);
+    ctx.invalidateQueries();
+    return assistantDone("Oferta atualizada na loja.", details);
+  }
+
+  // ---- Categoria ----------------------------------------------------------
+  const categoryByName = s.storeCategories.find((c) =>
+    norm.includes(normCmd(c.namePt)),
+  );
+  if (
+    categoryByName ||
+    /(categoria|nicho)/.test(norm)
+  ) {
+    const category =
+      categoryByName ??
+      s.storeCategories.find(
+        (c) => c.slug === suggestCategorySlug(norm.split(/\b(?:em|para|na|no)\b/).pop() ?? ""),
+      );
+    if (!category) {
+      return assistantNeeds(
+        "Não achei essa categoria. As categorias da loja são:",
+        ["coloca o depilador em Beleza e Cuidados"],
+        s.storeCategories.map((c) => c.namePt),
+      );
+    }
+    const withoutCategory = norm.replace(normCmd(category.namePt), " ");
+    const m = matchOrAsk(withoutCategory);
+    if ("error" in m) return assistantNeeds(m.error, examples, m.candidates);
+    const target = m.target;
+    if (target.kind === "main") {
+      return assistantNeeds(
+        "A escova é o produto principal e fica em Casa e Decoração. Categoria pelo assistente vale para os outros produtos.",
+        examples,
+      );
+    }
+    if (target.kind === "affiliateCopy" && target.slug === MAIN_PRODUCT_SLUG) {
+      return assistantNeeds(
+        "A categoria da escova é da loja e só o dono mexe. Na sua cópia dos outros produtos, eu troco normalmente.",
+        examples,
+      );
+    }
+    if (target.kind === "catalog") {
+      await db
+        .update(schema.catalogProducts)
+        .set({ category: category.slug })
+        .where(eq(schema.catalogProducts.id, target.id));
+    } else if (target.kind === "draft") {
+      await db
+        .update(schema.importedProducts)
+        .set({ category: category.slug })
+        .where(eq(schema.importedProducts.id, target.id));
+    } else if (target.kind === "affiliateImport" && actor.kind === "affiliate") {
+      await db
+        .update(schema.affiliateImports)
+        .set({ category: category.slug })
+        .where(
+          and(
+            eq(schema.affiliateImports.id, target.id),
+            eq(schema.affiliateImports.affiliateCode, actor.code),
+          ),
+        );
+    } else if (target.kind === "affiliateCopy" && actor.kind === "affiliate") {
+      await upsertAffiliateCopy(ctx, actor.code, target.slug, {
+        customCategory: category.slug,
+      });
+    }
+    ctx.invalidateQueries();
+    return assistantDone(
+      `Coloquei “${target.title}” em ${category.namePt}${target.kind === "affiliateCopy" ? " na sua cópia" : ""}.`,
+      ["Ele já aparece na fileira dessa categoria na página inicial."],
+    );
+  }
+
+  // ---- Preço ---------------------------------------------------------------
+  if (/(preco|valor|custa|vende por)/.test(norm) || (/(coloca|muda|troca|poe|bota|deixa)/.test(norm) && commandHasStrongMoney(command))) {
+    const cents = parseCommandMoneyCents(command);
+    if (cents <= 0) {
+      return assistantNeeds(
+        "Faltou o valor. Diga o preço novo junto do comando.",
+        ["coloca o preço da escova em 119,90"],
+      );
+    }
+    const m = matchOrAsk(norm);
+    if ("error" in m) return assistantNeeds(m.error, examples, m.candidates);
+    const target = m.target;
+    if (target.kind === "main") {
+      const before = s.priceCents;
+      s.priceCents = cents;
+      await saveSettings(ctx, s);
+      ctx.invalidateQueries();
+      return assistantDone(
+        `Preço da escova atualizado: de ${formatBRL(before / 100)} para ${formatBRL(cents / 100)}.`,
+      );
+    }
+    if (target.kind === "catalog") {
+      await db
+        .update(schema.catalogProducts)
+        .set({
+          priceCents: cents,
+          priceUsdCents: usdFromBrlCents(cents, s.usdRate),
+        })
+        .where(eq(schema.catalogProducts.id, target.id));
+    } else if (target.kind === "draft") {
+      await db
+        .update(schema.importedProducts)
+        .set({
+          priceCents: cents,
+          priceUsdCents: usdFromBrlCents(cents, s.usdRate),
+        })
+        .where(eq(schema.importedProducts.id, target.id));
+    } else if (target.kind === "affiliateImport" && actor.kind === "affiliate") {
+      await db
+        .update(schema.affiliateImports)
+        .set({
+          priceCents: cents,
+          priceUsdCents: usdFromBrlCents(cents, s.usdRate),
+        })
+        .where(
+          and(
+            eq(schema.affiliateImports.id, target.id),
+            eq(schema.affiliateImports.affiliateCode, actor.code),
+          ),
+        );
+    } else if (target.kind === "affiliateCopy" && actor.kind === "affiliate") {
+      await upsertAffiliateCopy(ctx, actor.code, target.slug, {
+        customPriceCents: cents,
+      });
+      ctx.invalidateQueries();
+      return assistantDone(
+        `Seu preço de “${target.title}” agora é ${formatBRL(cents / 100)} no seu link.`,
+        ["O preço do dono não mudou — só a sua cópia."],
+      );
+    }
+    ctx.invalidateQueries();
+    return assistantDone(
+      `Preço de “${target.title}” atualizado para ${formatBRL(cents / 100)}.`,
+    );
+  }
+
+  // ---- Publicar / despublicar ---------------------------------------------
+  const wantsUnpublish = /(despublica|tira do ar|pausa|desativa|esconde)/.test(norm);
+  const wantsPublish =
+    !wantsUnpublish && /(publica|coloca no ar|ativa|poe no ar)/.test(norm);
+  if (wantsPublish || wantsUnpublish) {
+    const m = matchOrAsk(norm);
+    if ("error" in m) return assistantNeeds(m.error, examples, m.candidates);
+    const target = m.target;
+    if (target.kind === "main") {
+      return assistantNeeds(
+        "A escova é o produto principal da loja e fica sempre no ar.",
+        examples,
+      );
+    }
+    if (target.kind === "affiliateCopy") {
+      return assistantNeeds(
+        "Publicar e despublicar produto da vitrine é com o dono da loja. No seu painel, você importa produtos seus e muda a sua cópia dos produtos dele.",
+        examples,
+      );
+    }
+    if (target.kind === "affiliateImport") {
+      return assistantDone(
+        `“${target.title}” já vende pelo seu link — produto importado por você não precisa publicar na vitrine do dono.`,
+      );
+    }
+    if (target.kind === "draft") {
+      if (wantsUnpublish) {
+        return assistantDone(`“${target.title}” ainda é rascunho, não está no ar.`);
+      }
+      const rows = await db
+        .select()
+        .from(schema.importedProducts)
+        .where(eq(schema.importedProducts.id, target.id))
+        .limit(1);
+      const row = rows[0];
+      if (!row) return assistantNeeds("Produto não encontrado.", examples);
+      if (row.priceCents <= 0) {
+        return assistantNeeds(
+          `“${target.title}” está sem preço, então não dá para publicar ainda. Defina o preço primeiro.`,
+          [`coloca o preço do ${titleTokens(target.title)[0] ?? "produto"} em 99,90`],
+        );
+      }
+      const slug = await publishImportedToCatalog(ctx, toImported(row));
+      await db
+        .update(schema.importedProducts)
+        .set({ status: "publicado" })
+        .where(eq(schema.importedProducts.id, row.id));
+      ctx.invalidateQueries();
+      return assistantDone(`Publiquei “${target.title}” na loja.`, [
+        `Página dele: #/produto/${slug} — já aparece na categoria e na página inicial.`,
+      ]);
+    }
+    // catalog
+    await db
+      .update(schema.catalogProducts)
+      .set({ active: wantsUnpublish ? 0 : 1 })
+      .where(eq(schema.catalogProducts.id, target.id));
+    ctx.invalidateQueries();
+    return assistantDone(
+      wantsUnpublish
+        ? `Tirei “${target.title}” do ar. Ele continua salvo na vitrine para republicar depois.`
+        : `Publiquei “${target.title}” na loja de novo.`,
+    );
+  }
+
+  return assistantNeeds(
+    "Não entendi esse comando. Eu entendo comandos de importar produto e avaliações de um link, organizar avaliações, preço, categoria, oferta e publicar/despublicar. Toque num exemplo e adapte:",
+    examples,
+  );
+}
+
+/** Organiza as avaliações da escova (tabela reviews): recentes em
+ * cima, datas de hoje para trás. Devolve quantas são. */
+async function organizeMainReviews(
+  ctx: Ctx,
+  spreadMedia: boolean,
+): Promise<number> {
+  const db = ctx.db<typeof schema>();
+  const rows = await db
+    .select()
+    .from(schema.reviews)
+    .orderBy(desc(schema.reviews.createdAt), desc(schema.reviews.id))
+    .limit(500);
+  if (rows.length === 0) return 0;
+  let ordered = [...rows];
+  if (spreadMedia) {
+    const hasMedia = (r: (typeof rows)[number]) =>
+      Boolean(r.photoUrl || r.videoUrl);
+    const media = ordered.filter(hasMedia);
+    const text = ordered.filter((r) => !hasMedia(r));
+    if (media.length > 0 && text.length > 0) {
+      const merged: typeof rows = [];
+      let mi = 0;
+      let ti = 0;
+      while (mi < media.length || ti < text.length) {
+        if (mi < media.length) merged.push(media[mi++] as (typeof rows)[number]);
+        for (let k = 0; k < 3 && ti < text.length; k++) {
+          merged.push(text[ti++] as (typeof rows)[number]);
+        }
+      }
+      ordered = merged;
+    }
+  }
+  const today = dayKeySP(new Date());
+  for (let i = 0; i < ordered.length; i++) {
+    const row = ordered[i];
+    if (!row) continue;
+    await db
+      .update(schema.reviews)
+      .set({ createdAt: new Date(`${dateKeyAddDays(today, -i)}T12:00:00Z`) })
+      .where(eq(schema.reviews.id, row.id));
+  }
+  return ordered.length;
+}
+
+
 export const Actions = {
   getStore: defineAction({
     description: "Returns the public store settings and all customer reviews.",
@@ -10402,6 +11662,53 @@ export const Actions = {
         photosRestored: changed,
         fullRestore,
       };
+    },
+  }),
+
+  runAssistantCommand: defineAction({
+    description:
+      "Assistente de comandos da loja (Admin, PIN required): entende comandos em português — importar produto/avaliações reais de um link, organizar datas das avaliações, preço, categoria, oferta, publicar/despublicar — e executa usando as funções da própria loja. Nunca inventa avaliações; apagar exige confirmação explícita.",
+    request: z.object({
+      pin: z.string().min(1).max(40),
+      command: z.string().trim().min(1).max(2000),
+      confirm: z.boolean().default(false),
+    }),
+    response: assistantResultShape,
+    async handler(ctx, args) {
+      const s = await loadSettings(ctx);
+      assertAdmin(s, args.pin);
+      return runAssistantCommand(ctx, { kind: "owner" }, args.command, args.confirm);
+    },
+  }),
+
+  runAffiliateAssistantCommand: defineAction({
+    description:
+      "Assistente de comandos do painel do afiliado (código dele): os mesmos comandos em português, mas só sobre a cópia e os produtos importados DELE — nunca a vitrine do dono nem outro afiliado. Nunca inventa avaliações; apagar exige confirmação explícita.",
+    request: z.object({
+      code: z.string().trim().min(2).max(40),
+      command: z.string().trim().min(1).max(2000),
+      confirm: z.boolean().default(false),
+    }),
+    response: assistantResultShape,
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const code = args.code.trim().toUpperCase();
+      const rows = await db
+        .select()
+        .from(schema.affiliates)
+        .where(eq(schema.affiliates.code, code))
+        .limit(1);
+      const aff = rows[0];
+      if (!aff || aff.approved !== 1) {
+        throw new Error("Código de afiliado não encontrado.");
+      }
+      if (aff.active !== 1) throw new Error("Afiliado pausado no momento.");
+      return runAssistantCommand(
+        ctx,
+        { kind: "affiliate", code },
+        args.command,
+        args.confirm,
+      );
     },
   }),
 } satisfies ActionsModule;

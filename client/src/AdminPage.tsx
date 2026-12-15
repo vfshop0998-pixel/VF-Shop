@@ -60,6 +60,7 @@ import {
   type VisualProductData,
 } from "./VisualEditor";
 import { validateAdPixels } from "./pixels";
+import { AssistantBox } from "./AssistantBox";
 
 const FIELDS = actionFields<typeof Actions>();
 
@@ -4222,7 +4223,7 @@ export function AdminPage() {
   const [pin, setPin] = useState(() => sessionStorage.getItem("vf-admin-pin") ?? "");
   const [pinInput, setPinInput] = useState("");
   const [loginError, setLoginError] = useState("");
-  const [tab, setTab] = useState<"dashboard" | "orders" | "affiliates" | "imports" | "settings" | "reviews">("dashboard");
+  const [tab, setTab] = useState<"assistant" | "dashboard" | "orders" | "affiliates" | "imports" | "settings" | "reviews">("dashboard");
 
   const login = useMutation({
     mutationFn: (p: string) => api.adminLogin({ pin: p }),
@@ -4366,6 +4367,7 @@ export function AdminPage() {
         <nav className="mx-auto flex max-w-5xl flex-wrap items-center gap-1.5 px-4 pb-3" aria-label={t("admin.navAria")}>
           {(
             [
+              { id: "assistant", label: "Assistente" },
               { id: "dashboard", label: t("admin.tabDashboard") },
               { id: "orders", label: t("admin.tabOrders") },
               { id: "affiliates", label: t("admin.tabAffiliates") },
@@ -4390,6 +4392,7 @@ export function AdminPage() {
       </header>
 
       <main className="mx-auto max-w-5xl px-4 pb-12 pt-5">
+        {tab === "assistant" && <AssistantBox pin={pin} />}
         {tab === "dashboard" && <DashboardPanel pin={pin} />}
         {tab === "affiliates" && <AffiliatesPanel pin={pin} />}
         {tab === "imports" && <ImportsPanel pin={pin} />}

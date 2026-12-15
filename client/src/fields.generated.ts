@@ -2203,5 +2203,39 @@ export const FIELDS = {
     }
   },
   "seedVitrineFromImports": {},
-  "restoreBrushPage": {}
+  "restoreBrushPage": {},
+  "runAssistantCommand": {
+    "pin": {
+      "name": "pin",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 40
+    },
+    "command": {
+      "name": "command",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 2000
+    },
+    "confirm": {
+      "name": "confirm"
+    }
+  },
+  "runAffiliateAssistantCommand": {
+    "code": {
+      "name": "code",
+      "minLength": 2,
+      "required": true,
+      "maxLength": 40
+    },
+    "command": {
+      "name": "command",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 2000
+    },
+    "confirm": {
+      "name": "confirm"
+    }
+  }
 } as const;
