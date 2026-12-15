@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "./api";
 import { StorePage } from "./StorePage";
+import { CategoryPage, HomePage } from "./HomePage";
 import { CheckoutPage } from "./CheckoutPage";
 import { LookupPage, OrderPage } from "./Tracking";
 import { AdminPage } from "./AdminPage";
@@ -133,7 +134,17 @@ export function App() {
     );
   } else {
     const { settings, reviews } = store.data;
-    if (route.startsWith("#/vitrine")) {
+    if (route.startsWith("#/categoria/")) {
+      const slug = decodeURIComponent(route.slice("#/categoria/".length)).split(/[?&]/)[0] ?? "";
+      content = <CategoryPage settings={settings} slug={slug} />;
+    } else if (route.startsWith("#/busca")) {
+      const q = new URLSearchParams(route.split("?")[1] ?? "").get("q") ?? "";
+      content = <CategoryPage settings={settings} query={q} />;
+    } else if (route.startsWith("#/escova") || route.startsWith("#/produto/escova")) {
+      // A página de vendas da escova continua igual, agora em #/escova;
+      // a inicial (#/) é a loja grande com categorias.
+      content = <StorePage settings={settings} reviews={reviews} />;
+    } else if (route.startsWith("#/vitrine")) {
       content = <VitrinePage settings={settings} />;
     } else if (route.startsWith("#/produto/")) {
       const slug = decodeURIComponent(
@@ -148,7 +159,7 @@ export function App() {
       const code = decodeURIComponent(route.slice("#/pedido/".length));
       content = <OrderPage code={code} settings={settings} />;
     } else {
-      content = <StorePage settings={settings} reviews={reviews} />;
+      content = <HomePage settings={settings} />;
     }
   }
   return (
@@ -162,7 +173,7 @@ export function App() {
       {!route.startsWith("#/admin") && store.data ? (
         <>
           {store.data.settings.showWelcomePopup &&
-            (route === "#/" || route.startsWith("#/produto/")) && (
+            (route === "#/" || route.startsWith("#/escova") || route.startsWith("#/produto/")) && (
               <WelcomePopup pixels={allPixels} />
             )}
           <CookieBanner pixels={allPixels} />

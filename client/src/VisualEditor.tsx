@@ -1428,13 +1428,32 @@ export function VisualEditor({
                     <label htmlFor="ve-category" className={labelCls}>
                       Categoria
                     </label>
-                    <input
+                    <select
                       id="ve-category"
                       value={data.category}
                       onChange={(e) => set({ category: e.target.value })}
-                      placeholder="Ex.: Limpeza, Casa, Carro"
                       className={inputCls}
-                    />
+                    >
+                      <option value="">Sem categoria (sugerida na importação)</option>
+                      <option value="utensilios-de-cozinha">Utensílios de Cozinha</option>
+                      <option value="eletronicos">Eletrônicos</option>
+                      <option value="casa-e-decoracao">Casa e Decoração</option>
+                      <option value="pet">Pet</option>
+                      <option value="beleza-e-cuidados">Beleza e Cuidados</option>
+                      <option value="ferramentas-e-utilidades">Ferramentas e Utilidades</option>
+                      <option value="esporte-e-lazer">Esporte e Lazer</option>
+                      <option value="infantil">Infantil</option>
+                      {data.category &&
+                        ![
+                          "utensilios-de-cozinha","eletronicos","casa-e-decoracao","pet",
+                          "beleza-e-cuidados","ferramentas-e-utilidades","esporte-e-lazer","infantil",
+                        ].includes(data.category) && (
+                          <option value={data.category}>{data.category}</option>
+                        )}
+                    </select>
+                    <p className="mt-1 text-xs text-[var(--dim)]">
+                      O nicho decide em qual categoria da loja o produto aparece.
+                    </p>
                   </div>
                 )}
                 {caps.badges && (

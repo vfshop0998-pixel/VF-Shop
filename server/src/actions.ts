@@ -117,6 +117,73 @@ const DEFAULT_ORDER_BUMP: z.infer<typeof orderBumpSchema> = {
   priceCents: 0,
   imageUrl: "",
 };
+
+// Categorias de nicho da loja grande (2026-12-15): criadas
+// automaticamente, editáveis no Admin (nome PT/EN/ES, ícone, imagem,
+// ordem, ligar/desligar). O produto guarda o slug da categoria no
+// campo category que já existia; texto livre antigo é normalizado
+// para o slug do nicho mais próximo na leitura do catálogo público.
+const storeCategory = z.object({
+  slug: z.string().min(1).max(60),
+  namePt: z.string().min(1).max(80),
+  nameEn: z.string().min(1).max(80),
+  nameEs: z.string().min(1).max(80),
+  icon: z.string().max(40).default("layout-grid"),
+  imageUrl: z.string().max(2000).default(""),
+  sortOrder: z.number().int().min(0).max(999).default(0),
+  enabled: z.boolean().default(true),
+});
+type StoreCategory = z.infer<typeof storeCategory>;
+const DEFAULT_CATEGORIES: StoreCategory[] = [
+  { slug: "utensilios-de-cozinha", namePt: "Utensílios de Cozinha", nameEn: "Kitchen Utensils", nameEs: "Utensilios de Cocina", icon: "chef-hat", imageUrl: "", sortOrder: 10, enabled: true },
+  { slug: "eletronicos", namePt: "Eletrônicos", nameEn: "Electronics", nameEs: "Electrónica", icon: "smartphone", imageUrl: "", sortOrder: 20, enabled: true },
+  { slug: "casa-e-decoracao", namePt: "Casa e Decoração", nameEn: "Home & Decor", nameEs: "Hogar y Decoración", icon: "sofa", imageUrl: "", sortOrder: 30, enabled: true },
+  { slug: "pet", namePt: "Pet", nameEn: "Pet", nameEs: "Mascotas", icon: "paw-print", imageUrl: "", sortOrder: 40, enabled: true },
+  { slug: "beleza-e-cuidados", namePt: "Beleza e Cuidados", nameEn: "Beauty & Care", nameEs: "Belleza y Cuidado", icon: "sparkles", imageUrl: "", sortOrder: 50, enabled: true },
+  { slug: "ferramentas-e-utilidades", namePt: "Ferramentas e Utilidades", nameEn: "Tools & Utilities", nameEs: "Herramientas y Utilidades", icon: "wrench", imageUrl: "", sortOrder: 60, enabled: true },
+  { slug: "esporte-e-lazer", namePt: "Esporte e Lazer", nameEn: "Sports & Leisure", nameEs: "Deporte y Ocio", icon: "dumbbell", imageUrl: "", sortOrder: 70, enabled: true },
+  { slug: "infantil", namePt: "Infantil", nameEn: "Kids", nameEs: "Infantil", icon: "baby", imageUrl: "", sortOrder: 80, enabled: true },
+];
+const CATEGORY_KEYWORDS: Record<string, string[]> = {
+  "utensilios-de-cozinha": ["cozinha","kitchen","cocina","panela","frigideira","faca","talher","garfo","colher","copo","garrafa termica","air fryer","liquidificador","cafeteira","utensilio","cookware","knife","pan ","pot ","blender","coffee maker","espatula","tabua de corte","churrasco","fogao"],
+  "eletronicos": ["eletronico","electronic","electronica","celular","smartphone","fone","headphone","earbud","carregador","charger","usb","bluetooth","smartwatch","relogio inteligente","camera","drone","teclado","mouse","notebook","tablet","caixa de som","speaker","led ","lampada inteligente","power bank","cabo usb","adaptador"],
+  "casa-e-decoracao": ["casa","decoracao","home decor","hogar","decoracion","sofa","almofada","cortina","tapete","luminaria","abajur","quadro","vaso","organizador","limpeza","escova de limpeza","aspirador","mop","banheiro","quarto","sala","moveis","furniture","bedding","lençol","lencol","toalha"],
+  "pet": ["pet","cachorro","gato","dog","cat","mascota","perro","coleira","racao","comedouro","bebedouro pet","arranhador","aquario","hamster","passaro","veterinario","brinquedo para cachorro","brinquedo para gato"],
+  "beleza-e-cuidados": ["beleza","beauty","belleza","maquiagem","makeup","skincare","pele","cabelo","hair","depilador","shaver","trimmer","barbeador","secador","chapinha","perfume","cosmetico","unha","massageador","cuidados pessoais","personal care","escova de dente eletrica"],
+  "ferramentas-e-utilidades": ["ferramenta","tool","herramienta","furadeira","parafusadeira","chave de fenda","alicate","martelo","trena","utilidade","utility","organizacao","suporte","gancho","fita adesiva","cola","jardim","garden","mangueira","lanterna","flashlight"],
+  "esporte-e-lazer": ["esporte","sport","deporte","fitness","academia","gym","yoga","bicicleta","bike","camping","acampamento","pesca","fishing","futebol","corrida","running","halter","dumbbell","treino","workout","lazer","leisure","praia","beach"],
+  "infantil": ["infantil","kids","crianca","bebe","baby","bebe","brinquedo","toy","juguete","escolar","mamadeira","fralda","carrinho de bebe","pelucia","plush","boneca","doll"],
+};
+function normalizeCategoryText(v: string): string {
+  return v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
+/** Sugere o nicho pelo título/descrição/categoria de origem (PT/EN/ES).
+ *  Sem sinal claro devolve "" — nunca inventa categoria. */
+export function suggestCategorySlug(...parts: string[]): string {
+  const text = normalizeCategoryText(parts.filter(Boolean).join(" \n "));
+  if (!text.trim()) return "";
+  let best = ""; let bestScore = 0;
+  for (const [slug, words] of Object.entries(CATEGORY_KEYWORDS)) {
+    let score = 0;
+    for (const w of words) if (text.includes(normalizeCategoryText(w))) score += w.length > 6 ? 2 : 1;
+    if (score > bestScore) { bestScore = score; best = slug; }
+  }
+  return bestScore > 0 ? best : "";
+}
+/** Normaliza o campo category (slug novo ou texto livre antigo) para o
+ *  slug de um nicho existente; "" quando não dá para saber. */
+function categorySlugOf(raw: string, categories: StoreCategory[], hint = ""): string {
+  const v = normalizeCategoryText((raw ?? "").trim());
+  if (v) {
+    const exact = categories.find((c) => c.slug === v || normalizeCategoryText(c.namePt) === v || normalizeCategoryText(c.nameEn) === v || normalizeCategoryText(c.nameEs) === v);
+    if (exact) return exact.slug;
+    const byText = suggestCategorySlug(raw);
+    if (byText && categories.some((c) => c.slug === byText)) return byText;
+  }
+  const byHint = suggestCategorySlug(hint);
+  return byHint && categories.some((c) => c.slug === byHint) ? byHint : "";
+}
+
 const supplierCred = z.object({
   enabled: z.boolean(),
   apiKey: z.string().max(500),
@@ -154,6 +221,8 @@ const settingsSchema = z.object({
   // Pixels de anúncio e order bump (Admin, editáveis sem mexer em código).
   adPixels: adPixelsSchema.default({ ...DEFAULT_AD_PIXELS }),
   orderBump: orderBumpSchema.default({ ...DEFAULT_ORDER_BUMP }),
+  // Categorias de nicho da loja grande (editáveis no Admin).
+  storeCategories: z.array(storeCategory).max(40).default(DEFAULT_CATEGORIES),
   shippingOptions: z.array(shippingOption).min(1).max(10),
   // Frete internacional (em centavos de real; exibido em US$ na loja
   // internacional e cobrado via PayPal). Editável no Admin, na seção
@@ -282,6 +351,7 @@ const DEFAULT_SETTINGS: StoreSettings = {
   ],
   adPixels: { ...DEFAULT_AD_PIXELS },
   orderBump: { ...DEFAULT_ORDER_BUMP },
+  storeCategories: DEFAULT_CATEGORIES.map((c) => ({ ...c })),
   quantityTiers: [
     { minQty: 1, percent: 0 },
     { minQty: 2, percent: 10 },
@@ -364,6 +434,11 @@ async function loadSettings(ctx: Ctx): Promise<StoreSettings> {
       ...DEFAULT_ORDER_BUMP,
       ...(parsed.orderBump ?? {}),
     };
+    // Loja grande: configurações antigas (sem categorias) ganham os
+    // nichos padrão automaticamente; edição do dono é preservada.
+    if (!Array.isArray(parsed.storeCategories) || parsed.storeCategories.length === 0) {
+      merged.storeCategories = DEFAULT_CATEGORIES.map((c) => ({ ...c }));
+    }
     // Cupons antigos (salvos antes de existir ativo/escopo) ganham os
     // padrões sem apagar o que já tem: ativo e valendo para a loja toda.
     if (Array.isArray(parsed.coupons)) {
@@ -1729,7 +1804,7 @@ function mainProductToSellable(s: StoreSettings): SellableProduct {
     beforeAfter: null,
     importedReviews: [],
     badges: [],
-    category: "",
+    category: "casa-e-decoracao",
     variations: [],
     quantityTiers: [],
     freeShipping: false,
@@ -2190,7 +2265,9 @@ async function publishImportedToCatalog(
     priceUsdCents: p.priceUsdCents,
     compareAtUsdCents: p.compareAtUsdCents,
   };
-  if (p.sourceUrl) {
+  // Dedupe só por link real do fornecedor: produto manual tem
+  // sourceUrl "manual" e cada um é um produto próprio.
+  if (p.sourceUrl && /^https?:\/\//i.test(p.sourceUrl)) {
     const existing = await db
       .select()
       .from(schema.catalogProducts)
@@ -5188,7 +5265,13 @@ export async function fetchSupplierProduct(
     reviewsCount: parsed.reviewsCount,
     specs: parsed.specs,
     importedReviews: parsed.importedReviews,
-    category: parsed.category,
+    // Nicho automático: a categoria de origem manda quando ela já
+    // indica o nicho; senão título/descrição decidem. O dono troca
+    // depois no editor visual, clicando no bloco de categoria.
+    category:
+      suggestCategorySlug(parsed.category) ||
+      suggestCategorySlug(parsed.title, parsed.subtitle, parsed.description) ||
+      parsed.category,
     videoUrl: parsed.videoUrl,
     beforeAfter: parsed.beforeAfter,
     variations: parsed.variations,
@@ -9271,7 +9354,7 @@ export const Actions = {
         .insert(schema.importedProducts)
         .values({
           supplier: args.supplier || "manual",
-          sourceUrl: "manual",
+          sourceUrl: `manual:${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`,
           title: args.title.trim(),
           priceCents: args.priceCents,
           compareAtCents: args.compareAtCents,
@@ -9280,6 +9363,8 @@ export const Actions = {
           rating: "",
           reviewsCount: 0,
           status: "rascunho",
+          // Nicho sugerido automaticamente pelo título/descrição.
+          category: suggestCategorySlug(args.title, args.description),
           note: "Criado manualmente no Admin — revise e publique na vitrine.",
           market: args.market,
           language: args.language,
@@ -9670,6 +9755,92 @@ export const Actions = {
           commissionValue: sellable.commissionValue,
         },
       };
+    },
+  }),
+
+
+  getPublicCatalog: defineAction({
+    description:
+      "Public big-store catalog: enabled niche categories plus every published product (the featured scrubber first) for the visitor market, with the affiliate copy applied when a valid ref code is given. The restricted affiliate vitrine stays separate (getVitrine).",
+    request: z.object({
+      market: z.enum(["br", "intl"]).default("br"),
+      refCode: z.string().max(40).default(""),
+    }),
+    response: z.object({
+      categories: z.array(storeCategory),
+      products: z.array(
+        z.object({
+          slug: z.string(),
+          title: z.string(),
+          titleEn: z.string(),
+          subtitle: z.string(),
+          photo: z.string(),
+          priceCents: z.number(),
+          compareAtCents: z.number(),
+          priceUsdCents: z.number(),
+          compareAtUsdCents: z.number(),
+          rating: z.string(),
+          reviewsCount: z.number(),
+          categorySlug: z.string(),
+          freeShipping: z.boolean(),
+          badges: z.array(z.string()),
+          featured: z.boolean(),
+        }),
+      ),
+    }),
+    async handler(ctx, args) {
+      const s = await loadSettings(ctx);
+      const db = ctx.db<typeof schema>();
+      const categories = [...(s.storeCategories ?? DEFAULT_CATEGORIES)]
+        .filter((c) => c.enabled)
+        .sort((a, b) => a.sortOrder - b.sortOrder);
+      let affiliateCode = "";
+      if (args.refCode.trim()) {
+        const aff = await db
+          .select()
+          .from(schema.affiliates)
+          .where(eq(schema.affiliates.code, args.refCode.trim().toUpperCase()))
+          .limit(1);
+        if (aff[0] && aff[0].active === 1 && aff[0].approved === 1)
+          affiliateCode = aff[0].code;
+      }
+      const overrides = affiliateCode
+        ? await loadAffiliateOverrides(ctx, affiliateCode)
+        : new Map<string, AffiliateOverride>();
+      const sellable = await listSellableProducts(ctx, s, true, args.market);
+      // Nota da escova vem das avaliações reais da loja.
+      const reviewRows = await db.select().from(schema.reviews).limit(500);
+      const avg = reviewRows.length
+        ? reviewRows.reduce((a, r) => a + r.rating, 0) / reviewRows.length
+        : 0;
+      const products = sellable
+        .filter((p) => p.basePriceCents > 0)
+        .map((p) => {
+          const applied = applyOverride(p, overrides.get(p.slug));
+          const isMain = p.slug === MAIN_PRODUCT_SLUG;
+          return {
+            slug: p.slug,
+            title: applied.title,
+            titleEn: applied.titleEn,
+            subtitle: applied.subtitle,
+            photo: applied.photos[0] ?? "",
+            priceCents: applied.salePriceCents,
+            compareAtCents: applied.compareAtCents,
+            priceUsdCents: applied.priceUsdCents,
+            compareAtUsdCents: applied.compareAtUsdCents,
+            rating: isMain && avg > 0 ? avg.toFixed(1) : p.rating,
+            reviewsCount: isMain ? reviewRows.length : p.reviewsCount,
+            categorySlug: categorySlugOf(
+              applied.category,
+              categories,
+              `${applied.title} ${applied.subtitle} ${p.description}`,
+            ),
+            freeShipping: applied.freeShipping,
+            badges: applied.badges,
+            featured: isMain,
+          };
+        });
+      return { categories, products };
     },
   }),
 

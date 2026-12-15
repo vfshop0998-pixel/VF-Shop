@@ -363,6 +363,46 @@ export const FIELDS = {
           "maxLength": 2000
         }
       },
+      "storeCategories": {
+        "slug": {
+          "name": "slug",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "namePt": {
+          "name": "namePt",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "nameEn": {
+          "name": "nameEn",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "nameEs": {
+          "name": "nameEs",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "icon": {
+          "name": "icon",
+          "maxLength": 40
+        },
+        "imageUrl": {
+          "name": "imageUrl",
+          "maxLength": 2000
+        },
+        "sortOrder": {
+          "name": "sortOrder",
+          "type": "number",
+          "step": 1,
+          "min": 0,
+          "max": 999
+        },
+        "enabled": {
+          "name": "enabled"
+        }
+      },
       "shippingOptions": {
         "id": {
           "name": "id",
@@ -1810,6 +1850,15 @@ export const FIELDS = {
       "minLength": 1,
       "required": true,
       "maxLength": 80
+    },
+    "refCode": {
+      "name": "refCode",
+      "maxLength": 40
+    }
+  },
+  "getPublicCatalog": {
+    "market": {
+      "name": "market"
     },
     "refCode": {
       "name": "refCode",

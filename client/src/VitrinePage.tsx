@@ -219,8 +219,8 @@ export function VitrinePage({ settings }: { settings: Settings }) {
                   const href =
                     p.slug === "escova"
                       ? affiliateCode
-                        ? `#/?ref=${affiliateCode}`
-                        : "#/"
+                        ? `#/escova?ref=${affiliateCode}`
+                        : "#/escova"
                       : affiliateCode
                         ? `#/produto/${p.slug}?ref=${affiliateCode}`
                         : `#/produto/${p.slug}`;

@@ -300,3 +300,21 @@ mas as actions respondem 500 explicando que falta configurar o banco.
   afiliado. Republicar continua sem apagar edição manual. Checkout
   valida variação/desconto pela versão do afiliado quando a compra vem
   pelo link dele.
+
+## Loja grande com categorias de nichos (2026-12-15)
+
+A inicial (`#/`) virou loja grande: busca, menu de categorias,
+banner da Oferta de Natal, escova em destaque e fileiras por
+categoria. A página de vendas da escova continua igual em `#/escova`
+(`#/produto/escova` também cai nela); link de afiliado `#/?ref=CÓDIGO`
+continua valendo e credita a venda. Categorias padrão criadas
+automaticamente (Utensílios de Cozinha, Eletrônicos, Casa e
+Decoração, Pet, Beleza e Cuidados, Ferramentas e Utilidades, Esporte
+e Lazer, Infantil), editáveis em Admin > Configurações > Categorias
+da loja (nome PT/EN/ES, imagem, ordem, ligar/desligar). Produto
+publicado aparece sozinho na categoria dele (`#/categoria/<slug>`,
+com ordenação e busca em `#/busca?q=`); produto clonado/manual tem o
+nicho sugerido automaticamente pelo título/descrição/categoria de
+origem e o dono troca no editor visual. A vitrine interna de
+afiliados (`#/vitrine`) continua restrita — o catálogo público é a
+action `getPublicCatalog`.

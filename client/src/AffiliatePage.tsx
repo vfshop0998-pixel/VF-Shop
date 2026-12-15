@@ -160,7 +160,7 @@ function AffiliateProductEditor({
 
   const link =
     product.slug === "escova"
-      ? `#/?ref=${code}`
+      ? `#/escova?ref=${code}`
       : `#/produto/${product.slug}?ref=${code}`;
 
   const save = useMutation({

@@ -65,7 +65,7 @@ export function ProductPage({
 
   // A escova tem a página dela (a inicial da loja) — nunca esta.
   useEffect(() => {
-    if (slug === "escova") go("#/");
+    if (slug === "escova") go("#/escova");
   }, [slug]);
 
   const refCode = (() => {

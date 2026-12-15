@@ -922,6 +922,101 @@ function SettingsForm({ pin, initial }: { pin: string; initial: AdminSettings })
       </section>
 
       <section className={sectionCls}>
+        <h2 className={h2Cls}>Categorias da loja (nichos)</h2>
+        <p className="mt-1 text-sm text-[var(--dim)]">
+          A loja grande mostra estas categorias na página inicial. Produto
+          publicado aparece sozinho na categoria dele; produto clonado tem o
+          nicho sugerido automaticamente e você pode trocar no editor visual.
+          Desligue uma categoria para escondê-la da loja sem apagar nada.
+        </p>
+        <div className="mt-4 space-y-3">
+          {[...s.storeCategories]
+            .sort((a, b) => a.sortOrder - b.sortOrder)
+            .map((c) => {
+              const update = (patch: Partial<typeof c>) =>
+                set(
+                  "storeCategories",
+                  s.storeCategories.map((x) =>
+                    x.slug === c.slug ? { ...x, ...patch } : x,
+                  ),
+                );
+              const move = (dir: -1 | 1) => {
+                const sorted = [...s.storeCategories].sort(
+                  (a, b) => a.sortOrder - b.sortOrder,
+                );
+                const i = sorted.findIndex((x) => x.slug === c.slug);
+                const j = i + dir;
+                if (j < 0 || j >= sorted.length) return;
+                const other = sorted[j];
+                if (!other) return;
+                set(
+                  "storeCategories",
+                  s.storeCategories.map((x) =>
+                    x.slug === c.slug
+                      ? { ...x, sortOrder: other.sortOrder }
+                      : x.slug === other.slug
+                        ? { ...x, sortOrder: c.sortOrder }
+                        : x,
+                  ),
+                );
+              };
+              return (
+                <div
+                  key={c.slug}
+                  className="rounded-2xl border border-[var(--border)] p-3"
+                >
+                  <div className="flex items-center gap-2">
+                    <strong className="min-w-0 flex-1 truncate text-sm">
+                      {c.namePt}
+                    </strong>
+                    <button type="button" aria-label={`Subir ${c.namePt}`} onClick={() => move(-1)} className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--space-surface-alt)] font-bold">↑</button>
+                    <button type="button" aria-label={`Descer ${c.namePt}`} onClick={() => move(1)} className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--space-surface-alt)] font-bold">↓</button>
+                    <label className="flex min-h-11 items-center gap-2 text-sm font-semibold">
+                      <input
+                        type="checkbox"
+                        checked={c.enabled}
+                        onChange={(e) => update({ enabled: e.target.checked })}
+                        className="h-5 w-5 accent-[var(--accent)]"
+                      />
+                      Na loja
+                    </label>
+                  </div>
+                  <div className="mt-2 grid gap-2 sm:grid-cols-3">
+                    <div>
+                      <label htmlFor={`cat-pt-${c.slug}`} className={labelCls}>Nome (PT)</label>
+                      <input id={`cat-pt-${c.slug}`} value={c.namePt} onChange={(e) => update({ namePt: e.target.value })} className={inputCls} />
+                    </div>
+                    <div>
+                      <label htmlFor={`cat-en-${c.slug}`} className={labelCls}>Name (EN)</label>
+                      <input id={`cat-en-${c.slug}`} value={c.nameEn} onChange={(e) => update({ nameEn: e.target.value })} className={inputCls} />
+                    </div>
+                    <div>
+                      <label htmlFor={`cat-es-${c.slug}`} className={labelCls}>Nombre (ES)</label>
+                      <input id={`cat-es-${c.slug}`} value={c.nameEs} onChange={(e) => update({ nameEs: e.target.value })} className={inputCls} />
+                    </div>
+                  </div>
+                  <div className="mt-2">
+                    <label htmlFor={`cat-img-${c.slug}`} className={labelCls}>
+                      Imagem da categoria (opcional — link; vazio usa o ícone)
+                    </label>
+                    <input
+                      id={`cat-img-${c.slug}`}
+                      value={c.imageUrl}
+                      onChange={(e) => update({ imageUrl: e.target.value })}
+                      placeholder="https://…/imagem.jpg"
+                      className={inputCls}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+        </div>
+        <p className="mt-3 text-sm text-[var(--dim)]">
+          Depois de mexer, toque em salvar as configurações para valer na loja.
+        </p>
+      </section>
+
+      <section className={sectionCls}>
         <h2 className={h2Cls}>Fotos e Antes/Depois</h2>
         <div className="mt-4 space-y-5">
           <div>
