@@ -415,3 +415,28 @@ export const orders = pgTable("orders", {
     .notNull()
     .defaultNow(),
 });
+
+// Notificações push de vendas: chaves VAPID (privada só no servidor) e
+// inscrições dos aparelhos do dono ativadas no Admin.
+export const pushConfig = pgTable("push_config", {
+  id: integer("id").primaryKey(),
+  publicKey: text("public_key").notNull(),
+  privateJwk: text("private_jwk").notNull(),
+  createdAt: timestamp("created_at", { mode: "date", withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
+export const pushSubscriptions = pgTable("push_subscriptions", {
+  id: serial("id").primaryKey(),
+  endpoint: text("endpoint").notNull().unique(),
+  p256dh: text("p256dh").notNull(),
+  auth: text("auth").notNull(),
+  userAgent: text("user_agent").notNull().default(""),
+  createdAt: timestamp("created_at", { mode: "date", withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  lastSeenAt: timestamp("last_seen_at", { mode: "date", withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});

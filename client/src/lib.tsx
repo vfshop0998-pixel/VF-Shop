@@ -1,6 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ShieldCheck, Lock, BadgeCheck, Star, ChevronLeft, Truck, X, RotateCcw, Award, Zap, MoveHorizontal, Flame } from "lucide-react";
+import { ShieldCheck, Lock, BadgeCheck, Star, ChevronLeft, Truck, X, RotateCcw, Award, Zap, MoveHorizontal, Flame, Download } from "lucide-react";
 import { useLocale, type Locale } from "./i18n";
+import {
+  canInstallWithPrompt,
+  isIOS,
+  isStandaloneApp,
+  onInstallAvailabilityChange,
+  promptInstall,
+} from "./pwa";
 import { api, type ApiResponse } from "./api";
 import logoImg from "./assets/logo.jpg";
 import heroImg from "./assets/product-hero.jpg";
@@ -1506,6 +1513,43 @@ export function DeliveryEstimate({ settings }: { settings: Settings }) {
   );
 }
 
+/** Convite discreto para instalar a VF Shop como aplicativo (PWA).
+ *  No Android/Chrome abre a instalação de verdade; no iPhone mostra o
+ *  passo a passo curto. Some quando já está aberto pelo ícone. Nada de
+ *  popup cobrindo a compra — mora no rodapé. */
+export function InstallAppButton() {
+  const { t } = useLocale();
+  const [, setTick] = useState(0);
+  const [showSteps, setShowSteps] = useState(false);
+  useEffect(() => onInstallAvailabilityChange(() => setTick((n) => n + 1)), []);
+  if (isStandaloneApp()) return null;
+  const onClick = async () => {
+    if (canInstallWithPrompt()) {
+      const accepted = await promptInstall();
+      if (!accepted) setShowSteps(true);
+      return;
+    }
+    setShowSteps((v) => !v);
+  };
+  return (
+    <div className="mx-auto mt-6 flex max-w-md flex-col items-center gap-2">
+      <button
+        type="button"
+        onClick={onClick}
+        className="flex items-center justify-center gap-2 rounded-lg border border-white/30 bg-white/10 px-4 py-2.5 text-xs font-semibold text-white/90"
+      >
+        <Download size={16} className="text-white/80" /> {t("app.install")}
+      </button>
+      <p className="text-xs leading-relaxed text-white/70">{t("app.installHint")}</p>
+      {showSteps ? (
+        <p className="rounded-lg border border-white/30 bg-white/10 px-4 py-2.5 text-xs leading-relaxed text-white/90">
+          {isIOS() ? t("app.iosSteps") : t("app.androidSteps")}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 export function Footer({ settings }: { settings?: Settings } = {}) {
   const { t } = useLocale();
   const cnpj = settings?.footerCnpj?.trim() ?? "";
@@ -1543,6 +1587,7 @@ export function Footer({ settings }: { settings?: Settings } = {}) {
           <Lock size={18} className="text-white/80" /> {t("footer.ssl")}
         </span>
       </div>
+      <InstallAppButton />
       <button
         type="button"
         onClick={() =>

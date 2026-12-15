@@ -316,6 +316,27 @@ ALTER TABLE affiliate_products ADD COLUMN IF NOT EXISTS custom_description_block
 ALTER TABLE affiliate_products ADD COLUMN IF NOT EXISTS custom_imported_reviews text NOT NULL DEFAULT '[]';
 ALTER TABLE affiliate_products ADD COLUMN IF NOT EXISTS custom_quantity_tiers text NOT NULL DEFAULT '[]';
 ALTER TABLE affiliate_products ADD COLUMN IF NOT EXISTS custom_free_shipping text NOT NULL DEFAULT '';
+
+-- Notificações push de vendas (2026-12-15): chaves VAPID geradas no
+-- servidor (a privada nunca sai daqui) e inscrições dos aparelhos do
+-- dono que ativaram no Admin.
+CREATE TABLE IF NOT EXISTS push_config (
+  id integer PRIMARY KEY,
+  public_key text NOT NULL,
+  private_jwk text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+  id serial PRIMARY KEY,
+  endpoint text NOT NULL,
+  p256dh text NOT NULL,
+  auth text NOT NULL,
+  user_agent text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  last_seen_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS push_subscriptions_endpoint_unique
+  ON push_subscriptions (endpoint);
 `;
 
 export const PG_TABLES = [
@@ -329,4 +350,6 @@ export const PG_TABLES = [
   "affiliate_imports",
   "coupon_leads",
   "media",
+  "push_config",
+  "push_subscriptions",
 ] as const;

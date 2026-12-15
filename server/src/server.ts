@@ -25,6 +25,13 @@ import { z } from "zod";
 import { Actions } from "./actions";
 import { PG_SCHEMA_SQL } from "./pg-schema";
 import { createCtx, readBlobMeta } from "./sdk";
+import {
+  PWA_ICON_ROUTES,
+  PWA_MANIFEST,
+  PWA_OFFLINE_HTML,
+  PWA_SERVICE_WORKER,
+  pwaIconPng,
+} from "./pwa";
 
 const __dirname = join(fileURLToPath(import.meta.url), "..");
 const DIST_DIR = resolve(__dirname, "..", "..", "client", "dist");
@@ -163,6 +170,42 @@ const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
     if (req.method === "GET" && url.pathname === "/healthz") {
       sendJson(res, 200, { ok: true });
+      return;
+    }
+    // Aplicativo instalável (PWA): manifesto, service worker, tela
+    // offline e ícones gerados em código (server/src/pwa.ts).
+    if (req.method === "GET" && url.pathname === "/manifest.webmanifest") {
+      res.writeHead(200, {
+        "Content-Type": "application/manifest+json; charset=utf-8",
+        "Cache-Control": "no-cache, must-revalidate",
+      });
+      res.end(JSON.stringify(PWA_MANIFEST));
+      return;
+    }
+    if (req.method === "GET" && url.pathname === "/sw.js") {
+      res.writeHead(200, {
+        "Content-Type": "text/javascript; charset=utf-8",
+        "Cache-Control": "no-cache, must-revalidate",
+        "Service-Worker-Allowed": "/",
+      });
+      res.end(PWA_SERVICE_WORKER);
+      return;
+    }
+    if (req.method === "GET" && url.pathname === "/offline.html") {
+      res.writeHead(200, {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "no-cache, must-revalidate",
+      });
+      res.end(PWA_OFFLINE_HTML);
+      return;
+    }
+    if (req.method === "GET" && url.pathname in PWA_ICON_ROUTES) {
+      const icon = PWA_ICON_ROUTES[url.pathname]!;
+      res.writeHead(200, {
+        "Content-Type": "image/png",
+        "Cache-Control": "public, max-age=31536000, immutable",
+      });
+      res.end(pwaIconPng(icon.size, icon.maskable));
       return;
     }
     if (req.method === "POST" && url.pathname === "/api/actions") {

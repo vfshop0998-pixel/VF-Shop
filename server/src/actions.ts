@@ -34,6 +34,12 @@ import {
   type OrderEmailData,
   type OrderEmailPart,
 } from "./email";
+import {
+  generateVapidKeys,
+  sendWebPush,
+  type PushPayload,
+  type VapidKeys,
+} from "./push";
 
 // ---------------------------------------------------------------------------
 // Settings shape
@@ -1366,6 +1372,120 @@ function makeOrderCode(): string {
 }
 
 const okResponse = z.object({ ok: z.literal(true) });
+
+// ---------------------------------------------------------------------------
+// Notificações push de vendas (aplicativo instalável)
+// ---------------------------------------------------------------------------
+// Chaves VAPID nascem no servidor e ficam no banco (push_config); só a
+// pública vai ao navegador do Admin. Inscrições ficam em
+// push_subscriptions. Sem inscrição ativa, nada muda na loja; falha de
+// push nunca quebra pedido (tudo aqui é fire-and-forget com try/catch).
+
+async function ensureVapidKeys(ctx: Ctx): Promise<VapidKeys> {
+  const db = ctx.db<typeof schema>();
+  const rows = await db
+    .select()
+    .from(schema.pushConfig)
+    .where(eq(schema.pushConfig.id, 1))
+    .limit(1);
+  const row = rows[0];
+  if (row) {
+    return {
+      publicKey: row.publicKey,
+      privateJwk: JSON.parse(row.privateJwk) as VapidKeys["privateJwk"],
+    };
+  }
+  const keys = generateVapidKeys();
+  await db
+    .insert(schema.pushConfig)
+    .values({ id: 1, publicKey: keys.publicKey, privateJwk: JSON.stringify(keys.privateJwk) })
+    .onConflictDoNothing();
+  const again = await db
+    .select()
+    .from(schema.pushConfig)
+    .where(eq(schema.pushConfig.id, 1))
+    .limit(1);
+  const saved = again[0];
+  if (saved) {
+    return {
+      publicKey: saved.publicKey,
+      privateJwk: JSON.parse(saved.privateJwk) as VapidKeys["privateJwk"],
+    };
+  }
+  return keys;
+}
+
+function fmtBRLPush(cents: number): string {
+  return (cents / 100).toLocaleString("pt-BR", {
+    style: "currency",
+    currency: "BRL",
+  });
+}
+
+/** Dispara push para todos os aparelhos inscritos; limpa inscrição morta. */
+async function notifySalePush(
+  ctx: Ctx,
+  payload: PushPayload,
+): Promise<{ sent: number; failed: number }> {
+  try {
+    const db = ctx.db<typeof schema>();
+    const subs = await db.select().from(schema.pushSubscriptions);
+    if (subs.length === 0) return { sent: 0, failed: 0 };
+    const keys = await ensureVapidKeys(ctx);
+    let sent = 0;
+    let failed = 0;
+    for (const sub of subs) {
+      const result = await sendWebPush(
+        { endpoint: sub.endpoint, p256dh: sub.p256dh, auth: sub.auth },
+        payload,
+        keys,
+      );
+      if (result.ok) sent++;
+      else {
+        failed++;
+        if (result.gone) {
+          await db
+            .delete(schema.pushSubscriptions)
+            .where(eq(schema.pushSubscriptions.id, sub.id));
+        }
+      }
+    }
+    return { sent, failed };
+  } catch (e) {
+    console.error("[push] notifySalePush:", e instanceof Error ? e.message : e);
+    return { sent: 0, failed: 0 };
+  }
+}
+
+function salePushPayload(
+  kind: "created" | "paid" | "test",
+  order: { code: string; productTitle: string; quantity: number; totalCents: number },
+): PushPayload {
+  if (kind === "test") {
+    return {
+      title: "VF Shop — notificação de teste",
+      body: "Funcionou! É assim que você vai receber os avisos de venda neste aparelho.",
+      url: "/#/admin",
+      tag: "vf-shop-teste",
+    };
+  }
+  const item = `${order.quantity}x ${order.productTitle}`;
+  const total = fmtBRLPush(order.totalCents);
+  return kind === "paid"
+    ? {
+        title: `Pagamento confirmado — ${total}`,
+        body: `${item} · Pedido ${order.code}`,
+        url: "/#/admin",
+        tag: `vf-shop-pago-${order.code}`,
+      }
+    : {
+        title: `Novo pedido na VF Shop — ${total}`,
+        body: `${item} · Pedido ${order.code}`,
+        url: "/#/admin",
+        tag: `vf-shop-pedido-${order.code}`,
+      };
+}
+
 
 const affiliateAdminShape = z.object({
   id: z.number(),
@@ -8272,6 +8392,16 @@ export const Actions = {
         };
         void sendOrderEmail(s, emailData);
       }
+      // Push de venda para o aparelho do dono (Admin > Pedidos >
+      // Notificações). Fire-and-forget: sem inscrição ou com falha,
+      // o pedido segue normal.
+      {
+        const order = toOrder(row);
+        void notifySalePush(ctx, salePushPayload("created", order));
+        if (order.paymentStatus === "aprovado") {
+          void notifySalePush(ctx, salePushPayload("paid", order));
+        }
+      }
       return { order: toOrder(row) };
     },
   }),
@@ -8895,6 +9025,110 @@ export const Actions = {
     },
   }),
 
+  getPushStatus: defineAction({
+    description:
+      "Status das notificações push de vendas no Admin (PIN required): devolve só a chave pública VAPID e quantos aparelhos estão inscritos. A chave privada nunca sai do servidor.",
+    request: z.object({ pin: z.string().min(1).max(40) }),
+    response: z.object({
+      publicKey: z.string(),
+      subscriptions: z.number(),
+    }),
+    async handler(ctx, args) {
+      const s = await loadSettings(ctx);
+      assertAdmin(s, args.pin);
+      const keys = await ensureVapidKeys(ctx);
+      const db = ctx.db<typeof schema>();
+      const subs = await db
+        .select({ id: schema.pushSubscriptions.id })
+        .from(schema.pushSubscriptions);
+      return { publicKey: keys.publicKey, subscriptions: subs.length };
+    },
+  }),
+
+  subscribePush: defineAction({
+    description:
+      "Guarda a inscrição de push deste aparelho para avisos de venda (PIN required). Um aparelho por endpoint; reinscrever atualiza as chaves.",
+    request: z.object({
+      pin: z.string().min(1).max(40),
+      endpoint: z.string().url().max(2000),
+      p256dh: z.string().min(10).max(300),
+      auth: z.string().min(5).max(100),
+      userAgent: z.string().max(300).default(""),
+    }),
+    response: z.object({ ok: z.literal(true), subscriptions: z.number() }),
+    async handler(ctx, args) {
+      const s = await loadSettings(ctx);
+      assertAdmin(s, args.pin);
+      await ensureVapidKeys(ctx);
+      const db = ctx.db<typeof schema>();
+      const now = new Date();
+      await db
+        .insert(schema.pushSubscriptions)
+        .values({
+          endpoint: args.endpoint,
+          p256dh: args.p256dh,
+          auth: args.auth,
+          userAgent: args.userAgent,
+          lastSeenAt: now,
+        })
+        .onConflictDoUpdate({
+          target: schema.pushSubscriptions.endpoint,
+          set: {
+            p256dh: args.p256dh,
+            auth: args.auth,
+            userAgent: args.userAgent,
+            lastSeenAt: now,
+          },
+        });
+      const subs = await db
+        .select({ id: schema.pushSubscriptions.id })
+        .from(schema.pushSubscriptions);
+      return { ok: true as const, subscriptions: subs.length };
+    },
+  }),
+
+  unsubscribePush: defineAction({
+    description:
+      "Remove a inscrição de push deste aparelho (PIN required).",
+    request: z.object({
+      pin: z.string().min(1).max(40),
+      endpoint: z.string().url().max(2000),
+    }),
+    response: z.object({ ok: z.literal(true), subscriptions: z.number() }),
+    async handler(ctx, args) {
+      const s = await loadSettings(ctx);
+      assertAdmin(s, args.pin);
+      const db = ctx.db<typeof schema>();
+      await db
+        .delete(schema.pushSubscriptions)
+        .where(eq(schema.pushSubscriptions.endpoint, args.endpoint));
+      const subs = await db
+        .select({ id: schema.pushSubscriptions.id })
+        .from(schema.pushSubscriptions);
+      return { ok: true as const, subscriptions: subs.length };
+    },
+  }),
+
+  sendTestPush: defineAction({
+    description:
+      "Manda uma notificação de teste para todos os aparelhos inscritos (PIN required) e devolve quantos receberam.",
+    request: z.object({ pin: z.string().min(1).max(40) }),
+    response: z.object({ sent: z.number(), failed: z.number() }),
+    async handler(ctx, args) {
+      const s = await loadSettings(ctx);
+      assertAdmin(s, args.pin);
+      return notifySalePush(
+        ctx,
+        salePushPayload("test", {
+          code: "",
+          productTitle: "",
+          quantity: 0,
+          totalCents: 0,
+        }),
+      );
+    },
+  }),
+
   listOrders: defineAction({
     description: "Lists all orders for the Admin panel, newest first (PIN required).",
     request: z.object({ pin: z.string().min(1).max(40) }),
@@ -8974,6 +9208,11 @@ export const Actions = {
       const u = updated[0];
       if (!u) throw new Error("Pedido não encontrado.");
       ctx.invalidateQueries();
+      // Confirmou o pedido agora (antes estava pendente): avisa o
+      // aparelho do dono que o pagamento foi confirmado.
+      if (args.status === "confirmado" && row.status !== "confirmado") {
+        void notifySalePush(ctx, salePushPayload("paid", toOrder(u)));
+      }
       return { order: toOrder(u) };
     },
   }),

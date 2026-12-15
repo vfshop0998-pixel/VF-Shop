@@ -1,12 +1,25 @@
 <!doctype html>
-<html lang="en">
+<html lang="pt-BR">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
     <meta name="color-scheme" content="light dark" />
-    <!-- Empty inline icon: stops the browser fetching /favicon.ico, which
-         lives outside the space's routes and fails auth. -->
-    <link rel="icon" href="data:," />
+    <meta
+      name="description"
+      content="VF Shop — Ofertas & Tecnologia. Oferta do dia, compra protegida e entrega para todo o Brasil."
+    />
+    <!-- Aplicativo instalável (PWA): manifesto, cores da marca e ícones
+         gerados pelo servidor (server/src/pwa.ts). -->
+    <!-- href real entra no pós-processo do build (client/build.mjs):
+         o Bun tentaria resolver /manifest.webmanifest como arquivo. -->
+    <link rel="manifest" href="data:," data-vf-pwa="/manifest.webmanifest" />
+    <meta name="theme-color" content="#07507e" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="VF Shop" />
+    <link rel="icon" type="image/png" sizes="192x192" href="data:," data-vf-pwa="/icons/icon-192.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="data:," data-vf-pwa="/icons/apple-touch-icon.png" />
     <title>VF Shop</title>
     <script src="./src/main.tsx" type="module"></script>
   </head>

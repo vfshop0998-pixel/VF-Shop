@@ -7,6 +7,9 @@ ArrowRight,
 ArrowUp,
 BadgeCheck,
 BadgePercent,
+Bell,
+BellOff,
+BellRing,
 BarChart3,
 CalendarDays,
 Check,
@@ -61,6 +64,14 @@ import {
 } from "./VisualEditor";
 import { validateAdPixels } from "./pixels";
 import { AssistantBox } from "./AssistantBox";
+import {
+  currentPushSubscription,
+  isIOS,
+  isStandaloneApp,
+  pushSupported,
+  subscribeToPush,
+  unsubscribeFromPush,
+} from "./pwa";
 
 const FIELDS = actionFields<typeof Actions>();
 
@@ -2177,6 +2188,164 @@ function dayStr(offsetDays = 0): string {
   d.setDate(d.getDate() - offsetDays);
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/** Notificações push de vendas neste aparelho (aplicativo instalável).
+ *  Ativar pede a permissão do navegador e guarda a inscrição no banco;
+ *  o servidor avisa a cada pedido criado e pagamento confirmado. */
+function PushNotificationsPanel({ pin }: { pin: string }) {
+  const queryClient = useQueryClient();
+  const [msg, setMsg] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [thisDevice, setThisDevice] = useState<boolean | null>(null);
+  const status = useQuery({
+    queryKey: ["admin-push-status", pin],
+    queryFn: () => api.getPushStatus({ pin }),
+  });
+  useEffect(() => {
+    let alive = true;
+    currentPushSubscription()
+      .then((sub) => alive && setThisDevice(!!sub))
+      .catch(() => alive && setThisDevice(false));
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const refresh = () =>
+    queryClient.invalidateQueries({ queryKey: ["admin-push-status", pin] });
+
+  const activate = async () => {
+    setBusy(true);
+    setMsg("");
+    setError("");
+    try {
+      const { publicKey } = status.data ?? (await api.getPushStatus({ pin }));
+      const sub = await subscribeToPush(publicKey);
+      await api.subscribePush({
+        pin,
+        endpoint: sub.endpoint,
+        p256dh: sub.p256dh,
+        auth: sub.auth,
+        userAgent: navigator.userAgent,
+      });
+      setThisDevice(true);
+      setMsg("Notificações de vendas ativadas neste aparelho. Manda um teste para conferir.");
+      refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Não foi possível ativar neste aparelho.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const deactivate = async () => {
+    setBusy(true);
+    setMsg("");
+    setError("");
+    try {
+      const endpoint = await unsubscribeFromPush();
+      if (endpoint) await api.unsubscribePush({ pin, endpoint });
+      setThisDevice(false);
+      setMsg("Notificações desativadas neste aparelho.");
+      refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Não foi possível desativar.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const test = async () => {
+    setBusy(true);
+    setMsg("");
+    setError("");
+    try {
+      const r = await api.sendTestPush({ pin });
+      setMsg(
+        r.sent > 0
+          ? `Teste enviado para ${r.sent} aparelho(s). Confere a notificação aí.`
+          : "Nenhum aparelho recebeu. Ative as notificações neste aparelho primeiro.",
+      );
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Falha ao enviar o teste.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className={sectionCls}>
+      <h2 className={`${h2Cls} flex items-center gap-2`}>
+        <BellRing size={20} className="text-[var(--accent)]" /> Notificações de vendas
+      </h2>
+      <p className="mt-1 text-sm text-[var(--dim)]">
+        Receba um aviso no celular a cada pedido criado e a cada pagamento
+        confirmado, com produto, valor e código do pedido. Tocando na
+        notificação, abre o Admin.
+      </p>
+      {isIOS() && !isStandaloneApp() && (
+        <p className="mt-3 rounded-xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800">
+          No iPhone, primeiro instale a VF Shop na tela de início (no rodapé da
+          loja: Instalar aplicativo, ou Compartilhar &gt; Adicionar à Tela de
+          Início) e abra pelo ícone. Só assim o iPhone libera as notificações.
+        </p>
+      )}
+      {!pushSupported() && (
+        <p className="mt-3 rounded-xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800">
+          Este navegador não suporta notificações. Abra a VF Shop no Chrome
+          (Android) ou pelo ícone instalado na tela de início (iPhone).
+        </p>
+      )}
+      <p className="mt-3 text-sm text-[var(--dim)]">
+        {thisDevice
+          ? "Este aparelho está recebendo os avisos de venda."
+          : "Este aparelho ainda não está recebendo os avisos de venda."}
+        {status.data
+          ? ` Aparelhos inscritos: ${status.data.subscriptions}.`
+          : ""}
+      </p>
+      <div className="mt-4 flex flex-wrap gap-2">
+        {!thisDevice ? (
+          <button
+            type="button"
+            onClick={activate}
+            disabled={busy}
+            className="font-display flex min-h-11 items-center gap-2 rounded-full bg-[var(--accent)] px-5 text-sm font-extrabold text-white disabled:opacity-60"
+          >
+            <Bell size={17} /> Ativar notificações de vendas neste aparelho
+          </button>
+        ) : (
+          <>
+            <button
+              type="button"
+              onClick={test}
+              disabled={busy}
+              className="font-display flex min-h-11 items-center gap-2 rounded-full bg-[var(--accent)] px-5 text-sm font-extrabold text-white disabled:opacity-60"
+            >
+              <BellRing size={17} /> Enviar notificação de teste
+            </button>
+            <button
+              type="button"
+              onClick={deactivate}
+              disabled={busy}
+              className="font-display flex min-h-11 items-center gap-2 rounded-full bg-[var(--space-surface-alt)] px-5 text-sm font-extrabold text-[var(--dim)] disabled:opacity-60"
+            >
+              <BellOff size={17} /> Desativar neste aparelho
+            </button>
+          </>
+        )}
+      </div>
+      {msg && (
+        <p className="mt-3 rounded-xl bg-green-50 px-4 py-2.5 text-sm font-semibold text-green-700">
+          {msg}
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="mt-3 rounded-xl bg-red-50 px-4 py-2.5 text-sm font-semibold text-red-700">
+          {error}
+        </p>
+      )}
+    </section>
+  );
 }
 
 function DashboardPanel({ pin }: { pin: string }) {
@@ -4398,6 +4567,7 @@ export function AdminPage() {
         {tab === "imports" && <ImportsPanel pin={pin} />}
         {tab === "orders" && (
           <div className="space-y-4">
+            <PushNotificationsPanel pin={pin} />
             {orders.isPending && <p className="py-8 text-center text-[var(--dim)]">Carregando pedidos…</p>}
             {orders.isError && (
               <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">

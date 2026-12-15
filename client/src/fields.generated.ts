@@ -790,6 +790,66 @@ export const FIELDS = {
       "min": 1
     }
   },
+  "getPushStatus": {
+    "pin": {
+      "name": "pin",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 40
+    }
+  },
+  "subscribePush": {
+    "pin": {
+      "name": "pin",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 40
+    },
+    "endpoint": {
+      "name": "endpoint",
+      "maxLength": 2000,
+      "type": "url",
+      "required": true
+    },
+    "p256dh": {
+      "name": "p256dh",
+      "minLength": 10,
+      "required": true,
+      "maxLength": 300
+    },
+    "auth": {
+      "name": "auth",
+      "minLength": 5,
+      "required": true,
+      "maxLength": 100
+    },
+    "userAgent": {
+      "name": "userAgent",
+      "maxLength": 300
+    }
+  },
+  "unsubscribePush": {
+    "pin": {
+      "name": "pin",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 40
+    },
+    "endpoint": {
+      "name": "endpoint",
+      "maxLength": 2000,
+      "type": "url",
+      "required": true
+    }
+  },
+  "sendTestPush": {
+    "pin": {
+      "name": "pin",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 40
+    }
+  },
   "listOrders": {
     "pin": {
       "name": "pin",
@@ -960,7 +1020,7 @@ export const FIELDS = {
     },
     "description": {
       "name": "description",
-      "maxLength": 4000
+      "maxLength": 20000
     },
     "photos": {
       "name": "photos",
@@ -1088,7 +1148,7 @@ export const FIELDS = {
     },
     "descriptionEn": {
       "name": "descriptionEn",
-      "maxLength": 4000
+      "maxLength": 20000
     },
     "specsEn": {
       "label": {
@@ -1211,7 +1271,7 @@ export const FIELDS = {
     },
     "customDescription": {
       "name": "customDescription",
-      "maxLength": 4000
+      "maxLength": 20000
     },
     "customTitleEn": {
       "name": "customTitleEn",
@@ -1219,7 +1279,7 @@ export const FIELDS = {
     },
     "customDescriptionEn": {
       "name": "customDescriptionEn",
-      "maxLength": 4000
+      "maxLength": 20000
     },
     "customPhotos": {
       "name": "customPhotos",
@@ -1603,7 +1663,7 @@ export const FIELDS = {
     },
     "description": {
       "name": "description",
-      "maxLength": 4000
+      "maxLength": 20000
     },
     "photos": {
       "name": "photos",
@@ -1697,7 +1757,7 @@ export const FIELDS = {
     },
     "description": {
       "name": "description",
-      "maxLength": 4000
+      "maxLength": 20000
     },
     "photos": {
       "name": "photos",
@@ -1824,7 +1884,7 @@ export const FIELDS = {
     },
     "descriptionEn": {
       "name": "descriptionEn",
-      "maxLength": 4000
+      "maxLength": 20000
     },
     "specsEn": {
       "label": {
@@ -2004,7 +2064,7 @@ export const FIELDS = {
     },
     "description": {
       "name": "description",
-      "maxLength": 4000
+      "maxLength": 20000
     },
     "photos": {
       "name": "photos",
@@ -2135,7 +2195,7 @@ export const FIELDS = {
     },
     "descriptionEn": {
       "name": "descriptionEn",
-      "maxLength": 4000
+      "maxLength": 20000
     },
     "specsEn": {
       "label": {

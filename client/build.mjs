@@ -53,4 +53,17 @@ for (const output of result.outputs) {
   }
   if (changed) await Bun.write(output.path, text);
 }
+// PWA: os links do manifesto/ícones são rotas do servidor, não arquivos
+// do cliente. No index.html eles vão como href="data:," com o endereço
+// real em data-vf-pwa (senão o Bun tenta resolver como asset e quebra);
+// aqui o endereço real entra no HTML final.
+{
+  const indexPath = `${OUTDIR}/index.html`;
+  let html = await Bun.file(indexPath).text();
+  html = html.replace(
+    /href="data:," data-vf-pwa="([^"]+)"/g,
+    (_m, href) => `href="${href}"`,
+  );
+  await Bun.write(indexPath, html);
+}
 console.log(`cliente empacotado em ${OUTDIR}`);

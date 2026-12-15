@@ -1,0 +1,322 @@
+// VF Shop em formato de aplicativo instalável (PWA).
+//
+// Manifesto, service worker, tela sem internet e ícones são gerados por
+// código aqui no servidor: o push de arquivos do projeto não sobe
+// binários novos, então nenhum PNG precisa existir no repositório.
+// O ícone redesenha o símbolo da logo (sacola azul com raio laranja)
+// em PNG de verdade nos tamanhos que o Android/Chrome pede.
+
+import { deflateSync } from "node:zlib";
+
+export const PWA_MANIFEST = {
+  name: "VF Shop — Ofertas & Tecnologia",
+  short_name: "VF Shop",
+  description:
+    "Loja da VF Shop: ofertas do dia, produtos para casa, cozinha, eletrônicos, pet e muito mais, com compra protegida.",
+  lang: "pt-BR",
+  dir: "ltr",
+  id: "/",
+  start_url: "/?source=app",
+  scope: "/",
+  display: "standalone",
+  orientation: "portrait",
+  background_color: "#ffffff",
+  theme_color: "#07507e",
+  categories: ["shopping", "lifestyle"],
+  icons: [
+    { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
+    { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
+    { src: "/icons/icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+  ],
+  shortcuts: [
+    {
+      name: "Oferta do dia",
+      short_name: "Oferta do dia",
+      url: "/#/",
+      icons: [{ src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" }],
+    },
+    {
+      name: "Rastrear pedido",
+      short_name: "Rastrear",
+      url: "/#/rastrear",
+      icons: [{ src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" }],
+    },
+  ],
+};
+
+export const PWA_OFFLINE_HTML = `<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#07507e" />
+    <title>VF Shop — sem internet</title>
+    <style>
+      body { margin:0; min-height:100dvh; display:grid; place-items:center; font-family:system-ui,-apple-system,"Segoe UI",sans-serif; background:#fff; color:#0f2436; padding:24px; box-sizing:border-box; text-align:center; }
+      img { width:96px; height:96px; border-radius:22px; }
+      h1 { font-size:22px; margin:18px 0 8px; }
+      p { margin:0 auto 20px; max-width:340px; line-height:1.5; color:#476173; }
+      button { border:0; border-radius:12px; background:#3483fa; color:#fff; font-size:16px; font-weight:700; padding:14px 22px; cursor:pointer; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <img src="/icons/icon-192.png" alt="VF Shop" />
+      <h1>Você está sem internet</h1>
+      <p>A VF Shop precisa de conexão para mostrar preços e finalizar a compra com segurança. Confira sua internet e tente de novo.</p>
+      <button type="button" onclick="location.reload()">Tentar novamente</button>
+    </main>
+  </body>
+</html>
+`;
+
+// Service worker: guarda só a casca da loja (página, arquivos com hash,
+// ícones e tela offline). Produto, preço, pedido e checkout vêm sempre
+// da rede (/api/ nunca entra em cache), então nada velho é vendido
+// como se fosse atual.
+export const PWA_SERVICE_WORKER = `
+const CACHE = "vf-shop-shell-v2";
+const SHELL = [
+  "/",
+  "/index.html",
+  "/manifest.webmanifest",
+  "/offline.html",
+  "/icons/icon-192.png",
+  "/icons/icon-512.png",
+  "/icons/icon-maskable-512.png",
+  "/icons/apple-touch-icon.png",
+];
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(
+    caches.open(CACHE).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting())
+  );
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "SKIP_WAITING") self.skipWaiting();
+});
+
+// Notificação de venda: mostra título/corpo que o servidor mandou e,
+// ao tocar, abre o Admin (pedidos) no aplicativo.
+self.addEventListener("push", (event) => {
+  let data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch (e) {
+    data = { body: event.data ? event.data.text() : "" };
+  }
+  const title = data.title || "VF Shop — nova venda";
+  event.waitUntil(
+    self.registration.showNotification(title, {
+      body: data.body || "",
+      icon: "/icons/icon-192.png",
+      badge: "/icons/icon-192.png",
+      tag: data.tag || "vf-shop-venda",
+      data: { url: data.url || "/#/admin" },
+    })
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const url = (event.notification.data && event.notification.data.url) || "/#/admin";
+  event.waitUntil(
+    clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
+      for (const client of list) {
+        if ("focus" in client) {
+          client.navigate(url).catch(() => {});
+          return client.focus();
+        }
+      }
+      return clients.openWindow(url);
+    })
+  );
+});
+
+self.addEventListener("fetch", (event) => {
+  const req = event.request;
+  if (req.method !== "GET") return;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+  // Dados da loja (produto, preço, pedido, checkout): sempre da rede.
+  if (url.pathname.startsWith("/api/")) return;
+
+  if (req.mode === "navigate") {
+    event.respondWith(
+      fetch(req)
+        .then((res) => {
+          const copy = res.clone();
+          caches.open(CACHE).then((cache) => cache.put("/index.html", copy));
+          return res;
+        })
+        .catch(async () => {
+          const cache = await caches.open(CACHE);
+          return (await cache.match("/index.html")) || (await cache.match("/offline.html"));
+        })
+    );
+    return;
+  }
+
+  // Arquivos com hash no nome e ícones: cache primeiro (nunca mudam).
+  if (url.pathname.startsWith("/assets/") || url.pathname.startsWith("/icons/")) {
+    event.respondWith(
+      caches.match(req).then((cached) =>
+        cached ||
+        fetch(req).then((res) => {
+          if (res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE).then((cache) => cache.put(req, copy));
+          }
+          return res;
+        })
+      )
+    );
+    return;
+  }
+
+  // Resto (mídia enviada pelo Admin etc.): rede primeiro, cache de reserva.
+  event.respondWith(
+    fetch(req)
+      .then((res) => {
+        if (res.ok) {
+          const copy = res.clone();
+          caches.open(CACHE).then((cache) => cache.put(req, copy));
+        }
+        return res;
+      })
+      .catch(() => caches.match(req))
+  );
+});
+`;
+
+// ---------------------------------------------------------------------------
+// Ícone PNG gerado em código (sacola azul + raio laranja, como a logo)
+// ---------------------------------------------------------------------------
+
+const CRC_TABLE = (() => {
+  const table = new Int32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    table[n] = c;
+  }
+  return table;
+})();
+
+function crc32(buf: Buffer): number {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) c = (CRC_TABLE[(c ^ (buf[i] ?? 0)) & 0xff] ?? 0) ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function pngChunk(type: string, data: Buffer): Buffer {
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(data.length);
+  const body = Buffer.concat([Buffer.from(type, "ascii"), data]);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(body));
+  return Buffer.concat([len, body, crc]);
+}
+
+type RGBA = [number, number, number, number];
+const WHITE: RGBA = [255, 255, 255, 255];
+const BLUE: RGBA = [11, 122, 184, 255]; // azul da sacola da logo
+const ORANGE: RGBA = [245, 130, 32, 255]; // laranja do raio/SHOP
+
+function insideRoundedRect(x: number, y: number, x0: number, y0: number, x1: number, y1: number, r: number): boolean {
+  const cx = Math.min(Math.max(x, x0 + r), x1 - r);
+  const cy = Math.min(Math.max(y, y0 + r), y1 - r);
+  const dx = x - cx;
+  const dy = y - cy;
+  return dx * dx + dy * dy <= r * r;
+}
+
+function insidePolygon(x: number, y: number, pts: [number, number][]): boolean {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const [xi, yi] = pts[i] ?? [0, 0];
+    const [xj, yj] = pts[j] ?? [0, 0];
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+const BOLT: [number, number][] = [
+  [0.56, 0.39],
+  [0.37, 0.63],
+  [0.485, 0.63],
+  [0.425, 0.79],
+  [0.635, 0.545],
+  [0.515, 0.545],
+];
+
+function iconPixel(u: number, v: number, maskable: boolean): RGBA {
+  // Maskable: conteúdo dentro da zona segura (80% centrais).
+  const s = maskable ? 0.8 : 1;
+  const x = 0.5 + (u - 0.5) / s;
+  const y = 0.5 + (v - 0.5) / s;
+  // Alça da sacola (arco superior).
+  const handleDist = Math.hypot(x - 0.5, y - 0.315);
+  if (y <= 0.33 && handleDist >= 0.105 && handleDist <= 0.155) return BLUE;
+  // Corpo da sacola.
+  if (insideRoundedRect(x, y, 0.21, 0.295, 0.79, 0.85, 0.11)) {
+    return insidePolygon(x, y, BOLT) ? ORANGE : BLUE;
+  }
+  return WHITE;
+}
+
+const iconCache = new Map<string, Buffer>();
+
+export function pwaIconPng(size: number, maskable = false): Buffer {
+  const key = `${size}:${maskable ? "maskable" : "any"}`;
+  const cached = iconCache.get(key);
+  if (cached) return cached;
+  const raw = Buffer.alloc(size * (1 + size * 4));
+  let p = 0;
+  for (let row = 0; row < size; row++) {
+    raw[p++] = 0; // filtro: nenhum
+    for (let col = 0; col < size; col++) {
+      // 2x2 de supersampling para borda suave.
+      let r = 0, g = 0, b = 0, a = 0;
+      for (const dy of [0.25, 0.75]) {
+        for (const dx of [0.25, 0.75]) {
+          const px = iconPixel((col + dx) / size, (row + dy) / size, maskable);
+          r += px[0]; g += px[1]; b += px[2]; a += px[3];
+        }
+      }
+      raw[p++] = Math.round(r / 4);
+      raw[p++] = Math.round(g / 4);
+      raw[p++] = Math.round(b / 4);
+      raw[p++] = Math.round(a / 4);
+    }
+  }
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(size, 0);
+  ihdr.writeUInt32BE(size, 4);
+  ihdr[8] = 8; // bits por canal
+  ihdr[9] = 6; // RGBA
+  const png = Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    pngChunk("IHDR", ihdr),
+    pngChunk("IDAT", deflateSync(raw, { level: 9 })),
+    pngChunk("IEND", Buffer.alloc(0)),
+  ]);
+  iconCache.set(key, png);
+  return png;
+}
+
+export const PWA_ICON_ROUTES: Record<string, { size: number; maskable?: boolean }> = {
+  "/icons/icon-192.png": { size: 192 },
+  "/icons/icon-512.png": { size: 512 },
+  "/icons/icon-maskable-512.png": { size: 512, maskable: true },
+  "/icons/apple-touch-icon.png": { size: 180 },
+};
