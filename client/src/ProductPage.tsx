@@ -1,13 +1,19 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   BadgeCheck,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Clock3,
+  Flame,
+  Play,
+  Search,
   ShieldCheck,
   ShoppingBag,
-  Star,
+  Timer,
   Truck,
+  X,
   Zap,
 } from "lucide-react";
 import { api } from "./api";
@@ -15,33 +21,41 @@ import {
   BeforeAfterSlider,
   DeliveryEstimate,
   Footer,
+  InstallmentBrands,
   Logo,
-  offerNameSentence,
+  OfferMarquee,
+  Stars,
   WhatsAppSupport,
+  offerName,
+  offerNameSentence,
   resolveMedia,
+  tierPercentFor,
+  useCountdown,
+  type Review,
   type Settings,
   withNoTranslate,
 } from "./lib";
-import { useLocale } from "./i18n";
+import { ReviewsSection, StoryBubble } from "./StorePage";
+import { translate, useLocale } from "./i18n";
 
 function go(hash: string) {
   window.location.hash = hash;
 }
 
-const SUPPLIER_LABEL: Record<string, string> = {
-  aliexpress: "AliExpress",
-  cj: "CJ Dropshipping",
-  dropi: "Dropi",
-  link: "Fornecedor",
-};
-
 /**
- * Página de venda INDIVIDUAL de um produto da vitrine (#/produto/<slug>):
- * só este produto — suas fotos, sua descrição, seu preço e seu checkout.
- * Nada da escova e nada de outro produto aparece aqui, e esta página NÃO
- * tem entrada para a vitrine (a vitrine só abre pelos painéis do dono e
- * dos afiliados). Se o link tiver ?ref=CODIGO de um afiliado, valem o
- * preço, o título e a descrição que ESSE afiliado definiu no painel dele.
+ * Página de venda INDIVIDUAL de um produto da vitrine (#/produto/<slug>),
+ * no MESMO molde da página da escova (StorePage): ledzinho rolante,
+ * barra da oferta com cronômetro, cabeçalho, galeria com faixa vermelha
+ * da oferta, preço estilo Mercado Livre, entrega estimada, bandeiras,
+ * antes/depois em slider, descrição em blocos, avaliações com foto/vídeo,
+ * selos de confiança, rodapé, bolinha de feedback, suporte no WhatsApp
+ * e barra móvel de comprar. Produto importado/clonado/manual e cópia de
+ * afiliado — todos iguais, nada de página "de segunda classe" e nada de
+ * selo de fornecedor, código de parceiro ou slug cru para o cliente.
+ *
+ * Se o link tiver ?ref=CODIGO de um afiliado, valem o preço, o título e
+ * a descrição que ESSE afiliado definiu no painel dele (sem mostrar o
+ * código). Esta página NÃO tem entrada para a vitrine.
  *
  * Idioma da página: o produto importado guarda o idioma escolhido na
  * importação (Admin > Importar). Quando ele é "en" ou "es", a página
@@ -61,6 +75,12 @@ export function ProductPage({
   const { t: tr, money, locale, setLocaleSession, isIntl } = useLocale();
   const [photoIdx, setPhotoIdx] = useState(0);
   const [qty, setQty] = useState(1);
+  const [bagOpen, setBagOpen] = useState(false);
+  const [inBag, setInBag] = useState(false);
+  const [reachedBA, setReachedBA] = useState(false);
+  const [ioReachedBA, setIoReachedBA] = useState(false);
+  const beforeAfterRef = useRef<HTMLDivElement>(null);
+  const countdown = useCountdown(settings);
   // Variação escolhida pelo cliente: nome da variação → rótulo da opção.
   // Sem escolha, a opção padrão é a primeira de cada variação.
   const [selectedVariation, setSelectedVariation] = useState<Record<string, string>>({});
@@ -106,7 +126,69 @@ export function ProductPage({
     }
   }, [product, locale, setLocaleSession]);
 
+  // Barra inferior (Comprar Agora + sacolinha) igual à da escova:
+  // aparece quando o cliente chega na seção Antes e Depois (ou na
+  // descrição, quando o produto não tem antes/depois) e continua ao
+  // rolar para baixo; voltando para cima dela, some de novo.
+  useEffect(() => {
+    const check = () => {
+      const el = beforeAfterRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      setReachedBA(rect.top <= window.innerHeight * 0.9);
+    };
+    check();
+    window.addEventListener("scroll", check, { passive: true });
+    window.addEventListener("resize", check);
+    return () => {
+      window.removeEventListener("scroll", check);
+      window.removeEventListener("resize", check);
+    };
+  }, [product]);
+
+  useEffect(() => {
+    const el = beforeAfterRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const obs = new IntersectionObserver(
+      (entries) => {
+        const e = entries[0];
+        if (e) {
+          setIoReachedBA(
+            e.isIntersecting ||
+              e.boundingClientRect.top <= window.innerHeight * 0.9,
+          );
+        }
+      },
+      { threshold: 0 },
+    );
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [product]);
+
+  const barVisible = (reachedBA || ioReachedBA) && !bagOpen && !!product;
+
+  // Gavetinha da sacola: fecha com Esc e trava a rolagem do fundo.
+  useEffect(() => {
+    if (!bagOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setBagOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [bagOpen]);
+
   const photos = product?.photos ?? [];
+  // Galeria igual à da escova: vídeo do produto primeiro (quando tem),
+  // fotos depois, miniaturas embaixo trocando a mídia no local.
+  const media: { type: "video" | "photo"; src: string }[] = [
+    ...(product?.videoUrl ? [{ type: "video" as const, src: product.videoUrl }] : []),
+    ...photos.map((src) => ({ type: "photo" as const, src })),
+  ];
   // Conteúdo exibido: visitante em inglês vê a página em inglês do
   // produto (gerada na importação e editável no Admin); sem conteúdo
   // em inglês, cai no original. Espanhol usa o original por enquanto.
@@ -133,6 +215,51 @@ export function ProductPage({
     inEnglish && (product?.descriptionBlocksEn ?? []).length > 0
       ? product!.descriptionBlocksEn
       : (product?.descriptionBlocks ?? []);
+  // Categoria com o nome bonito da loja ("Beleza e Cuidados"), nunca o
+  // slug cru ("beleza-e-cuidados") nem nome de fornecedor.
+  const categoryLabel = (() => {
+    const raw = (product?.category ?? "").trim();
+    if (!raw) return "";
+    const cat = (settings.storeCategories ?? []).find(
+      (c) => c.slug === raw || c.namePt === raw || c.nameEn === raw || c.nameEs === raw,
+    );
+    if (cat) {
+      return locale === "en" ? cat.nameEn : locale === "es" ? cat.nameEs : cat.namePt;
+    }
+    // Categoria fora da lista da loja: se parece slug, deixa legível.
+    return /^[a-z0-9]+(-[a-z0-9]+)+$/.test(raw)
+      ? raw
+          .split("-")
+          .map((w) => (w.length > 2 ? w.charAt(0).toUpperCase() + w.slice(1) : w))
+          .join(" ")
+      : raw;
+  })();
+  // Selos do produto, sem nome de fornecedor/loja de origem.
+  const dispBadges = (product?.badges ?? []).filter(
+    (b) => !/aliexpress|shopee|cj\s*dropshipping|dropi/i.test(b),
+  );
+  // Avaliações do produto no mesmo formato da escova (bolinha de
+  // feedback + seção com filtros, foto e vídeo). Sem inventar compra
+  // verificada: avaliação importada entra como não verificada.
+  const reviews: Review[] = useMemo(
+    () =>
+      (product?.importedReviews ?? []).map((r, i) => ({
+        id: i + 1,
+        name: r.name || "Cliente",
+        rating: Math.min(5, Math.max(1, Math.round(r.rating) || 5)),
+        title: "",
+        body: r.body,
+        photoUrl: r.photoUrl,
+        videoUrl: r.videoUrl,
+        verified: false,
+        createdAt: r.date || "",
+      })),
+    [product],
+  );
+  const avg = reviews.length
+    ? reviews.reduce((a, r) => a + r.rating, 0) / reviews.length
+    : Number.parseFloat((product?.rating ?? "").replace(",", ".")) || 0;
+  const reviewsTotal = reviews.length || product?.reviewsCount || 0;
   // Preço efetivo: preço do produto + acréscimo das opções de variação
   // escolhidas. A foto da opção escolhida (quando tem) vira a foto
   // principal da página.
@@ -176,18 +303,32 @@ export function ProductPage({
         )
       : unitPrice;
   // Desconto por quantidade deste produto (faixas próprias quando tem;
-  // senão, as faixas globais da loja) — o maior % atingido pela quantidade.
-  const tierPercent = (() => {
-    const tiers = (product?.quantityTiers ?? []).length > 0
-      ? product!.quantityTiers
-      : settings.quantityTiers;
-    let best = 0;
-    for (const t of tiers) {
-      if (qty >= t.minQty && t.percent > best) best = t.percent;
-    }
-    return best;
-  })();
-  const buyNow = () => {
+  // senão, as faixas globais da loja) — cartões iguais aos da escova.
+  const tiersRaw = (product?.quantityTiers ?? []).length > 0
+    ? product!.quantityTiers
+    : settings.quantityTiers;
+  const tiers = [...tiersRaw].sort((a, b) => a.minQty - b.minQty);
+  if (!tiers.some((t) => t.minQty === 1)) tiers.unshift({ minQty: 1, percent: 0 });
+  const tierPercent = tierPercentFor(tiers, qty);
+  const qtySubtotal = unitPrice * qty;
+  const qtyTotal = qtySubtotal - Math.round((qtySubtotal * tierPercent) / 100);
+  const qtySavings = qtySubtotal - qtyTotal;
+  const effUnit = qty > 0 ? Math.round(qtyTotal / qty) : unitPrice;
+  const pixTotal = settings.pixDiscountPercent > 0
+    ? Math.round(qtyTotal * (1 - settings.pixDiscountPercent / 100))
+    : qtyTotal;
+  const activeTier = tiers.reduce(
+    (acc, t) => (qty >= t.minQty && t.minQty >= acc.minQty ? t : acc),
+    tiers[0] ?? { minQty: 1, percent: 0 },
+  );
+  const hasBeforeAfter = !!(
+    product?.beforeAfter?.before && product?.beforeAfter?.after
+  );
+  const hasDescription = !!(
+    dispDescription || dispBlocks.length > 0 || product?.descriptionImage
+  );
+
+  const startCheckout = () => {
     sessionStorage.setItem("vf-qty", String(qty));
     sessionStorage.setItem("vf-product-slug", slug);
     const variation = dispVariations
@@ -199,32 +340,54 @@ export function ProductPage({
     sessionStorage.setItem("vf-variation", JSON.stringify(variation));
     go("#/checkout");
   };
+  const addToBag = () => {
+    sessionStorage.setItem("vf-qty", String(qty));
+    sessionStorage.setItem("vf-product-slug", slug);
+    setInBag(true);
+    setBagOpen(true);
+  };
 
   return (
     <div className="relative min-h-screen pb-24">
+      {/* Ledzinho rolante no topo, igual ao da escova e editável no
+          Admin (Produto & Loja → Ofertas) — vale para todas as páginas. */}
+      <OfferMarquee settings={settings} />
+      {/* Bolinha de feedback com as avaliações DESTE produto (sem os
+          depoimentos de reserva da escova). */}
+      {reviews.length > 0 && (
+        <StoryBubble reviews={reviews} settings={settings} fallback={false} />
+      )}
+      {/* Barra da oferta com cronômetro contando, igual à da escova. */}
       {settings.offer?.showOfferBar !== false && (
-      <div className="sticky top-0 z-40 bg-[#0e1b2c] pt-safe text-white">
-        <p className="flex items-center justify-center gap-2 px-3 py-2 text-center text-sm font-semibold">
-          <Zap size={15} className="text-[var(--orange)]" />
-          <span translate="no" className="notranslate">
-            {offerNameSentence(settings, locale)} {tr("store.offerOfShop")}
-          </span>
-        </p>
-      </div>
+        <div className="sticky top-0 z-40 bg-[#0e1b2c] pt-safe text-white">
+          <p className="flex items-center justify-center gap-2 px-3 py-2 text-center text-sm font-semibold">
+            <Flame size={16} className="vf-pulse text-[var(--orange)]" />
+            <span translate="no" className="notranslate">
+              {offerNameSentence(settings, locale)} {tr("store.offerEndsIn")}
+            </span>
+            <span className="font-display rounded bg-[var(--orange)] px-2 py-0.5 text-base font-black tabular-nums" aria-live="off">
+              {countdown}
+            </span>
+          </p>
+        </div>
       )}
 
+      {/* Header igual ao da escova: só logo e Rastrear. */}
       <header className="border-b border-[var(--border)] bg-[var(--surface)]">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3">
-          <a href="#/" aria-label={tr("common.backToStoreAria")} className="flex items-center">
+          <a href="#/" aria-label={tr("common.homeAria")} className="flex items-center">
             <Logo height={46} />
           </a>
-          <button
-            type="button"
-            onClick={() => go("#/rastrear")}
-            className="min-h-11 rounded-full px-3 text-sm font-semibold text-[var(--accent)]"
-          >
-            {tr("common.track")}
-          </button>
+          <nav className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => go("#/rastrear")}
+              className="flex min-h-11 items-center gap-1.5 rounded-full px-3 text-sm font-semibold text-[var(--accent)] hover:bg-[var(--space-surface-alt)]"
+            >
+              <Search size={17} /> <span className="hidden sm:inline">{tr("common.track")}</span>
+              <span className="sm:hidden">{tr("common.trackShort")}</span>
+            </button>
+          </nav>
         </div>
       </header>
 
@@ -253,457 +416,658 @@ export function ProductPage({
         )}
 
         {product && (
-          <div className="grid min-w-0 gap-0 md:grid-cols-2 md:gap-6 md:px-4 md:pt-5">
-            <div className="min-w-0 bg-[var(--surface)] md:rounded-2xl md:shadow-sm">
-              <div className="relative">
-                {variationPhoto ? (
-                  <img
-                    src={resolveMedia(variationPhoto)}
-                    alt={dispTitle}
-                    className="aspect-square w-full object-cover md:rounded-t-2xl"
-                  />
-                ) : photos.length > 0 ? (
-                  <img
-                    src={resolveMedia(photos[photoIdx] ?? photos[0] ?? "")}
-                    alt={dispTitle}
-                    className="aspect-square w-full object-cover md:rounded-t-2xl"
-                  />
-                ) : (
-                  <div className="flex aspect-square w-full items-center justify-center bg-[var(--space-surface-alt)] text-[var(--dim)]">
-                    {tr("product.photoSoon")}
-                  </div>
-                )}
-                {discount > 0 && (
-                  <span className="absolute right-3 top-3 rounded-full bg-[#00a650] px-3 py-1 font-display text-sm font-black text-white">
-                    -{discount}%
-                  </span>
-                )}
-                {photos.length > 1 && (
-                  <>
-                    <button
-                      type="button"
-                      aria-label={tr("product.prevPhoto")}
-                      onClick={() =>
-                        setPhotoIdx(
-                          (photoIdx - 1 + photos.length) % photos.length,
-                        )
-                      }
-                      className="absolute left-2 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 shadow"
-                    >
-                      <ChevronLeft size={20} />
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={tr("product.nextPhoto")}
-                      onClick={() => setPhotoIdx((photoIdx + 1) % photos.length)}
-                      className="absolute right-2 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 shadow"
-                    >
-                      <ChevronRight size={20} />
-                    </button>
-                  </>
-                )}
-              </div>
-              {photos.length > 1 && (
-                <div className="flex gap-2 overflow-x-auto px-3 py-3">
-                  {photos.map((src, i) => (
-                    <button
-                      key={i}
-                      type="button"
-                      onClick={() => setPhotoIdx(i)}
-                      aria-label={tr("product.seePhotoN", { n: i + 1 })}
-                      aria-pressed={photoIdx === i}
-                      className={`h-16 w-16 shrink-0 overflow-hidden rounded-lg border-2 ${photoIdx === i ? "border-[var(--accent)]" : "border-transparent opacity-70"}`}
-                    >
-                      <img
-                        src={resolveMedia(src)}
-                        alt=""
-                        className="h-full w-full object-cover"
-                        loading="lazy"
+          <>
+            {/* Gallery + buy box, no mesmo molde da escova */}
+            <div className="grid min-w-0 gap-0 md:grid-cols-2 md:gap-6 md:px-4 md:pt-5">
+              <div className="min-w-0 bg-[var(--surface)] md:rounded-2xl md:shadow-sm">
+                {/* Galeria num quadradinho menor e centralizado (máx.
+                    540 px, 1:1), vídeo primeiro e miniaturas abaixo. */}
+                <div className="relative mx-auto w-full max-w-[540px]">
+                  {variationPhoto ? (
+                    <img
+                      src={resolveMedia(variationPhoto)}
+                      alt={dispTitle}
+                      className="aspect-square w-full object-cover md:rounded-t-2xl"
+                    />
+                  ) : media.length > 0 ? (
+                    media[Math.min(photoIdx, media.length - 1)]?.type === "video" ? (
+                      <video
+                        src={resolveMedia(media[Math.min(photoIdx, media.length - 1)]!.src)}
+                        controls
+                        playsInline
+                        preload="metadata"
+                        aria-label={tr("store.videoAria")}
+                        className="aspect-square w-full bg-black object-cover md:rounded-t-2xl"
                       />
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className="min-w-0 bg-[var(--surface)] px-4 py-5 md:rounded-2xl md:shadow-sm">
-              {product.supplier && (
-                <span className="mb-2 inline-block rounded-full bg-[var(--accent)]/10 px-2.5 py-0.5 text-xs font-bold text-[var(--accent)]">
-                  {SUPPLIER_LABEL[product.supplier] ?? "Fornecedor"}
-                </span>
-              )}
-              {product.category && (
-                <span className="mb-2 ml-1 inline-block rounded-full bg-[var(--space-surface-alt)] px-2.5 py-0.5 text-xs font-bold text-[var(--dim)]">
-                  {product.category}
-                </span>
-              )}
-              {product.badges.length > 0 && (
-                <p className="mb-2 flex flex-wrap gap-1.5">
-                  {product.badges.map((b, i) => (
-                    <span key={i} className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-extrabold text-amber-800">
-                      {b}
-                    </span>
-                  ))}
-                </p>
-              )}
-              <h1 className="text-lg font-bold leading-snug">
-                {dispTitle}
-              </h1>
-              {dispSubtitle && (
-                <p className="mt-1 text-sm text-[var(--dim)]">
-                  {dispSubtitle}
-                </p>
-              )}
-              {product.rating && (
-                <p className="mt-1.5 flex items-center gap-1.5 text-xs font-semibold text-[var(--dim)]">
-                  <Star size={15} className="fill-amber-400 text-amber-400" />
-                  {tr("product.ratingSupplier", { r: product.rating })}
-                  {product.reviewsCount > 0
-                    ? ` · ${tr("product.reviewsSupplier", { n: product.reviewsCount })}`
-                    : ""}
-                </p>
-              )}
-              {product.affiliateCode && (
-                <p className="mt-2 flex items-center gap-1.5 rounded-xl bg-violet-50 px-3 py-2 text-sm font-semibold text-violet-700">
-                  <BadgeCheck size={16} />{" "}
-                  {tr("product.partnerPrice", { code: product.affiliateCode })}
-                  {product.priceCents !== product.basePriceCents
-                    ? ` — ${tr("product.storePrice", { v: money(product.basePriceCents) })}`
-                    : ""}
-                </p>
-              )}
-
-              {/* Preço estilo Mercado Livre: preço "de" riscado pequeno,
-                  preço atual grande com o selo % OFF em verde ao lado,
-                  Pix e parcelas logo abaixo, sem caixa. */}
-              <div className="mt-3">
-                {compareAtPrice > unitPrice && (
-                  <p className="text-xs text-[var(--dim)]">
-                    De <s>{money(compareAtPrice)}</s>
-                  </p>
-                )}
-                <p className="flex flex-wrap items-center gap-2">
-                  <span className="font-display text-[32px] font-black leading-none">
-                    {unitPrice > 0
-                      ? money(unitPrice)
-                      : tr("product.pricePendingShort")}
-                  </span>
+                    ) : (
+                      <img
+                        src={resolveMedia(media[Math.min(photoIdx, media.length - 1)]?.src ?? "")}
+                        alt={dispTitle}
+                        className="aspect-square w-full object-cover md:rounded-t-2xl"
+                      />
+                    )
+                  ) : (
+                    <div className="flex aspect-square w-full items-center justify-center bg-[var(--space-surface-alt)] text-[var(--dim)]">
+                      {tr("product.photoSoon")}
+                    </div>
+                  )}
                   {discount > 0 && (
-                    <span className="rounded bg-[#00a650] px-1.5 py-0.5 text-xs font-bold text-white">
-                      {discount}% OFF
+                    <span className="absolute right-3 top-3 rounded-full bg-[#00a650] px-3 py-1 font-display text-sm font-black text-white">
+                      -{discount}%
                     </span>
                   )}
-                </p>
-                {!intl && settings.pixDiscountPercent > 0 && (
-                  <p className="mt-1 text-sm">
-                    {tr("product.pixLine", {
-                      v: money(pixPrice),
-                      p: settings.pixDiscountPercent,
-                    })}
-                  </p>
-                )}
-                {!intl && (
-                  <p className="text-sm text-[var(--dim)]">
-                    {tr("product.installments", {
-                      v: money(Math.round(unitPrice / 12)),
-                    })}
-                  </p>
-                )}
-                {intl && (
-                  <p className="mt-0.5 text-sm text-[var(--dim)]">
-                    {tr("product.paypalNote")}
-                  </p>
-                )}
-              </div>
-
-              {/* Variações do produto (cor, voltagem, modelo, kit): a opção
-                  escolhida pode mudar o preço e a foto principal. */}
-              {dispVariations.length > 0 && (
-                <div className="mt-4 space-y-3">
-                  {dispVariations.map((v, vi) => {
-                    const chosen = selectedVariation[v.name] ?? v.options[0]?.label ?? "";
-                    return (
-                      <div key={vi}>
-                        <p className="text-sm font-bold">
-                          {v.name}: <span className="font-semibold text-[var(--dim)]">{chosen}</span>
-                        </p>
-                        <div className="mt-1.5 flex flex-wrap gap-2">
-                          {v.options.map((o, oi) => (
-                            <button
-                              key={oi}
-                              type="button"
-                              aria-pressed={chosen === o.label}
-                              onClick={() =>
-                                setSelectedVariation((prev) => ({ ...prev, [v.name]: o.label }))
-                              }
-                              className={`flex min-h-10 items-center gap-1.5 rounded-full border-2 px-3.5 text-sm font-bold ${chosen === o.label ? "border-[var(--accent)] bg-[var(--accent)]/10 text-[var(--accent)]" : "border-[var(--border)]"}`}
-                            >
-                              {o.photo ? (
-                                <img src={resolveMedia(o.photo)} alt="" className="h-6 w-6 rounded-full object-cover" loading="lazy" />
-                              ) : null}
-                              {o.label}
-                              {o.priceDeltaCents > 0 && (
-                                <span className="text-xs font-semibold">+ {money(o.priceDeltaCents)}</span>
-                              )}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    );
-                  })}
+                  {media.length > 1 && (
+                    <>
+                      <button
+                        type="button"
+                        aria-label={tr("store.prevMedia")}
+                        onClick={() =>
+                          setPhotoIdx((photoIdx - 1 + media.length) % media.length)
+                        }
+                        className="absolute left-2 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 shadow"
+                      >
+                        <ChevronLeft size={20} />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={tr("store.nextMedia")}
+                        onClick={() => setPhotoIdx((photoIdx + 1) % media.length)}
+                        className="absolute right-2 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 shadow"
+                      >
+                        <ChevronRight size={20} />
+                      </button>
+                    </>
+                  )}
                 </div>
-              )}
-
-              {/* Desconto por quantidade deste produto (faixas próprias
-                  quando tem; senão, as faixas globais da loja). */}
-              {(() => {
-                const tiers = (product.quantityTiers ?? []).length > 0
-                  ? product.quantityTiers
-                  : settings.quantityTiers;
-                const shown = tiers.filter((t) => t.percent > 0);
-                if (shown.length === 0) return null;
-                return (
-                  <div className="mt-4 rounded-xl border border-[var(--border)] px-4 py-3">
-                    <p className="text-sm font-extrabold">{tr("product.qtyDiscountTitle")}</p>
-                    <ul className="mt-1.5 space-y-1 text-sm">
-                      {shown.map((t, i) => (
-                        <li key={i} className={qty >= t.minQty ? "font-bold text-emerald-700" : ""}>
-                          {t.minQty} {t.minQty === 1 ? tr("product.unit") : tr("product.units")} ou mais: {t.percent}% OFF
-                          {qty >= t.minQty ? ` — ${tr("product.qtyDiscountApplied")}` : ""}
-                        </li>
-                      ))}
-                    </ul>
-                    {tierPercent > 0 && (
-                      <p className="mt-1.5 text-sm font-semibold text-emerald-700">
-                        {tr("product.qtyDiscountNow", { p: tierPercent })}
-                      </p>
-                    )}
-                  </div>
-                );
-              })()}
-
-              {/* Entrega estimada automática: detecta a cidade do visitante
-                  e mostra o prazo do frete padrão do Admin. */}
-              <DeliveryEstimate settings={settings} />
-
-              <div className="mt-4 flex items-center gap-3">
-                <span className="text-sm font-semibold">{tr("store.quantity")}</span>
-                <div className="flex items-center rounded-full border border-[var(--border)]">
-                  <button
-                    type="button"
-                    aria-label={tr("store.decreaseQty")}
-                    onClick={() => setQty(Math.max(1, qty - 1))}
-                    className="flex h-11 w-11 items-center justify-center text-lg font-bold"
-                  >
-                    −
-                  </button>
-                  <span className="w-8 text-center font-display font-extrabold">
-                    {qty}
-                  </span>
-                  <button
-                    type="button"
-                    aria-label={tr("store.increaseQty")}
-                    onClick={() => setQty(Math.min(20, qty + 1))}
-                    className="flex h-11 w-11 items-center justify-center text-lg font-bold"
-                  >
-                    +
-                  </button>
-                </div>
-                <span className="text-sm font-semibold">
-                  {tr("product.total", { v: money(Math.round(unitPrice * qty * (1 - tierPercent / 100))) })}
-                </span>
-              </div>
-
-              {unitPrice > 0 ? (
-                <>
-                  {/* Botões estilo Mercado Livre: "Comprar agora" azul cheio
-                      e "Adicionar ao carrinho" azul claro. */}
-                  <button
-                    type="button"
-                    onClick={buyNow}
-                    className="font-display mt-5 flex min-h-13 w-full items-center justify-center gap-2 rounded-full bg-[#3483fa] py-3.5 text-lg font-black uppercase text-white"
-                  >
-                    <Zap size={20} /> {tr("store.buyNow")}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={buyNow}
-                    className="font-display mt-2.5 flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-[#d9e7fa] font-extrabold text-[#3483fa]"
-                  >
-                    <ShoppingBag size={19} /> {tr("product.addBag")}
-                  </button>
-                </>
-              ) : (
-                <p className="mt-5 rounded-xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800">
-                  {tr("product.pricePending")}
-                </p>
-              )}
-
-              {/* Vendedor/loja: quem vende, direto ao ponto. */}
-              <p className="mt-4 flex items-center gap-1.5 text-sm">
-                <BadgeCheck size={16} className="shrink-0 text-[var(--accent)]" />
-                <span className="text-[var(--dim)]">{withNoTranslate(tr("store.soldBy", { name: "VF Shop" }), "VF Shop")}</span>
-              </p>
-
-              <ul className="mt-5 space-y-2 text-sm">
-                <li className="flex items-center gap-2">
-                  <Truck size={17} className="text-[var(--accent)]" />{" "}
-                  {intl ? tr("product.freeShipIntl") : tr("product.freeShipBR")}
-                </li>
-                <li className="flex items-center gap-2">
-                  <ShieldCheck size={17} className="text-[var(--accent)]" />{" "}
-                  {tr("product.protected")}
-                </li>
-              </ul>
-
-              {dispDescription && (
-                <div className="mt-6 border-t border-[var(--border)] pt-4">
-                  <h2 className="font-display text-lg font-extrabold">
-                    {tr("store.description")}
-                  </h2>
-                  <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed">
-                    {dispDescription}
-                  </p>
-                </div>
-              )}
-
-              {/* Vídeo principal do produto (quando o dono cadastrou). */}
-              {product.videoUrl && (
-                <div className="mt-6">
-                  <video
-                    src={resolveMedia(product.videoUrl)}
-                    controls
-                    playsInline
-                    preload="metadata"
-                    className="w-full rounded-2xl bg-black"
-                  />
-                </div>
-              )}
-
-              {/* Descrição em blocos: títulos, textos e mídias intercalados,
-                  na ordem que o dono montou no Admin. */}
-              {dispBlocks.length > 0 && (
-                <div className="mt-6 space-y-4 border-t border-[var(--border)] pt-4">
-                  {dispBlocks.map((b, i) => (
-                    <div key={i}>
-                      {b.type === "heading" ? (
-                        <h3 className="font-display text-base font-extrabold">{b.content}</h3>
-                      ) : b.type === "text" ? (
-                        <p className="whitespace-pre-wrap text-sm leading-relaxed">{b.content}</p>
-                      ) : b.type === "image" ? (
-                        <img
-                          src={resolveMedia(b.content)}
-                          alt=""
-                          className="w-full rounded-2xl object-cover"
-                          loading="lazy"
-                        />
-                      ) : (
-                        <video
-                          src={resolveMedia(b.content)}
-                          controls
-                          playsInline
-                          preload="metadata"
-                          className="w-full rounded-2xl bg-black"
-                        />
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {product.descriptionImage && (
-                <div className="mt-6">
-                  <img
-                    src={resolveMedia(product.descriptionImage)}
-                    alt={dispTitle}
-                    className="w-full rounded-2xl object-cover"
-                    loading="lazy"
-                  />
-                </div>
-              )}
-
-              {dispSpecs.length > 0 && (
-                <div className="mt-6 border-t border-[var(--border)] pt-4">
-                  <h2 className="font-display text-lg font-extrabold">
-                    {tr("product.specsTitle")}
-                  </h2>
-                  <dl className="mt-3 divide-y divide-[var(--border)] rounded-2xl border border-[var(--border)] px-4">
-                    {dispSpecs.map((s, i) => (
-                      <div key={i} className="flex gap-3 py-2.5 text-sm">
-                        <dt className="w-2/5 shrink-0 font-semibold text-[var(--dim)]">
-                          {s.label}
-                        </dt>
-                        <dd className="min-w-0 flex-1 font-semibold">{s.value}</dd>
-                      </div>
-                    ))}
-                  </dl>
-                </div>
-              )}
-
-              {product.beforeAfter && product.beforeAfter.before && product.beforeAfter.after && (
-                <div className="mt-6 border-t border-[var(--border)] pt-4">
-                  <h2 className="font-display text-lg font-extrabold">
-                    {tr("product.beforeAfterTitle")}
-                  </h2>
-                  <p className="mb-3 mt-1 text-sm text-[var(--dim)]">
-                    {tr("product.beforeAfterSub")}
-                  </p>
-                  {/* Slider de arrastar igual ao da escova, em todo produto:
-                      dedo voltando mostra o depois, dedo indo mostra o antes. */}
-                  <BeforeAfterSlider
-                    before={resolveMedia(product.beforeAfter.before)}
-                    after={resolveMedia(product.beforeAfter.after)}
-                    beforeLabel={tr("product.beforeLabel")}
-                    afterLabel={tr("product.afterLabel")}
-                    dragAriaLabel={tr("store.dragCompareAria")}
-                    dividerAriaLabel={tr("store.dividerAria")}
-                  />
-                </div>
-              )}
-
-              {product.importedReviews.length > 0 && (
-                <div className="mt-6 border-t border-[var(--border)] pt-4">
-                  <h2 className="font-display text-lg font-extrabold">
-                    {tr("product.supplierReviews")}
-                  </h2>
-                  <ul className="mt-3 space-y-3">
-                    {product.importedReviews.map((r, i) => (
-                      <li key={i} className="rounded-2xl border border-[var(--border)] p-4">
-                        <p className="flex items-center gap-2 text-sm font-bold">
-                          {r.rating > 0 && (
-                            <span className="flex items-center gap-1 text-amber-500">
-                              <Star size={15} className="fill-amber-400 text-amber-400" />
-                              {r.rating}
+                {media.length > 1 && (
+                  <div className="flex gap-2 overflow-x-auto px-3 py-3">
+                    {media.map((m, i) => (
+                      <button
+                        key={i}
+                        type="button"
+                        onClick={() => setPhotoIdx(i)}
+                        aria-label={
+                          m.type === "video"
+                            ? tr("store.seeVideo")
+                            : tr("store.seePhoto", { n: i + 1 })
+                        }
+                        aria-pressed={photoIdx === i}
+                        className={`relative h-16 w-16 shrink-0 overflow-hidden rounded-lg border-2 ${photoIdx === i ? "border-[var(--accent)]" : "border-transparent opacity-70"}`}
+                      >
+                        {m.type === "video" ? (
+                          <>
+                            <video
+                              src={resolveMedia(m.src)}
+                              preload="metadata"
+                              muted
+                              playsInline
+                              className="h-full w-full object-cover"
+                            />
+                            <span className="absolute inset-0 flex items-center justify-center bg-black/35 text-white">
+                              <Play size={22} className="fill-white" />
                             </span>
-                          )}
-                          {r.name}
-                          {r.date && (
-                            <span className="font-normal text-[var(--dim)]">{r.date.slice(0, 10)}</span>
-                          )}
-                        </p>
-                        {r.body && (
-                          <p className="mt-1.5 text-[15px] leading-relaxed">{r.body}</p>
-                        )}
-                        {r.photoUrl && (
+                          </>
+                        ) : (
                           <img
-                            src={resolveMedia(r.photoUrl)}
+                            src={resolveMedia(m.src)}
                             alt=""
-                            className="mt-2 h-20 w-20 rounded-lg object-cover"
+                            className="h-full w-full object-cover"
                             loading="lazy"
                           />
                         )}
-                      </li>
+                      </button>
                     ))}
-                  </ul>
+                  </div>
+                )}
+                {/* Faixa vermelha da oferta, igual à da escova: foguinho,
+                    nome da oferta · essa oferta expira em e o cronômetro. */}
+                {settings.offer?.showOfferBar !== false && (
+                  <div className="mx-3 mb-3 flex items-center gap-2 rounded-lg bg-[#b91c1c] px-3 py-1.5 text-white">
+                    <Flame size={17} className="vf-pulse shrink-0" />
+                    <p
+                      translate="no"
+                      className="notranslate font-display min-w-0 flex-1 text-[11px] font-black uppercase leading-tight tracking-wide sm:text-xs"
+                    >
+                      {offerName(settings, locale)} · {tr("store.offerExpiresIn")}
+                    </p>
+                    <span
+                      className="font-display shrink-0 rounded-md bg-black/30 px-2 py-0.5 text-sm font-black tabular-nums"
+                      aria-label={tr("store.offerTimeAria", { v: countdown })}
+                    >
+                      {countdown}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {/* Buy box */}
+              <div className="min-w-0 bg-[var(--surface)] px-4 py-5 md:rounded-2xl md:shadow-sm">
+                {categoryLabel && (
+                  <span className="mb-2 inline-block rounded-full bg-[var(--space-surface-alt)] px-2.5 py-0.5 text-xs font-bold text-[var(--dim)]">
+                    {categoryLabel}
+                  </span>
+                )}
+                {dispBadges.length > 0 && (
+                  <p className="mb-2 flex flex-wrap gap-1.5">
+                    {dispBadges.map((b, i) => (
+                      <span key={i} className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-extrabold text-amber-800">
+                        {b}
+                      </span>
+                    ))}
+                  </p>
+                )}
+                <h1 className="text-lg font-bold leading-snug">{dispTitle}</h1>
+                {dispSubtitle && (
+                  <p className="mt-1 text-sm text-[var(--dim)]">{dispSubtitle}</p>
+                )}
+                {avg > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => document.getElementById("avaliacoes")?.scrollIntoView({ behavior: "smooth" })}
+                    className="mt-1.5 flex min-h-9 items-center gap-2 text-xs"
+                    aria-label={tr("store.seeReviews")}
+                  >
+                    <Stars value={avg} />
+                    <span className="font-semibold text-[var(--accent)]">
+                      {avg.toFixed(1).replace(".", ",")}
+                      {reviewsTotal > 0
+                        ? ` · ${tr("store.reviewsCount", { n: reviewsTotal })}`
+                        : ""}
+                    </span>
+                  </button>
+                )}
+
+                {/* Preço estilo Mercado Livre, igual ao da escova. */}
+                <div className="mt-3">
+                  {compareAtPrice > unitPrice && (
+                    <p className="text-xs text-[var(--dim)]">
+                      {tr("store.fromPrice")} <s>{money(compareAtPrice)}</s>
+                    </p>
+                  )}
+                  <p className="flex flex-wrap items-center gap-2">
+                    <span className="font-display text-[32px] font-black leading-none text-[var(--text)]">
+                      {unitPrice > 0
+                        ? money(unitPrice)
+                        : tr("product.pricePendingShort")}
+                    </span>
+                    {discount > 0 && (
+                      <span className="rounded bg-[#00a650] px-1.5 py-0.5 text-xs font-bold text-white">
+                        {discount}% OFF
+                      </span>
+                    )}
+                  </p>
+                  {!intl && unitPrice > 0 && (
+                    <p className="mt-1 text-sm">
+                      {tr("store.orPixA")} <strong>{money(pixPrice)}</strong> {tr("store.orPixB")}
+                      {settings.pixDiscountPercent > 0 && (
+                        <span className="font-semibold text-emerald-600"> ({settings.pixDiscountPercent}% OFF)</span>
+                      )}
+                    </p>
+                  )}
+                  {!intl && unitPrice > 0 && (
+                    <p className="text-sm text-[var(--dim)]">
+                      {tr("store.installments", { v: money(Math.round(unitPrice / 12)) })}
+                    </p>
+                  )}
+                  {intl && (
+                    <p className="mt-0.5 text-sm text-[var(--dim)]">
+                      {tr("product.paypalNote")}
+                    </p>
+                  )}
+                  {tierPercent > 0 && (
+                    <p className="mt-2 border-t border-[var(--border)] pt-2 text-sm">
+                      {tr("store.takingQty", { qty })}:{" "}
+                      <strong className="text-emerald-600">{tr("store.perUnit", { v: money(effUnit) })}</strong>{" "}
+                      · {tr("store.totalLabel")} <strong>{money(qtyTotal)}</strong>{" "}
+                      <span className="font-semibold text-emerald-600">
+                        ({tr("store.savingsInline", { v: money(qtySavings) })})
+                      </span>
+                    </p>
+                  )}
                 </div>
+
+                {/* Entrega estimada automática, igual à da escova. */}
+                <DeliveryEstimate settings={settings} />
+
+                {/* Variações do produto (cor, voltagem, modelo, kit). */}
+                {dispVariations.length > 0 && (
+                  <div className="mt-4 space-y-3">
+                    {dispVariations.map((v, vi) => {
+                      const chosen = selectedVariation[v.name] ?? v.options[0]?.label ?? "";
+                      return (
+                        <div key={vi}>
+                          <p className="text-sm font-bold">
+                            {v.name}: <span className="font-semibold text-[var(--dim)]">{chosen}</span>
+                          </p>
+                          <div className="mt-1.5 flex flex-wrap gap-2">
+                            {v.options.map((o, oi) => (
+                              <button
+                                key={oi}
+                                type="button"
+                                aria-pressed={chosen === o.label}
+                                onClick={() =>
+                                  setSelectedVariation((prev) => ({ ...prev, [v.name]: o.label }))
+                                }
+                                className={`flex min-h-10 items-center gap-1.5 rounded-full border-2 px-3.5 text-sm font-bold ${chosen === o.label ? "border-[var(--accent)] bg-[var(--accent)]/10 text-[var(--accent)]" : "border-[var(--border)]"}`}
+                              >
+                                {o.photo ? (
+                                  <img src={resolveMedia(o.photo)} alt="" className="h-6 w-6 rounded-full object-cover" loading="lazy" />
+                                ) : null}
+                                {o.label}
+                                {o.priceDeltaCents > 0 && (
+                                  <span className="text-xs font-semibold">+ {money(o.priceDeltaCents)}</span>
+                                )}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Desconto por quantidade em cartões, igual ao da escova. */}
+                {tiers.some((t) => t.percent > 0) && (
+                  <div className="mt-4" role="group" aria-label={tr("store.qtyGroupAria")}>
+                    <p className="text-sm font-semibold">{tr("store.tierTitle")}</p>
+                    <div className="mt-2 grid grid-cols-3 gap-2">
+                      {tiers.map((t) => {
+                        const unit = Math.round(unitPrice * (1 - t.percent / 100));
+                        const selected = activeTier.minQty === t.minQty;
+                        return (
+                          <button
+                            key={t.minQty}
+                            type="button"
+                            onClick={() => setQty(t.minQty)}
+                            aria-pressed={selected}
+                            aria-label={translate(locale, t.percent > 0 ? "store.tierAriaDiscount" : "store.tierAria", {
+                              n: t.minQty,
+                              u: translate(locale, t.minQty === 1 ? "store.unit" : "store.units"),
+                              p: t.percent,
+                            })}
+                            className={`relative rounded-xl border-2 px-2 py-2.5 text-center ${
+                              selected
+                                ? "border-[var(--accent)] bg-[var(--accent)]/5"
+                                : "border-[var(--border)]"
+                            }`}
+                          >
+                            {t.percent > 0 && (
+                              <span className="absolute -top-2.5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-emerald-600 px-2 py-0.5 text-[11px] font-black text-white">
+                                −{t.percent}%
+                              </span>
+                            )}
+                            <span className="font-display block text-sm font-extrabold">
+                              {t.minQty} {translate(locale, t.minQty === 1 ? "store.unit" : "store.units")}
+                            </span>
+                            <span className="block text-[13px] text-[var(--dim)]">
+                              {translate(locale, "store.perUnit", { v: money(unit) })}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                <div className="mt-4 flex items-center gap-3">
+                  <span className="text-sm font-semibold">{tr("store.quantity")}</span>
+                  <div className="flex items-center rounded-full border border-[var(--border)]">
+                    <button
+                      type="button"
+                      aria-label={tr("store.decreaseQty")}
+                      onClick={() => setQty(Math.max(1, qty - 1))}
+                      className="flex h-11 w-11 items-center justify-center text-lg font-bold"
+                    >
+                      −
+                    </button>
+                    <span className="w-8 text-center font-display font-bold" aria-live="polite">{qty}</span>
+                    <button
+                      type="button"
+                      aria-label={tr("store.increaseQty")}
+                      onClick={() => setQty(Math.min(20, qty + 1))}
+                      className="flex h-11 w-11 items-center justify-center text-lg font-bold"
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+
+                {unitPrice > 0 ? (
+                  <>
+                    {/* Botões estilo Mercado Livre, iguais aos da escova. */}
+                    <button
+                      type="button"
+                      onClick={startCheckout}
+                      className="font-display mt-5 flex min-h-14 w-full items-center justify-center gap-2 rounded-full bg-[#3483fa] text-lg font-black uppercase tracking-wide text-white shadow-md active:scale-[0.99]"
+                    >
+                      <Zap size={22} /> {tr("store.buyNow")}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={addToBag}
+                      className="font-display mt-2.5 flex min-h-14 w-full items-center justify-center gap-2 rounded-full bg-[#d9e7fa] text-lg font-extrabold text-[#3483fa] active:scale-[0.99]"
+                    >
+                      <ShoppingBag size={21} /> {tr("store.addToBag")}
+                    </button>
+                  </>
+                ) : (
+                  <p className="mt-5 rounded-xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800">
+                    {tr("product.pricePending")}
+                  </p>
+                )}
+
+                {/* Vendedor/loja: quem vende, direto ao ponto. */}
+                <p className="mt-4 flex items-center gap-1.5 text-sm">
+                  <BadgeCheck size={16} className="shrink-0 text-[var(--accent)]" />
+                  <span className="text-[var(--dim)]">{withNoTranslate(tr("store.soldBy", { name: "VF Shop" }), "VF Shop")}</span>
+                </p>
+
+                <ul className="mt-5 space-y-2 text-sm">
+                  <li className="flex items-center gap-2">
+                    <Truck size={17} className="text-[var(--accent)]" />{" "}
+                    {intl ? tr("store.intlShippingLine") : tr("store.freeShippingLine")}
+                  </li>
+                  <li className="flex items-center gap-2">
+                    <ShieldCheck size={17} className="text-[var(--accent)]" /> {tr("store.protectedLine")}
+                  </li>
+                  <li className="flex items-center gap-2">
+                    <Clock3 size={17} className="text-[var(--accent)]" /> {tr("store.postLine")}
+                  </li>
+                </ul>
+              </div>
+            </div>
+
+            {/* Parcele suas compras nas melhores bandeiras, igual à escova */}
+            <div className="mx-auto mt-6 max-w-3xl px-4">
+              <InstallmentBrands />
+            </div>
+
+            {/* Antes e Depois em slider de arrastar, igual ao da escova.
+                Sem antes/depois, a descrição vira o gatilho da barra
+                inferior. */}
+            <div ref={beforeAfterRef} className="mt-8">
+              {hasBeforeAfter && (
+                <section aria-label={tr("store.beforeAfterTitle")} className="mx-auto max-w-3xl px-4">
+                  <h2 className="font-display text-center text-xl font-extrabold text-[var(--text)]">
+                    {tr("store.beforeAfterTitleA")} <span className="text-[var(--accent)]">{tr("store.beforeAfterTitleB")}</span>
+                  </h2>
+                  <p className="mb-4 mt-1 text-center text-sm text-[var(--dim)]">
+                    {tr("store.beforeAfterSub")}
+                  </p>
+                  <BeforeAfterSlider
+                    before={resolveMedia(product.beforeAfter!.before)}
+                    after={resolveMedia(product.beforeAfter!.after)}
+                    beforeLabel={tr("store.before")}
+                    afterLabel={tr("store.after")}
+                    beforeAlt={tr("store.beforeAlt")}
+                    afterAlt={tr("store.afterAlt")}
+                    dragAriaLabel={tr("store.dragCompareAria")}
+                    dividerAriaLabel={tr("store.dividerAria")}
+                    fit="contain"
+                  />
+                </section>
+              )}
+
+              {/* Descrição completa em blocos, igual à da escova. */}
+              {hasDescription && (
+                <section id="descricao-produto" aria-label={tr("store.description")} className="mx-auto mt-10 max-w-3xl px-4">
+                  <h2 className="font-display text-xl font-extrabold">{tr("store.description")}</h2>
+                  <div className="mt-3 rounded-2xl bg-[var(--surface)] p-5 shadow-sm">
+                    {dispDescription && (
+                      <p className="mb-3 whitespace-pre-wrap text-sm leading-relaxed">
+                        {dispDescription}
+                      </p>
+                    )}
+                    {dispBlocks.map((b, i) => {
+                      if (b.type === "heading") {
+                        return (
+                          <h3 key={i} className="font-display mb-2 mt-5 text-xl font-extrabold first:mt-0">
+                            {b.content}
+                          </h3>
+                        );
+                      }
+                      if (b.type === "image") {
+                        const src = resolveMedia(b.content);
+                        const isGif = src.toLowerCase().includes(".gif");
+                        return (
+                          <img
+                            key={i}
+                            src={src}
+                            alt={tr("store.descImageAlt")}
+                            className={
+                              isGif
+                                ? "mx-auto my-4 block w-full max-w-[430px] rounded-none"
+                                : "my-4 w-full rounded-xl"
+                            }
+                            loading={isGif ? "eager" : "lazy"}
+                          />
+                        );
+                      }
+                      if (b.type === "video") {
+                        return (
+                          <video
+                            key={i}
+                            src={resolveMedia(b.content)}
+                            controls
+                            playsInline
+                            preload="metadata"
+                            className="my-4 w-full rounded-xl bg-black"
+                          />
+                        );
+                      }
+                      return (
+                        <p key={i} className="mb-3 whitespace-pre-wrap text-sm leading-relaxed">
+                          {b.content}
+                        </p>
+                      );
+                    })}
+                    {product.descriptionImage && (
+                      <img
+                        src={resolveMedia(product.descriptionImage)}
+                        alt={dispTitle}
+                        className="my-4 w-full rounded-xl"
+                        loading="lazy"
+                      />
+                    )}
+                  </div>
+                </section>
               )}
             </div>
-          </div>
+
+            {/* Características do produto */}
+            {dispSpecs.length > 0 && (
+              <section aria-label={tr("product.specsTitle")} className="mx-auto mt-10 max-w-3xl px-4">
+                <h2 className="font-display text-xl font-extrabold">{tr("product.specsTitle")}</h2>
+                <dl className="mt-3 divide-y divide-[var(--border)] rounded-2xl bg-[var(--surface)] px-5 shadow-sm">
+                  {dispSpecs.map((s, i) => (
+                    <div key={i} className="flex gap-3 py-2.5 text-sm">
+                      <dt className="w-2/5 shrink-0 font-semibold text-[var(--dim)]">
+                        {s.label}
+                      </dt>
+                      <dd className="min-w-0 flex-1 font-semibold">{s.value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </section>
+            )}
+
+            {/* Avaliações com foto/vídeo, mesma seção da escova */}
+            {reviews.length > 0 && (
+              <div id="avaliacoes" className="mt-10 scroll-mt-20">
+                <ReviewsSection reviews={reviews} />
+              </div>
+            )}
+
+            {/* Selos de confiança, iguais aos da escova */}
+            <section className="mx-auto mt-10 max-w-3xl px-4" aria-label={tr("checkout.trustAria")}>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                {[
+                  { icon: ShieldCheck, title: tr("store.trust1Title"), text: tr("store.trust1Text") },
+                  { icon: Timer, title: tr("store.trust2Title"), text: tr("store.trust2Text") },
+                  { icon: Truck, title: tr("store.trust3Title"), text: tr("store.trust3Text") },
+                ].map((c) => (
+                  <div key={c.title} className="rounded-2xl bg-[var(--surface)] p-4 text-center shadow-sm">
+                    <c.icon size={26} className="mx-auto text-[var(--accent)]" />
+                    <p className="font-display mt-2 font-bold">{c.title}</p>
+                    <p className="text-sm text-[var(--dim)]">{c.text}</p>
+                  </div>
+                ))}
+              </div>
+            </section>
+          </>
         )}
       </main>
 
       <Footer settings={settings} />
-      <WhatsAppSupport />
+
+      {/* Suporte no WhatsApp: sobe quando a barra inferior aparece */}
+      <WhatsAppSupport lifted={barVisible} />
+
+      {/* Barra inferior móvel igual à da escova: sacolinha + Comprar Agora */}
+      {product && unitPrice > 0 && barVisible && (
+        <div className="vf-slide-up fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border)] bg-[var(--surface)] px-3 pb-safe pt-2.5 shadow-[0_-4px_20px_rgba(0,0,0,0.12)]">
+          <div className="mx-auto flex max-w-3xl items-center gap-2.5">
+            <button
+              type="button"
+              onClick={addToBag}
+              aria-label={tr("store.bagOpenAria")}
+              className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-full border-2 border-[var(--accent)] text-[var(--accent)]"
+            >
+              <ShoppingBag size={21} />
+              {inBag && (
+                <span className="font-display absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--orange)] px-1 text-[11px] font-black text-white">
+                  {qty}
+                </span>
+              )}
+            </button>
+            <div className="hidden min-w-0 flex-1 min-[420px]:block">
+              <p className="truncate text-sm font-bold">
+                {money(qtyTotal)}
+                {qty > 1 && <span className="font-semibold text-[var(--dim)]">{tr("store.bottomBarUnits", { qty })}</span>}
+              </p>
+              {!intl && (
+                <p className="truncate text-xs text-[var(--dim)]">{tr("store.bottomBarPix", { v: money(pixTotal) })}</p>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={startCheckout}
+              className="font-display flex min-h-12 flex-1 items-center justify-center gap-2 rounded-full bg-[#3483fa] px-3 font-black uppercase text-white sm:flex-[1.4]"
+            >
+              <Zap size={19} className="shrink-0" /> {tr("store.buyNow")}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Gavetinha da sacola, igual à da escova */}
+      {product && bagOpen && (
+        <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label={tr("store.bagDrawerAria")}>
+          <button
+            type="button"
+            aria-label={tr("store.bagClose")}
+            onClick={() => setBagOpen(false)}
+            className="absolute inset-0 h-full w-full cursor-default bg-black/55"
+          />
+          <div className="vf-slide-up absolute inset-x-0 bottom-0 max-h-[88vh] overflow-y-auto rounded-t-3xl bg-[var(--surface)] px-5 pb-safe pt-4 shadow-2xl sm:inset-x-auto sm:bottom-0 sm:right-0 sm:top-0 sm:max-h-none sm:w-[420px] sm:rounded-none">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
+                <CheckCircle2 size={22} />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="font-display text-base font-extrabold leading-tight">{tr("store.bagAdded")}</p>
+                <p className="text-sm text-[var(--dim)]">{tr("store.bagTitle")}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setBagOpen(false)}
+                aria-label={tr("store.bagClose")}
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--space-surface-alt)] text-[var(--dim)]"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <div className="mt-4 flex gap-3 rounded-2xl border border-[var(--border)] p-3">
+              {photos[0] ? (
+                <img
+                  src={resolveMedia(variationPhoto || photos[0])}
+                  alt={dispTitle}
+                  className="h-20 w-20 shrink-0 rounded-xl object-cover"
+                />
+              ) : (
+                <span className="flex h-20 w-20 shrink-0 items-center justify-center rounded-xl bg-[var(--space-surface-alt)] text-[var(--dim)]">
+                  <ShoppingBag size={26} />
+                </span>
+              )}
+              <div className="min-w-0 flex-1">
+                <p className="line-clamp-2 text-sm font-bold leading-snug">{dispTitle}</p>
+                <p className="mt-0.5 text-sm text-[var(--dim)]">{tr("store.perUnit", { v: money(effUnit) })}</p>
+                <div className="mt-2 flex items-center justify-between gap-2">
+                  <div className="flex items-center rounded-full border border-[var(--border)]">
+                    <button
+                      type="button"
+                      aria-label={tr("store.decreaseQty")}
+                      onClick={() => setQty(Math.max(1, qty - 1))}
+                      className="flex h-9 w-9 items-center justify-center text-lg font-bold"
+                    >
+                      −
+                    </button>
+                    <span className="w-7 text-center font-display text-sm font-bold" aria-live="polite">{qty}</span>
+                    <button
+                      type="button"
+                      aria-label={tr("store.increaseQty")}
+                      onClick={() => setQty(Math.min(20, qty + 1))}
+                      className="flex h-9 w-9 items-center justify-center text-lg font-bold"
+                    >
+                      +
+                    </button>
+                  </div>
+                  <p className="font-display text-base font-black">{money(qtyTotal)}</p>
+                </div>
+              </div>
+            </div>
+
+            <div className="mt-3 space-y-1 text-sm">
+              <p className="flex items-center justify-between">
+                <span className="text-[var(--dim)]">{tr("checkout.subtotal")}</span>
+                <span className="font-semibold">{money(qtySubtotal)}</span>
+              </p>
+              {qtySavings > 0 && (
+                <p className="flex items-center justify-between text-emerald-600">
+                  <span>{tr("checkout.qtyDiscount", { qty, p: tierPercent })}</span>
+                  <span className="font-semibold">−{money(qtySavings)}</span>
+                </p>
+              )}
+              {!intl && (
+                <p className="flex items-center justify-between">
+                  <span className="text-[var(--dim)]">{tr("store.bottomBarPix", { v: money(pixTotal) })}</span>
+                  <span className="font-semibold">{money(pixTotal)}</span>
+                </p>
+              )}
+              <p className="flex items-center justify-between border-t border-[var(--border)] pt-2 text-base">
+                <span className="font-bold">{tr("checkout.total")}</span>
+                <span className="font-display font-black">{money(qtyTotal)}</span>
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={startCheckout}
+              className="font-display mt-4 flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-[#3483fa] py-3.5 text-base font-black uppercase tracking-wide text-white shadow-md active:scale-[0.99]"
+            >
+              <Zap size={20} /> {tr("store.goCheckout")}
+            </button>
+            <button
+              type="button"
+              onClick={() => setBagOpen(false)}
+              className="font-display mt-2.5 flex min-h-12 w-full items-center justify-center rounded-full border-2 border-[var(--border)] font-bold text-[var(--dim)]"
+            >
+              {tr("store.continueShopping")}
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

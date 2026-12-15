@@ -214,7 +214,17 @@ const FALLBACK_STORIES: Review[] = [
   },
 ];
 
-function StoryBubble({ reviews, settings }: { reviews: Review[]; settings: Settings }) {
+export function StoryBubble({
+  reviews,
+  settings,
+  fallback = true,
+}: {
+  reviews: Review[];
+  settings: Settings;
+  // Produto importado sem avaliações NÃO mostra os depoimentos de
+  // reserva da escova — a bolinha simplesmente não aparece.
+  fallback?: boolean;
+}) {
   const { t } = useLocale();
   // Candidatas: avaliações com foto/vídeo primeiro (a bolinha mostra a
   // foto do cliente). Se nenhuma avaliação tiver mídia, usa as demais
@@ -224,12 +234,12 @@ function StoryBubble({ reviews, settings }: { reviews: Review[]; settings: Setti
   // embutidos acima, para a bolinha nunca sumir só porque o banco
   // começou vazio.
   const candidates = useMemo(() => {
-    const source = reviews.length > 0 ? reviews : FALLBACK_STORIES;
+    const source = reviews.length > 0 ? reviews : fallback ? FALLBACK_STORIES : [];
     const withMedia = source.filter(
       (r) => photoList(r.photoUrl).length > 0 || reviewVideoOf(r.videoUrl) !== null,
     );
     return (withMedia.length > 0 ? withMedia : source).slice(0, 10);
-  }, [reviews]);
+  }, [reviews, fallback]);
   const [idx, setIdx] = useState(0);
   const [userClosed, setUserClosed] = useState(false);
   const [forceOpen, setForceOpen] = useState(false);
@@ -499,9 +509,11 @@ function StoryBubble({ reviews, settings }: { reviews: Review[]; settings: Setti
             )}
             <div className="min-w-0 flex-1">
               <p className="truncate font-display font-bold text-white">{current.name}</p>
-              <p className="flex items-center gap-1 text-xs text-emerald-400">
-                <BadgeCheck size={13} /> {t("store.storyVerified")}
-              </p>
+              {current.verified && (
+                <p className="flex items-center gap-1 text-xs text-emerald-400">
+                  <BadgeCheck size={13} /> {t("store.storyVerified")}
+                </p>
+              )}
             </div>
             <button
               type="button"
@@ -576,7 +588,7 @@ function StoryBubble({ reviews, settings }: { reviews: Review[]; settings: Setti
 
 type ReviewFilter = "all" | "media" | 5 | 4 | 3 | 2 | 1;
 
-function ReviewsSection({ reviews }: { reviews: Review[] }) {
+export function ReviewsSection({ reviews }: { reviews: Review[] }) {
   const { t, dateOnly } = useLocale();
   const [preview, setPreview] = useState<{ kind: "photo" | "video"; src: string } | null>(null);
   const [visibleCount, setVisibleCount] = useState(30);
