@@ -541,6 +541,13 @@ export const FIELDS = {
       "paypalEnvMigrated": {
         "name": "paypalEnvMigrated"
       },
+      "bulkCatalogSeedVersion": {
+        "name": "bulkCatalogSeedVersion",
+        "type": "number",
+        "step": 1,
+        "min": 0,
+        "max": 1000
+      },
       "mpPublicKey": {
         "name": "mpPublicKey",
         "maxLength": 300

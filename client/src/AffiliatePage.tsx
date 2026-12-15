@@ -1566,6 +1566,22 @@ export function AffiliatePage({ initialCode }: { initialCode: string }) {
   });
   const aff = panel.data?.affiliate ?? null;
   const linkFragment = aff ? `#/?ref=${aff.code}` : "";
+  const [productSearch, setProductSearch] = useState("");
+  const [productCategory, setProductCategory] = useState("");
+  const [visibleProducts, setVisibleProducts] = useState(12);
+  const allAffProducts = panel.data?.products ?? [];
+  const affCategories = Array.from(
+    new Set(allAffProducts.map((p) => p.page.category).filter(Boolean)),
+  );
+  const normAff = (v: string) =>
+    v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const filteredAffProducts = allAffProducts.filter((p) => {
+    if (productCategory && p.page.category !== productCategory) return false;
+    const q = normAff(productSearch.trim());
+    return !q || normAff(p.title).includes(q);
+  });
+  const scrollToId = (id: string) =>
+    document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
 
   return (
     <div className="min-h-screen">
@@ -1661,7 +1677,31 @@ export function AffiliatePage({ initialCode }: { initialCode: string }) {
 
         {aff && panel.data && (
           <div className="mt-6 space-y-4">
-            <section className="rounded-2xl bg-[var(--surface)] p-5 shadow-sm" aria-label={t("aff.linkSectionAria")}>
+            <nav
+              aria-label="Menu do painel do afiliado"
+              className="sticky top-2 z-20 flex gap-2 overflow-x-auto rounded-2xl bg-[var(--surface)] p-2 shadow-sm"
+            >
+              {[
+                { label: "Início", action: () => scrollToId("aff-inicio") },
+                { label: "Ganhos", action: () => scrollToId("aff-ganhos") },
+                { label: "Vitrine de produtos", action: () => go("#/vitrine") },
+                { label: "Meus produtos", action: () => scrollToId("aff-produtos") },
+                { label: "Cupons", action: () => scrollToId("aff-cupons") },
+                { label: "Importar produto", action: () => scrollToId("aff-importar") },
+                { label: "Pixels", action: () => scrollToId("aff-pixels") },
+                { label: "Vendas", action: () => scrollToId("aff-vendas") },
+              ].map((item) => (
+                <button
+                  key={item.label}
+                  type="button"
+                  onClick={item.action}
+                  className="font-display min-h-11 shrink-0 rounded-full bg-[var(--accent)]/10 px-4 text-sm font-extrabold text-[var(--accent)]"
+                >
+                  {item.label}
+                </button>
+              ))}
+            </nav>
+            <section id="aff-inicio" className="scroll-mt-20 rounded-2xl bg-[var(--surface)] p-5 shadow-sm" aria-label={t("aff.linkSectionAria")}>
               <p className="font-display text-lg font-extrabold">
                 {t("aff.hello", { name: aff.name.split(" ")[0] ?? "" })}
               </p>
@@ -1685,7 +1725,7 @@ export function AffiliatePage({ initialCode }: { initialCode: string }) {
 
 <AssistantBox affiliateCode={aff.code} />
 
-                        <section className="grid grid-cols-2 gap-3 sm:grid-cols-3" aria-label={t("aff.statsAria")}>
+                        <section id="aff-ganhos" className="grid scroll-mt-20 grid-cols-2 gap-3 sm:grid-cols-3" aria-label={t("aff.statsAria")}>
               {[
                 { icon: MousePointerClick, label: t("aff.statClicks"), value: String(aff.clicks) },
                 { icon: ShoppingBag, label: t("aff.statSales"), value: String(panel.data.totals.salesCount) },
@@ -1711,7 +1751,8 @@ export function AffiliatePage({ initialCode }: { initialCode: string }) {
 
             {panel.data.products.length > 0 && (
               <section
-                className="rounded-2xl bg-[var(--surface)] p-5 shadow-sm"
+                id="aff-produtos"
+                className="scroll-mt-20 rounded-2xl bg-[var(--surface)] p-5 shadow-sm"
                 aria-label="Meus produtos e meus preços"
               >
                 <h2 className="font-display text-lg font-extrabold">
@@ -1727,26 +1768,58 @@ export function AffiliatePage({ initialCode }: { initialCode: string }) {
                   Você também tem acesso à vitrine completa da loja pelo
                   botão Vitrine aqui no topo do seu painel.
                 </p>
+                <div className="mt-4 space-y-3">
+                  <label className="flex items-center gap-2 rounded-full border border-[var(--border)] px-4">
+                    <Search size={18} className="shrink-0 text-[var(--dim)]" />
+                    <input
+                      value={productSearch}
+                      onChange={(e) => { setProductSearch(e.target.value); setVisibleProducts(12); }}
+                      placeholder="Buscar produto para vender ou editar…"
+                      aria-label="Buscar produto para vender ou editar"
+                      className="min-h-11 w-full bg-transparent text-[15px] outline-none"
+                    />
+                  </label>
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" aria-pressed={productCategory === ""} onClick={() => { setProductCategory(""); setVisibleProducts(12); }} className={`min-h-11 rounded-full px-4 text-sm font-bold ${productCategory === "" ? "bg-[var(--accent)] text-white" : "border border-[var(--border)] text-[var(--dim)]"}`}>Todos os nichos</button>
+                    {affCategories.map((c) => (
+                      <button key={c} type="button" aria-pressed={productCategory === c} onClick={() => { setProductCategory(productCategory === c ? "" : c); setVisibleProducts(12); }} className={`min-h-11 rounded-full px-4 text-sm font-bold ${productCategory === c ? "bg-[var(--accent)] text-white" : "border border-[var(--border)] text-[var(--dim)]"}`}>{c}</button>
+                    ))}
+                  </div>
+                  <p className="text-sm font-semibold text-[var(--dim)]">
+                    {filteredAffProducts.length} produtos na sua vitrine — escolha, copie o link e venda. Para corrigir qualquer erro, abra “Abrir minha página editável”: só a sua cópia muda.
+                  </p>
+                </div>
                 <div className="mt-4 space-y-4">
-                  {panel.data.products.map((p) => (
+                  {filteredAffProducts.slice(0, visibleProducts).map((p) => (
                     <AffiliateProductEditor
                       key={p.slug}
                       code={aff.code}
                       product={p}
                     />
                   ))}
+                  {filteredAffProducts.length === 0 && (
+                    <p className="py-6 text-center font-semibold text-[var(--dim)]">Nenhum produto encontrado com essa busca/categoria.</p>
+                  )}
+                  {visibleProducts < filteredAffProducts.length && (
+                    <button type="button" onClick={() => setVisibleProducts((n) => n + 12)} className="font-display flex min-h-12 w-full items-center justify-center rounded-full border-2 border-[var(--accent)] font-extrabold text-[var(--accent)]">
+                      Mostrar mais produtos ({filteredAffProducts.length - visibleProducts} restantes)
+                    </button>
+                  )}
                 </div>
               </section>
             )}
 
-            <AffiliateCouponsSection
-              code={aff.code}
-              coupons={panel.data.coupons}
-              products={panel.data.products}
-            />
+            <div id="aff-cupons" className="scroll-mt-20">
+              <AffiliateCouponsSection
+                code={aff.code}
+                coupons={panel.data.coupons}
+                products={panel.data.products}
+              />
+            </div>
 
             <section
-              className="rounded-2xl bg-[var(--surface)] p-5 shadow-sm"
+              id="aff-importar"
+              className="scroll-mt-20 rounded-2xl bg-[var(--surface)] p-5 shadow-sm"
               aria-label={t("aff.importSectionAria")}
             >
               <h2 className="font-display text-lg font-extrabold">
@@ -1766,7 +1839,8 @@ export function AffiliatePage({ initialCode }: { initialCode: string }) {
             </section>
 
             <section
-              className="rounded-2xl bg-[var(--surface)] p-5 shadow-sm"
+              id="aff-pixels"
+              className="scroll-mt-20 rounded-2xl bg-[var(--surface)] p-5 shadow-sm"
               aria-label={t("aff.pixelsSectionAria")}
             >
               <h2 className="font-display text-lg font-extrabold">
@@ -1805,7 +1879,7 @@ export function AffiliatePage({ initialCode }: { initialCode: string }) {
               </section>
             )}
 
-            <section className="rounded-2xl bg-[var(--surface)] p-5 shadow-sm" aria-label={t("aff.salesAria")}>
+            <section id="aff-vendas" className="scroll-mt-20 rounded-2xl bg-[var(--surface)] p-5 shadow-sm" aria-label={t("aff.salesAria")}>
               <h2 className="font-display text-lg font-extrabold">{t("aff.salesTitle")}</h2>
               {panel.data.sales.length === 0 ? (
                 <p className="mt-2 text-sm text-[var(--dim)]">

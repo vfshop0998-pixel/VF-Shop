@@ -27,6 +27,7 @@ import { createHash } from "node:crypto";
 import { and, desc, eq } from "drizzle-orm";
 import * as schema from "./schema";
 import { REVIEWS_143, REVIEWS_143_SENTINEL } from "./reviews143";
+import { BULK_PRODUCTS, BULK_CATALOG_VERSION, type BulkProduct } from "./bulk-products";
 import {
   buildOrderEmail,
   sendMailSmtp,
@@ -329,6 +330,10 @@ const settingsSchema = z.object({
   // no Admin): true depois que uma configuração antiga ainda em
   // "sandbox" foi migrada uma única vez para "live".
   paypalEnvMigrated: z.boolean().default(false),
+  // Marcador interno do cadastro em massa de produtos (2026-12-15):
+  // versão já semeada no banco. Depois de semear, produto apagado
+  // pelo dono NÃO volta em redeploy. Não aparece no Admin.
+  bulkCatalogSeedVersion: z.number().int().min(0).max(1000).default(0),
 });
 
 type StoreSettings = z.infer<typeof settingsSchema> & {
@@ -452,6 +457,7 @@ const DEFAULT_SETTINGS: StoreSettings = {
   usdRate: 5.0,
   feePercent: 5,
   paypalEnvMigrated: false,
+  bulkCatalogSeedVersion: 0,
   adminPin: "1234",
   mpPublicKey: "",
   mpAccessToken: "",
@@ -2146,7 +2152,7 @@ async function listSellableProducts(
     // Ordem da vitrine definida no Admin (sortOrder); empate mantém a
     // ordem antiga (mais novos primeiro, pelo id).
     .orderBy(schema.catalogProducts.sortOrder, desc(schema.catalogProducts.id))
-    .limit(200);
+    .limit(500);
   const catalog: SellableProduct[] = rows
     .filter((r) => !onlyActive || r.active === 1)
     .filter(
@@ -6544,7 +6550,7 @@ async function assistantTargets(
     .select()
     .from(schema.catalogProducts)
     .orderBy(schema.catalogProducts.sortOrder, desc(schema.catalogProducts.id))
-    .limit(200);
+    .limit(500);
   const drafts = await db
     .select()
     .from(schema.importedProducts)
@@ -7544,6 +7550,149 @@ async function organizeMainReviews(
   return ordered.length;
 }
 
+
+
+// ---------------------------------------------------------------------------
+// Cadastro em massa de produtos completos por nicho (2026-12-15)
+// ---------------------------------------------------------------------------
+// Semeadura idempotente: na primeira leitura do catálogo/vitrine/Admin
+// depois do deploy, insere os produtos de bulk-products.ts que ainda
+// não existem (por slug), publicados, mercado "both", preço em dólar
+// pela taxa do Admin. Nunca sobrescreve produto existente (escova e
+// depilador intocados, edição do dono preservada) e, com o marcador
+// de versão gravado nas settings, produto apagado pelo dono não
+// volta. Sem avaliações inventadas: importedReviews vazio.
+
+let bulkSeeding: Promise<void> | null = null;
+
+function bulkSpecItems(specs: string[]): SpecItem[] {
+  return specs.map((raw) => {
+    const text = raw.trim();
+    const cut = text.search(/[,;:]/);
+    if (cut > 8 && cut <= 42) {
+      return { label: text.slice(0, cut).trim(), value: text.slice(cut + 1).trim() };
+    }
+    return { label: "Detalhe", value: text };
+  });
+}
+
+function bulkVariations(p: BulkProduct): Variation[] {
+  const groups: Variation[] = [];
+  const plain: string[] = [];
+  for (const v of p.variations) {
+    if (typeof v === "string") plain.push(v);
+    else if (v.options.length > 0)
+      groups.push({
+        name: v.name,
+        options: v.options.map((label) => ({ label, priceDeltaCents: 0, photo: "" })),
+      });
+  }
+  if (plain.length > 0)
+    groups.unshift({
+      name: "Opção",
+      options: plain.map((label) => ({ label, priceDeltaCents: 0, photo: "" })),
+    });
+  return groups;
+}
+
+function bulkBlocks(p: BulkProduct, en: boolean) {
+  const specs = en ? p.specsEn : p.specs;
+  const blocks: Array<{ type: "heading" | "text" | "image"; content: string }> = [
+    { type: "heading", content: en ? p.titleEn : p.title },
+    { type: "text", content: en ? p.subtitleEn : p.subtitle },
+  ];
+  if (p.photos[1]) blocks.push({ type: "image", content: p.photos[1] });
+  blocks.push({
+    type: "heading",
+    content: en ? "Why you will like it" : "Por que você vai gostar",
+  });
+  for (const spec of specs) blocks.push({ type: "text", content: `• ${spec}` });
+  if (p.photos[2]) blocks.push({ type: "image", content: p.photos[2] });
+  blocks.push({
+    type: "text",
+    content: en
+      ? "Sold and shipped by VF Shop with the store guarantee. Check the options on this page before checkout."
+      : "Vendido e enviado pela VF Shop, com a garantia da loja. Confira as opções desta página antes de finalizar a compra.",
+  });
+  return blocks;
+}
+
+async function ensureBulkProductsSeeded(ctx: Ctx): Promise<void> {
+  if (bulkSeeding) {
+    await bulkSeeding;
+    return;
+  }
+  bulkSeeding = (async () => {
+    const s = await loadSettings(ctx);
+    if ((s.bulkCatalogSeedVersion ?? 0) >= BULK_CATALOG_VERSION) return;
+    const db = ctx.db<typeof schema>();
+    const existing = await db
+      .select({ slug: schema.catalogProducts.slug, sortOrder: schema.catalogProducts.sortOrder })
+      .from(schema.catalogProducts);
+    const existingSlugs = new Set(existing.map((r) => r.slug));
+    let nextSort = existing.reduce((m, r) => Math.max(m, r.sortOrder), 0);
+    const usdRate = s.usdRate > 0 ? s.usdRate : 5;
+    for (const p of BULK_PRODUCTS) {
+      if (existingSlugs.has(p.slug)) continue;
+      const priceCents = Math.round(p.price * 100);
+      const compareAtCents = Math.round(p.compareAt * 100);
+      if (priceCents <= 0 || p.photos.length === 0) continue;
+      nextSort += 10;
+      const variations = bulkVariations(p);
+      await db.insert(schema.catalogProducts).values({
+        slug: p.slug,
+        supplier: "",
+        sourceUrl: "",
+        title: p.title,
+        subtitle: p.subtitle,
+        priceCents,
+        compareAtCents,
+        costCents: 0,
+        description: `${p.subtitle}. ${p.specs.join(". ")}.`,
+        photos: JSON.stringify(p.photos.slice(0, 10)),
+        rating: "",
+        reviewsCount: 0,
+        active: 1,
+        specs: JSON.stringify(bulkSpecItems(p.specs)),
+        descriptionImage: p.photos[1] ?? "",
+        beforeAfter: p.beforeAfter ? JSON.stringify(p.beforeAfter) : "",
+        importedReviews: "[]",
+        market: "both",
+        language: "auto",
+        sortOrder: nextSort,
+        badges: "[]",
+        category: p.category,
+        variations: JSON.stringify(variations),
+        quantityTiers: JSON.stringify([
+          { minQty: 1, percent: 0 },
+          { minQty: 2, percent: 10 },
+          { minQty: 3, percent: 20 },
+        ]),
+        freeShipping: 1,
+        videoUrl: "",
+        descriptionBlocks: JSON.stringify(bulkBlocks(p, false)),
+        commissionType: "percent",
+        commissionValue: 0,
+        titleEn: p.titleEn,
+        subtitleEn: p.subtitleEn,
+        descriptionEn: `${p.subtitleEn}. ${p.specsEn.join(". ")}.`,
+        specsEn: JSON.stringify(bulkSpecItems(p.specsEn)),
+        variationsEn: JSON.stringify(variations),
+        descriptionBlocksEn: JSON.stringify(bulkBlocks(p, true)),
+        priceUsdCents: Math.round(priceCents / usdRate),
+        compareAtUsdCents: Math.round(compareAtCents / usdRate),
+      });
+    }
+    await saveSettings(ctx, { ...s, bulkCatalogSeedVersion: BULK_CATALOG_VERSION });
+  })();
+  try {
+    await bulkSeeding;
+  } catch {
+    // Semeadura nunca pode derrubar a loja: na próxima leitura tenta
+    // de novo (o marcador só é gravado depois de inserir tudo).
+    bulkSeeding = null;
+  }
+}
 
 export const Actions = {
   getStore: defineAction({
@@ -8777,6 +8926,13 @@ export const Actions = {
           },
         },
         defaultCommissionPercent: args.settings.defaultCommissionPercent,
+        // Marcador do cadastro em massa nunca regride ao salvar no
+        // Admin (cliente antigo sem o campo não pode ressuscitar
+        // produto que o dono apagou).
+        bulkCatalogSeedVersion: Math.max(
+          s.bulkCatalogSeedVersion ?? 0,
+          args.settings.bulkCatalogSeedVersion ?? 0,
+        ),
       };
       await saveSettings(ctx, next);
       // Comissão geral: trocar a porcentagem aqui vale para TODOS os
@@ -10187,6 +10343,7 @@ export const Actions = {
       coupons: z.array(coupon),
     }),
     async handler(ctx, args) {
+      await ensureBulkProductsSeeded(ctx);
       const s = await loadSettings(ctx);
       const db = ctx.db<typeof schema>();
       const rows = await db
@@ -10283,7 +10440,8 @@ export const Actions = {
         return {
           slug: p.slug,
           title: p.title,
-          supplier: p.supplier,
+          // Fornecedor/custo do dono não aparecem para o afiliado.
+          supplier: "",
           photo: p.photos[0] ?? "",
           basePriceCents: p.basePriceCents,
           compareAtCents: p.compareAtCents,
@@ -12035,7 +12193,7 @@ export const Actions = {
           return {
             product: {
               slug: imp.slug,
-              supplier: imp.supplier,
+              supplier: "", // fornecedor nunca vai ao cliente
               title: imp.title,
               subtitle: imp.subtitle ?? "",
               basePriceCents: imp.priceCents,
@@ -12089,7 +12247,7 @@ export const Actions = {
       return {
         product: {
           slug: prod.slug,
-          supplier: prod.supplier,
+          supplier: "", // fornecedor nunca vai ao cliente
           title: applied.title,
           subtitle: applied.subtitle,
           basePriceCents: prod.priceCents,
@@ -12170,6 +12328,7 @@ export const Actions = {
       ),
     }),
     async handler(ctx, args) {
+      await ensureBulkProductsSeeded(ctx);
       const s = await loadSettings(ctx);
       const db = ctx.db<typeof schema>();
       const categories = [...(s.storeCategories ?? DEFAULT_CATEGORIES)]
@@ -12254,11 +12413,18 @@ export const Actions = {
           language: z.string(),
           titleEn: z.string(),
           priceUsdCents: z.number(),
+          // Nicho do produto + referência de mercado pesquisada
+          // (preço cheio "de"), só dentro da vitrine restrita, para
+          // o afiliado comparar. Fornecedor e custo nunca vão aqui.
+          categorySlug: z.string(),
+          categoryName: z.string(),
+          marketReferenceCents: z.number(),
           economics: economicsShape.nullable(),
         }),
       ),
     }),
     async handler(ctx, args) {
+      await ensureBulkProductsSeeded(ctx);
       const s = await loadSettings(ctx);
       const db = ctx.db<typeof schema>();
       const code = args.accessCode.trim();
@@ -12292,6 +12458,7 @@ export const Actions = {
         ? await loadAffiliateOverrides(ctx, affiliateCode)
         : new Map<string, AffiliateOverride>();
       const sellable = await listSellableProducts(ctx, s, true, args.market);
+      const categories = [...(s.storeCategories ?? DEFAULT_CATEGORIES)];
       const products = sellable.map((p) => {
         const applied = applyOverride(p, overrides.get(p.slug));
         const eco =
@@ -12301,12 +12468,22 @@ export const Actions = {
                 saleCents: applied.salePriceCents,
                 commissionPercent,
                 feePercent: s.feePercent,
+                productCommission: {
+                  type: p.commissionType,
+                  value: p.commissionValue,
+                },
               })
             : null;
+        const categorySlug = categorySlugOf(
+          applied.category,
+          categories,
+          `${applied.title} ${applied.subtitle}`,
+        );
         return {
           slug: p.slug,
           title: applied.title,
-          supplier: p.supplier,
+          // Fornecedor não é exposto nem na vitrine do afiliado.
+          supplier: "",
           photo: p.photos[0] ?? "",
           basePriceCents: p.basePriceCents,
           salePriceCents: applied.salePriceCents,
@@ -12317,8 +12494,21 @@ export const Actions = {
           language: p.language,
           titleEn: applied.titleEn,
           priceUsdCents: p.priceUsdCents,
+          categorySlug,
+          categoryName:
+            categories.find((c) => c.slug === categorySlug)?.namePt ?? "",
+          marketReferenceCents: p.compareAtCents,
           economics: eco
-            ? { commissionPercent, feePercent: s.feePercent, ...eco }
+            ? {
+                commissionPercent:
+                  p.commissionValue > 0
+                    ? p.commissionType === "fixed"
+                      ? 0
+                      : p.commissionValue
+                    : commissionPercent,
+                feePercent: s.feePercent,
+                ...eco,
+              }
             : null,
         };
       });
@@ -12338,6 +12528,7 @@ export const Actions = {
     request: z.object({ pin: z.string().min(1).max(40) }),
     response: z.object({ products: z.array(catalogShape) }),
     async handler(ctx, args) {
+      await ensureBulkProductsSeeded(ctx);
       const s = await loadSettings(ctx);
       assertAdmin(s, args.pin);
       const db = ctx.db<typeof schema>();
@@ -12345,7 +12536,7 @@ export const Actions = {
         .select()
         .from(schema.catalogProducts)
         .orderBy(schema.catalogProducts.sortOrder, desc(schema.catalogProducts.id))
-        .limit(200);
+        .limit(500);
       return { products: rows.map(toCatalog) };
     },
   }),

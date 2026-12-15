@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { LayoutGrid, Lock, PiggyBank, Star, Store } from "lucide-react";
+import { Check, Copy, LayoutGrid, Lock, PiggyBank, Search, Star, Store } from "lucide-react";
 import { api } from "./api";
 import { actionFields } from "./fields";
 import type { Actions } from "../../server/src/actions";
@@ -12,13 +12,6 @@ import { useLocale } from "./i18n";
 function go(hash: string) {
   window.location.hash = hash;
 }
-
-const SUPPLIER_LABEL: Record<string, string> = {
-  aliexpress: "AliExpress",
-  cj: "CJ Dropshipping",
-  dropi: "Dropi",
-  link: "Fornecedor",
-};
 
 /**
  * Vitrine — a loja completa da VF Shop. Acesso restrito por enquanto:
@@ -42,6 +35,9 @@ export function VitrinePage({ settings }: { settings: Settings }) {
   const [market, setMarket] = useState<"br" | "intl">(() =>
     isIntl ? "intl" : "br",
   );
+  const [search, setSearch] = useState("");
+  const [category, setCategory] = useState("");
+  const [copiedSlug, setCopiedSlug] = useState("");
 
   const vitrine = useQuery({
     queryKey: ["vitrine", code, market],
@@ -52,6 +48,37 @@ export function VitrinePage({ settings }: { settings: Settings }) {
   const authorized = vitrine.data?.authorized === true;
   const isAffiliate = vitrine.data?.role === "afiliado";
   const affiliateCode = vitrine.data?.affiliateCode ?? "";
+  const allProducts = vitrine.data?.products ?? [];
+  const categories = Array.from(
+    new Map(
+      allProducts
+        .filter((p) => p.categorySlug)
+        .map((p) => [p.categorySlug, p.categoryName || p.categorySlug]),
+    ).entries(),
+  );
+  const norm = (v: string) =>
+    v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const visibleProducts = allProducts.filter((p) => {
+    if (category && p.categorySlug !== category) return false;
+    const q = norm(search.trim());
+    if (!q) return true;
+    return norm(`${p.title} ${p.titleEn} ${p.categoryName}`).includes(q);
+  });
+  const copyLink = async (slug: string, href: string) => {
+    const url = `${window.location.origin}${window.location.pathname}${href}`;
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch {
+      const ta = document.createElement("textarea");
+      ta.value = url;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
+    }
+    setCopiedSlug(slug);
+    window.setTimeout(() => setCopiedSlug(""), 2500);
+  };
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -200,6 +227,43 @@ export function VitrinePage({ settings }: { settings: Settings }) {
               ))}
             </div>
 
+            <div className="mt-5 space-y-3">
+              <label className="flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-1 shadow-sm">
+                <Search size={18} className="shrink-0 text-[var(--dim)]" />
+                <input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder={tr("vitrine.searchPh")}
+                  aria-label={tr("vitrine.searchPh")}
+                  className="min-h-11 w-full bg-transparent text-[15px] outline-none"
+                />
+              </label>
+              <div className="flex flex-wrap gap-2" role="group" aria-label={tr("vitrine.allCategories")}>
+                <button
+                  type="button"
+                  aria-pressed={category === ""}
+                  onClick={() => setCategory("")}
+                  className={`min-h-11 rounded-full px-4 text-sm font-bold ${category === "" ? "bg-[var(--accent)] text-white" : "border border-[var(--border)] bg-[var(--surface)] text-[var(--dim)]"}`}
+                >
+                  {tr("vitrine.allCategories")}
+                </button>
+                {categories.map(([slug, name]) => (
+                  <button
+                    key={slug}
+                    type="button"
+                    aria-pressed={category === slug}
+                    onClick={() => setCategory(category === slug ? "" : slug)}
+                    className={`min-h-11 rounded-full px-4 text-sm font-bold ${category === slug ? "bg-[var(--accent)] text-white" : "border border-[var(--border)] bg-[var(--surface)] text-[var(--dim)]"}`}
+                  >
+                    {name}
+                  </button>
+                ))}
+              </div>
+              <p className="text-sm font-semibold text-[var(--dim)]">
+                {tr("vitrine.countLine", { n: visibleProducts.length })}
+              </p>
+            </div>
+
             {vitrine.data.products.length === 0 ? (
               <div className="mt-6 rounded-2xl bg-[var(--surface)] p-8 text-center shadow-sm">
                 <Store size={30} className="mx-auto text-[var(--dim)]" />
@@ -214,8 +278,13 @@ export function VitrinePage({ settings }: { settings: Settings }) {
                 </p>
               </div>
             ) : (
+              visibleProducts.length === 0 ? (
+              <p className="mt-6 rounded-2xl bg-[var(--surface)] p-8 text-center font-semibold text-[var(--dim)] shadow-sm">
+                {tr("vitrine.noResults")}
+              </p>
+              ) : (
               <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-                {vitrine.data.products.map((p) => {
+                {visibleProducts.map((p) => {
                   const href =
                     p.slug === "escova"
                       ? affiliateCode
@@ -254,9 +323,9 @@ export function VitrinePage({ settings }: { settings: Settings }) {
                           </span>
                         )}
                         <span className="block p-3">
-                          {p.supplier && (
+                          {p.categoryName && (
                             <span className="mb-1 inline-block rounded-full bg-[var(--accent)]/10 px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">
-                              {SUPPLIER_LABEL[p.supplier] ?? "Fornecedor"}
+                              {p.categoryName}
                             </span>
                           )}
                           <span className="line-clamp-2 block text-sm font-bold leading-snug">
@@ -289,6 +358,23 @@ export function VitrinePage({ settings }: { settings: Settings }) {
                           )}
                         </span>
                       </button>
+                      {p.marketReferenceCents > p.salePriceCents && (
+                        <p className="px-3 pb-1 text-xs font-semibold text-[var(--dim)]">
+                          {tr("vitrine.marketRef", { v: money(p.marketReferenceCents) })}
+                        </p>
+                      )}
+                      {isAffiliate && p.economics && (
+                        <p className="px-3 pb-1 text-xs font-extrabold text-emerald-700">
+                          {p.economics.commissionPercent > 0
+                            ? tr("vitrine.commissionLine", {
+                                p: p.economics.commissionPercent,
+                                comm: money(p.economics.commissionCents),
+                              })
+                            : tr("vitrine.commissionFixedLine", {
+                                comm: money(p.economics.commissionCents),
+                              })}
+                        </p>
+                      )}
                       {isAffiliate && p.economics && (
                         <p className="mt-auto flex items-start gap-1.5 px-3 pb-3 text-xs font-semibold text-emerald-700">
                           <PiggyBank size={14} className="mt-0.5 shrink-0" />
@@ -304,14 +390,25 @@ export function VitrinePage({ settings }: { settings: Settings }) {
                       <button
                         type="button"
                         onClick={() => go(href)}
-                        className="font-display mx-3 mb-3 min-h-11 rounded-full bg-[var(--accent)] text-sm font-extrabold text-white"
+                        className="font-display mx-3 mb-2 min-h-11 rounded-full bg-[var(--accent)] text-sm font-extrabold text-white"
                       >
                         {tr("vitrine.seePage")}
                       </button>
+                      {isAffiliate && (
+                        <button
+                          type="button"
+                          onClick={() => void copyLink(p.slug, href)}
+                          className="font-display mx-3 mb-3 flex min-h-11 items-center justify-center gap-1.5 rounded-full border-2 border-[var(--accent)] text-sm font-extrabold text-[var(--accent)]"
+                        >
+                          {copiedSlug === p.slug ? <Check size={16} /> : <Copy size={16} />}
+                          {copiedSlug === p.slug ? tr("vitrine.copied") : tr("vitrine.copyLink")}
+                        </button>
+                      )}
                     </article>
                   );
                 })}
               </div>
+              )
             )}
 
             {isAffiliate && (
