@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ShieldCheck, Lock, BadgeCheck, Star, ChevronLeft, Truck, X, RotateCcw, Award, Zap } from "lucide-react";
+import { ShieldCheck, Lock, BadgeCheck, Star, ChevronLeft, Truck, X, RotateCcw, Award, Zap, MoveHorizontal } from "lucide-react";
 import { useLocale, type Locale } from "./i18n";
 import { api, type ApiResponse } from "./api";
 import logoImg from "./assets/logo.jpg";
@@ -271,6 +271,168 @@ export function beforeAfterPairs(s: Settings): BeforeAfterPair[] {
     { id: "engine", before: engineBeforeImg, after: engineAfterImg },
     { id: "sofa", before: sofaBeforeImg, after: sofaAfterImg },
   ];
+}
+
+/**
+ * Antes e Depois em slider de arrastar — componente ÚNICO da loja
+ * inteira (pedido do Flavio em 2026-12-15): página da escova, página
+ * de qualquer produto importado/clonado/manual (depilador incluído),
+ * cópia do afiliado e prévia do editor visual usam este mesmo slider.
+ * Nada de antes/depois parado lado a lado.
+ *
+ * Como funciona: a foto do DEPOIS é a base e a foto do ANTES fica por
+ * cima recortada pela divisória (clip-path). Passar o dedo voltando
+ * (para a esquerda) revela o depois; passar o dedo indo (para a
+ * direita) revela o antes — ex.: cabeludo de um lado, lisinho do
+ * outro. As duas fotos dividem exatamente a mesma caixa quadrada e o
+ * mesmo enquadramento, então o reveal fica alinhado.
+ *
+ * Arrastar: Pointer Events com captura do ponteiro (dedo no celular e
+ * mouse no computador, sem travar se o dedo sair da imagem) e
+ * touch-action: pan-y — o arrasto horizontal move a divisória sem a
+ * página rolar junto, e o arrasto vertical continua rolando a página.
+ * A alça é focável e responde às setas do teclado (←/→, Home/End).
+ *
+ * Toque curto (sem arrastar) NÃO é engolido: o clique continua
+ * subindo, para no editor visual o toque abrir a edição do bloco.
+ * Só o clique que vem depois de um arrasto de verdade é suprimido.
+ */
+export function BeforeAfterSlider({
+  before,
+  after,
+  beforeLabel,
+  afterLabel,
+  beforeAlt,
+  afterAlt,
+  dragAriaLabel,
+  dividerAriaLabel,
+  fit = "cover",
+  className = "",
+}: {
+  before: string;
+  after: string;
+  beforeLabel: string;
+  afterLabel: string;
+  beforeAlt?: string;
+  afterAlt?: string;
+  dragAriaLabel: string;
+  dividerAriaLabel: string;
+  /** "contain" mostra a foto inteira sem corte (escova); "cover" preenche a caixa. */
+  fit?: "contain" | "cover";
+  className?: string;
+}) {
+  const [pos, setPos] = useState(50);
+  const ref = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ pointerId: number; startX: number; moved: boolean } | null>(null);
+  const suppressClick = useRef(false);
+
+  const clamp = (pct: number) => Math.min(98, Math.max(2, pct));
+  const setFromClientX = (clientX: number) => {
+    const el = ref.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    if (rect.width === 0) return;
+    setPos(clamp(((clientX - rect.left) / rect.width) * 100));
+  };
+
+  const imgCls = `pointer-events-none absolute inset-0 h-full w-full ${
+    fit === "contain" ? "object-contain" : "object-cover"
+  }`;
+
+  return (
+    <div
+      ref={ref}
+      data-before-after-slider=""
+      className={`relative mx-auto aspect-square w-full max-w-[540px] cursor-ew-resize touch-pan-y select-none overflow-hidden rounded-2xl bg-[var(--space-surface-alt)] shadow-sm ${className}`}
+      onPointerDown={(e) => {
+        drag.current = { pointerId: e.pointerId, startX: e.clientX, moved: false };
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId);
+        } catch {
+          /* captura é só um reforço; sem ela o arrasto ainda funciona */
+        }
+        setFromClientX(e.clientX);
+      }}
+      onPointerMove={(e) => {
+        const d = drag.current;
+        if (!d || d.pointerId !== e.pointerId) return;
+        if (Math.abs(e.clientX - d.startX) > 6) d.moved = true;
+        setFromClientX(e.clientX);
+      }}
+      onPointerUp={(e) => {
+        const d = drag.current;
+        if (d && d.pointerId === e.pointerId) {
+          suppressClick.current = d.moved;
+          drag.current = null;
+        }
+      }}
+      onPointerCancel={() => {
+        drag.current = null;
+      }}
+      onClickCapture={(e) => {
+        if (suppressClick.current) {
+          suppressClick.current = false;
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      }}
+    >
+      <img src={after} alt={afterAlt ?? afterLabel} className={imgCls} draggable={false} />
+      <img
+        src={before}
+        alt={beforeAlt ?? beforeLabel}
+        className={imgCls}
+        style={{ clipPath: `inset(0 ${100 - pos}% 0 0)` }}
+        draggable={false}
+      />
+      <span className="pointer-events-none absolute left-3 top-3 rounded-full bg-black/60 px-3 py-1 text-xs font-bold uppercase tracking-wide text-white">
+        {beforeLabel}
+      </span>
+      <span className="pointer-events-none absolute right-3 top-3 rounded-full bg-[var(--accent)] px-3 py-1 text-xs font-bold uppercase tracking-wide text-white">
+        {afterLabel}
+      </span>
+      <div
+        className="pointer-events-none absolute inset-y-0 z-10"
+        style={{ left: `calc(${pos}% - 2px)` }}
+      >
+        <div className="h-full w-1 bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.15)]" />
+      </div>
+      <div
+        role="slider"
+        tabIndex={0}
+        aria-label={dragAriaLabel}
+        aria-valuemin={2}
+        aria-valuemax={98}
+        aria-valuenow={Math.round(pos)}
+        aria-valuetext={`${dividerAriaLabel}: ${Math.round(pos)}%`}
+        data-before-after-handle=""
+        className="absolute top-1/2 z-20 flex h-11 w-11 -translate-x-1/2 -translate-y-1/2 cursor-ew-resize items-center justify-center rounded-full bg-white text-[var(--accent)] shadow-lg outline-none focus-visible:ring-4 focus-visible:ring-[var(--accent)]/50"
+        style={{ left: `${pos}%` }}
+        onKeyDown={(e) => {
+          const step = e.shiftKey ? 10 : 2;
+          if (e.key === "ArrowLeft" || e.key === "ArrowDown") {
+            e.preventDefault();
+            e.stopPropagation();
+            setPos((p) => clamp(p - step));
+          } else if (e.key === "ArrowRight" || e.key === "ArrowUp") {
+            e.preventDefault();
+            e.stopPropagation();
+            setPos((p) => clamp(p + step));
+          } else if (e.key === "Home") {
+            e.preventDefault();
+            e.stopPropagation();
+            setPos(2);
+          } else if (e.key === "End") {
+            e.preventDefault();
+            e.stopPropagation();
+            setPos(98);
+          }
+        }}
+      >
+        <MoveHorizontal size={22} />
+      </div>
+    </div>
+  );
 }
 
 export function fmtBRL(cents: number): string {

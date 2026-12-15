@@ -21,7 +21,7 @@ import {
 } from "lucide-react";
 import { api } from "./api";
 import { fileToBase64 } from "./sdk-client";
-import { Logo, fmtBRL, resolveMedia } from "./lib";
+import { BeforeAfterSlider, Logo, fmtBRL, resolveMedia } from "./lib";
 import { useLocale } from "./i18n";
 
 /**
@@ -1193,30 +1193,20 @@ export function VisualEditor({
                     <h2 className="font-display text-lg font-extrabold">
                       Antes e depois
                     </h2>
-                    <div className="mt-3 grid grid-cols-2 gap-3">
-                      <figure>
-                        <img
-                          src={resolveMedia(data.beforeAfter.before)}
-                          alt="Antes"
-                          className="aspect-square w-full rounded-2xl object-cover"
-                          loading="lazy"
-                        />
-                        <figcaption className="mt-1.5 text-center text-sm font-bold">
-                          Antes
-                        </figcaption>
-                      </figure>
-                      <figure>
-                        <img
-                          src={resolveMedia(data.beforeAfter.after)}
-                          alt="Depois"
-                          className="aspect-square w-full rounded-2xl object-cover"
-                          loading="lazy"
-                        />
-                        <figcaption className="mt-1.5 text-center text-sm font-bold">
-                          Depois
-                        </figcaption>
-                      </figure>
-                    </div>
+                    <p className="mb-3 mt-1 text-sm text-[var(--dim)]">
+                      Arraste a divisória para comparar — é assim que o cliente
+                      vê. Toque no título para trocar as fotos.
+                    </p>
+                    {/* Prévia com o mesmo slider da página do cliente:
+                        arrastar move a divisória; toque curto abre a edição. */}
+                    <BeforeAfterSlider
+                      before={resolveMedia(data.beforeAfter.before)}
+                      after={resolveMedia(data.beforeAfter.after)}
+                      beforeLabel="Antes"
+                      afterLabel="Depois"
+                      dragAriaLabel="Arrastar para comparar antes e depois"
+                      dividerAriaLabel="Posição da divisória antes e depois"
+                    />
                   </div>
                 </Block>
               ) : (

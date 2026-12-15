@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { api } from "./api";
 import {
+  BeforeAfterSlider,
   DeliveryEstimate,
   Footer,
   Logo,
@@ -644,30 +645,19 @@ export function ProductPage({
                   <h2 className="font-display text-lg font-extrabold">
                     {tr("product.beforeAfterTitle")}
                   </h2>
-                  <div className="mt-3 grid grid-cols-2 gap-3">
-                    <figure>
-                      <img
-                        src={resolveMedia(product.beforeAfter.before)}
-                        alt={tr("product.beforeLabel")}
-                        className="aspect-square w-full rounded-2xl object-cover"
-                        loading="lazy"
-                      />
-                      <figcaption className="mt-1.5 text-center text-sm font-bold">
-                        {tr("product.beforeLabel")}
-                      </figcaption>
-                    </figure>
-                    <figure>
-                      <img
-                        src={resolveMedia(product.beforeAfter.after)}
-                        alt={tr("product.afterLabel")}
-                        className="aspect-square w-full rounded-2xl object-cover"
-                        loading="lazy"
-                      />
-                      <figcaption className="mt-1.5 text-center text-sm font-bold">
-                        {tr("product.afterLabel")}
-                      </figcaption>
-                    </figure>
-                  </div>
+                  <p className="mb-3 mt-1 text-sm text-[var(--dim)]">
+                    {tr("product.beforeAfterSub")}
+                  </p>
+                  {/* Slider de arrastar igual ao da escova, em todo produto:
+                      dedo voltando mostra o depois, dedo indo mostra o antes. */}
+                  <BeforeAfterSlider
+                    before={resolveMedia(product.beforeAfter.before)}
+                    after={resolveMedia(product.beforeAfter.after)}
+                    beforeLabel={tr("product.beforeLabel")}
+                    afterLabel={tr("product.afterLabel")}
+                    dragAriaLabel={tr("store.dragCompareAria")}
+                    dividerAriaLabel={tr("store.dividerAria")}
+                  />
                 </div>
               )}
 

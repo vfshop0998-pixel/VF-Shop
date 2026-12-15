@@ -8,7 +8,6 @@ ChevronRight,
 Clock3,
 Flame,
 Gauge,
-MoveHorizontal,
 Package,
 Play,
 Ruler,
@@ -31,6 +30,7 @@ PRODUCT_VIDEO,
 PRODUCT_VIDEO_POSTER,
 Stars,
 beforeAfterPairs,
+BeforeAfterSlider,
 galleryOf,
 photoList,
 resolveMedia,
@@ -52,35 +52,9 @@ function go(hash: string) {
 
 function BeforeAfter({ settings }: { settings: Settings }) {
   const { t } = useLocale();
-  const [pos, setPos] = useState(50);
   const [pairIndex, setPairIndex] = useState(0);
-  const ref = useRef<HTMLDivElement>(null);
-  const dragging = useRef(false);
   const pairs = beforeAfterPairs(settings);
   const pair = pairs[Math.min(pairIndex, pairs.length - 1)] ?? pairs[0];
-
-  const setFromClientX = (clientX: number) => {
-    const el = ref.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    const pct = ((clientX - rect.left) / rect.width) * 100;
-    setPos(Math.min(98, Math.max(2, pct)));
-  };
-
-  useEffect(() => {
-    const move = (e: PointerEvent) => {
-      if (dragging.current) setFromClientX(e.clientX);
-    };
-    const up = () => {
-      dragging.current = false;
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
-    return () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-    };
-  }, []);
 
   return (
     <section aria-label={t("store.beforeAfterTitle")} className="mx-auto max-w-3xl px-4">
@@ -101,10 +75,7 @@ function BeforeAfter({ settings }: { settings: Settings }) {
               key={p.id}
               type="button"
               aria-pressed={i === pairIndex}
-              onClick={() => {
-                setPairIndex(i);
-                setPos(50);
-              }}
+              onClick={() => setPairIndex(i)}
               className={`font-display min-h-11 rounded-full px-5 text-sm font-bold ${
                 i === pairIndex
                   ? "bg-[var(--accent)] text-white"
@@ -132,67 +103,24 @@ function BeforeAfter({ settings }: { settings: Settings }) {
           ))}
         </div>
       ) : null}
-      {/* Quadradinho menor e centralizado (máx. 540 px, 1:1): o antes e o
-          depois dividem a mesma caixa quadrada e o mesmo enquadramento
-          com object-contain, então o objeto aparece inteiro dos dois
-          lados, sem corte — o reveal por clip-path continua alinhado
-          porque as duas imagens têm exatamente o mesmo layout. */}
-      <div
-        ref={ref}
-        className="relative mx-auto aspect-square w-full max-w-[540px] touch-none select-none overflow-hidden rounded-2xl bg-[var(--space-surface-alt)] shadow-sm"
-        onPointerDown={(e) => {
-          dragging.current = true;
-          setFromClientX(e.clientX);
-        }}
-      >
-        {/* Before and after share the exact same box (absolute inset-0,
-            h-full w-full) and the same object-contain framing, so both sides
-            render at identical size, proportion and crop — nothing is cut
-            off. The before image is revealed with clip-path instead of a
-            shrinking wrapper, which would change the before image's own
-            box and misalign the two sides. */}
-        <img
-          src={pair?.after}
-          alt={t("store.afterAlt")}
-          className="absolute inset-0 h-full w-full object-contain"
-          draggable={false}
+      {/* Mesmo slider de arrastar de todos os produtos (BeforeAfterSlider
+          no lib.tsx). Na escova, fit="contain": quadradinho menor e
+          centralizado (máx. 540 px, 1:1), objeto inteiro dos dois lados,
+          sem corte. A key por comparação recentra a divisória ao trocar. */}
+      {pair ? (
+        <BeforeAfterSlider
+          key={pair.id}
+          before={pair.before}
+          after={pair.after}
+          beforeLabel={t("store.before")}
+          afterLabel={t("store.after")}
+          beforeAlt={t("store.beforeAlt")}
+          afterAlt={t("store.afterAlt")}
+          dragAriaLabel={t("store.dragCompareAria")}
+          dividerAriaLabel={t("store.dividerAria")}
+          fit="contain"
         />
-        <img
-          src={pair?.before}
-          alt={t("store.beforeAlt")}
-          className="absolute inset-0 h-full w-full object-contain"
-          style={{ clipPath: `inset(0 ${100 - pos}% 0 0)` }}
-          draggable={false}
-        />
-        <span className="absolute left-3 top-3 rounded-full bg-black/60 px-3 py-1 text-xs font-bold uppercase tracking-wide text-white">
-          {t("store.before")}
-        </span>
-        <span className="absolute right-3 top-3 rounded-full bg-[var(--accent)] px-3 py-1 text-xs font-bold uppercase tracking-wide text-white">
-          {t("store.after")}
-        </span>
-        <div
-          className="absolute inset-y-0 z-10"
-          style={{ left: `calc(${pos}% - 2px)` }}
-        >
-          <div className="h-full w-1 bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.15)]" />
-          <button
-            type="button"
-            aria-label={t("store.dragCompareAria")}
-            className="absolute top-1/2 flex h-11 w-11 -translate-x-1/2 -translate-y-1/2 cursor-ew-resize items-center justify-center rounded-full bg-white text-[var(--accent)] shadow-lg"
-          >
-            <MoveHorizontal size={22} />
-          </button>
-        </div>
-        <input
-          type="range"
-          min={2}
-          max={98}
-          value={Math.round(pos)}
-          onChange={(e) => setPos(Number(e.target.value))}
-          aria-label={t("store.dividerAria")}
-          className="absolute inset-x-0 bottom-1 z-20 mx-auto h-6 w-2/3 accent-[#0b7ab8] opacity-70"
-        />
-      </div>
+      ) : null}
     </section>
   );
 }
