@@ -1346,6 +1346,25 @@ export const FIELDS = {
       "maxLength": 30
     }
   },
+  "setAffiliateCommission": {
+    "pin": {
+      "name": "pin",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 40
+    },
+    "percent": {
+      "name": "percent",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 0,
+      "max": 90
+    },
+    "applyToAll": {
+      "name": "applyToAll"
+    }
+  },
   "upsertAffiliate": {
     "pin": {
       "name": "pin",

@@ -2206,6 +2206,20 @@ function AffiliatesPanel({ pin }: { pin: string }) {
   const [commission, setCommission] = useState(10);
   const [active, setActive] = useState(true);
   const [msg, setMsg] = useState("");
+  const [generalCommission, setGeneralCommission] = useState<number | null>(null);
+  const [generalMsg, setGeneralMsg] = useState("");
+  const saveGeneral = useMutation({
+    mutationFn: async (percent: number) =>
+      api.setAffiliateCommission({ pin, percent, applyToAll: true }),
+    onSuccess: (r) => {
+      setGeneralMsg(
+        `Comissão de ${r.percent}% salva e aplicada a ${r.updatedAffiliates} afiliado(s). As próximas vendas e o painel de cada afiliado já usam ${r.percent}%.`,
+      );
+      void queryClient.invalidateQueries({ queryKey: ["admin-affiliates"] });
+    },
+    onError: (e) =>
+      setGeneralMsg(e instanceof Error ? e.message : "Erro ao salvar a comissão."),
+  });
 
   const reset = () => {
     setEditing(null);
@@ -2263,6 +2277,50 @@ function AffiliatesPanel({ pin }: { pin: string }) {
 
   return (
     <div className="space-y-4">
+      <section className={sectionCls}>
+        <h2 className={h2Cls}>Comissão dos afiliados</h2>
+        <p className="mt-1 text-sm text-[var(--dim)]">
+          Digite a porcentagem (ex.: 30) e toque em salvar: ela vale para
+          todos os afiliados já cadastrados e para os próximos, no cálculo
+          das vendas e no painel de cada um. Se um produto tiver comissão
+          própria definida nele, aquela vence a geral só naquele produto.
+          Para uma comissão diferente para um afiliado só, use o botão
+          Editar na lista abaixo.
+        </p>
+        <div className="mt-4 flex flex-wrap items-end gap-3">
+          <div>
+            <label htmlFor="af-general-commission" className={labelCls}>
+              Comissão geral (%)
+            </label>
+            <input
+              id="af-general-commission"
+              type="number"
+              min={0}
+              max={90}
+              inputMode="numeric"
+              value={generalCommission ?? list.data?.defaultCommissionPercent ?? 10}
+              onChange={(e) => setGeneralCommission(Number(e.target.value))}
+              className={`${inputCls} max-w-[140px]`}
+            />
+          </div>
+          <button
+            type="button"
+            disabled={saveGeneral.isPending}
+            onClick={() =>
+              saveGeneral.mutate(
+                Math.min(90, Math.max(0, Math.round(generalCommission ?? list.data?.defaultCommissionPercent ?? 10))),
+              )
+            }
+            className="font-display flex min-h-11 items-center gap-2 rounded-full bg-[var(--accent)] px-5 font-extrabold text-white disabled:opacity-50"
+          >
+            <Check size={17} /> Salvar comissão para todos
+          </button>
+        </div>
+        {generalMsg && (
+          <p className="mt-2 text-sm font-semibold text-emerald-700">{generalMsg}</p>
+        )}
+      </section>
+
       <section className={sectionCls}>
         <h2 className={`${h2Cls} flex items-center gap-2`}>
           <Users size={20} className="text-[var(--accent)]" /> {t("admin.affFormTitle")}

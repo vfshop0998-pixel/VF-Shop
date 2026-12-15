@@ -2464,6 +2464,128 @@ function cleanText(t: string): string {
   return decodeEntities(t).replace(/\s+/g, " ").trim();
 }
 
+/**
+ * Avaliações em JSON embutido na página (2026-12-15): muitas lojas
+ * (Next/Nuxt, Shopify com app de avaliações tipo Judge.me/Loox/Yotpo/
+ * Stamped/Okendo, VTEX, WooCommerce) não põem a avaliação no HTML
+ * visível nem no JSON-LD — ela vem num <script> JSON que a própria
+ * página usa para montar a seção. Aqui esse JSON é lido do servidor,
+ * sem login e sem inventar nada: só entra objeto com texto de
+ * avaliação + (nota ou autor), e o filtro de citar a loja de origem
+ * continua valendo depois, no pushReview.
+ */
+function extractEmbeddedJsonReviews(
+  html: string,
+  abs: (u: string) => string,
+): ImportedReview[] {
+  const out: ImportedReview[] = [];
+  const scriptRe = /<script[^>]*>([\s\S]*?)<\/script>/gi;
+  let sm: RegExpExecArray | null;
+  let scripts = 0;
+  const str = (v: unknown): string =>
+    typeof v === "string" ? cleanText(v.replace(/<[^>]+>/g, " ")) : "";
+  const pick = (o: Record<string, unknown>, keys: string[]): string => {
+    for (const k of keys) {
+      const v = o[k];
+      const t = str(v);
+      if (t) return t;
+      if (v && typeof v === "object" && !Array.isArray(v)) {
+        const inner = v as Record<string, unknown>;
+        const n = str(inner["name"]) || str(inner["displayName"]) || str(inner["username"]);
+        if (n) return n;
+      }
+    }
+    return "";
+  };
+  const pickNum = (o: Record<string, unknown>, keys: string[]): number => {
+    for (const k of keys) {
+      const v = o[k];
+      const n =
+        typeof v === "number" ? v : typeof v === "string" ? Number.parseFloat(v.replace(",", ".")) : NaN;
+      if (Number.isFinite(n) && n > 0 && n <= 5) return n;
+    }
+    return 0;
+  };
+  const pickMedia = (o: Record<string, unknown>): { photo: string; video: string } => {
+    let photo = "";
+    let video = "";
+    const visit = (v: unknown, depth: number) => {
+      if (depth > 3 || (photo && video)) return;
+      if (typeof v === "string") {
+        const u = v.trim();
+        if (/^https?:\/\//i.test(u) || u.startsWith("//")) {
+          if (/\.(mp4|webm|mov)(\?|#|$)/i.test(u) && !video) video = abs(u.startsWith("//") ? `https:${u}` : u);
+          else if (/\.(jpe?g|png|webp|gif)(\?|#|$)/i.test(u) && !photo) photo = abs(u.startsWith("//") ? `https:${u}` : u);
+        }
+        return;
+      }
+      if (Array.isArray(v)) { for (const x of v.slice(0, 6)) visit(x, depth + 1); return; }
+      if (v && typeof v === "object") {
+        const r = v as Record<string, unknown>;
+        for (const k of ["url", "src", "original", "thumb", "thumbnail", "contentUrl"]) visit(r[k], depth + 1);
+      }
+    };
+    for (const k of ["image", "images", "photo", "photos", "picture", "pictures", "media", "video", "videos", "attachments"])
+      visit(o[k], 0);
+    return { photo, video };
+  };
+  let nodes = 0;
+  const walk = (v: unknown, depth: number) => {
+    if (out.length >= 20 || depth > 9 || nodes > 30000) return;
+    nodes++;
+    if (Array.isArray(v)) {
+      for (const x of v.slice(0, 200)) walk(x, depth + 1);
+      return;
+    }
+    if (!v || typeof v !== "object") return;
+    const o = v as Record<string, unknown>;
+    const body = pick(o, ["reviewBody", "review_text", "reviewText", "body", "comment", "content", "text", "message", "feedback"]);
+    const rating = pickNum(o, ["ratingValue", "rating", "stars", "score", "review_rating", "reviewRating", "rate"]);
+    const author = pick(o, ["author", "reviewer", "reviewer_name", "reviewerName", "customer_name", "customerName", "user_name", "username", "name"]);
+    const date = pick(o, ["datePublished", "created_at", "createdAt", "review_date", "date", "published_at"]);
+    const looksLikeReview =
+      body.length >= 15 &&
+      body.length <= 1000 &&
+      (rating > 0 || (author.length >= 2 && author.length <= 60)) &&
+      !/(write a review|based on \d+ reviews|rating snapshot|would recommend this product\?|ordenar por|filtrar avalia)/i.test(body);
+    if (looksLikeReview) {
+      const { photo, video } = pickMedia(o);
+      out.push({
+        name: author && author.length <= 60 ? author : "Cliente do fornecedor",
+        rating,
+        body: body.slice(0, 1000),
+        photoUrl: photo,
+        videoUrl: video,
+        date: date.slice(0, 30),
+      });
+      return; // não desce num objeto já aproveitado
+    }
+    for (const val of Object.values(o)) walk(val, depth + 1);
+  };
+  while ((sm = scriptRe.exec(html)) !== null && scripts < 40 && out.length < 20) {
+    const raw = (sm[1] ?? "").trim();
+    if (raw.length < 40 || raw.length > 1_500_000) continue;
+    if (!/review|avaliac|rating|depoimento/i.test(raw)) continue;
+    scripts++;
+    const candidates: string[] = [];
+    if (raw.startsWith("{") || raw.startsWith("[")) candidates.push(raw);
+    const assign = raw.match(/=\s*([\{\[][\s\S]*[\}\]]);?\s*$/);
+    if (assign?.[1]) candidates.push(assign[1]);
+    const first = raw.indexOf("{");
+    const last = raw.lastIndexOf("}");
+    if (first >= 0 && last > first) candidates.push(raw.slice(first, last + 1));
+    for (const c of candidates) {
+      try {
+        walk(JSON.parse(c), 0);
+        break;
+      } catch {
+        // script não é JSON puro — tenta o próximo candidato
+      }
+    }
+  }
+  return out;
+}
+
 /** HTML visível → texto com quebras de parágrafo/item preservadas. */
 function htmlFragmentToText(fragment: string): string {
   const withBreaks = fragment
@@ -3818,8 +3940,17 @@ export function parseProductPage(html: string, pageUrl: string) {
       });
     }
   }
+  // Avaliações em JSON embutido (apps de avaliação e páginas que
+  // montam a seção via JavaScript com dados já na página).
+  if (importedReviews.length < 20) {
+    for (const r of extractEmbeddedJsonReviews(html, abs)) pushReview(r);
+  }
   if (importedReviews.length > 0) {
     notes.push(`${importedReviews.length} avaliação(ões) individual(is) importada(s)`);
+  } else {
+    notes.push(
+      "nenhuma avaliação individual exposta nesta página — a seção de avaliações nasce vazia e editável no editor (avaliação não se inventa)",
+    );
   }
   if (discardedReviews > 0) {
     notes.push(
@@ -4912,6 +5043,8 @@ export async function fetchSupplierProduct(
       veio.push(`${parsed.photos.length} foto(s)`);
     const falta: string[] = ["o preço"];
     if (!parsed.description) falta.push("a descrição");
+    if (parsed.importedReviews.length === 0)
+      falta.push("as avaliações (a seção nasce vazia e editável no bloco Avaliações do editor — avaliação não se inventa)");
     noteParts.push(
       `O AliExpress só liberou ${veio.join(" e ")} desta página — o restante só carrega no navegador. Complete ${falta.join(" e ")} à mão ${opts.editorHint} antes de publicar (o produto fica com "Preço em definição" até o preço ser preenchido). ` +
         (opts.canConfigureApiKeys
@@ -4966,6 +5099,10 @@ export async function fetchSupplierProduct(
     if (parsed.discardedReviews > 0)
       veio.push(
         `${parsed.discardedReviews} avaliação(ões) descartada(s) por citar a loja de origem`,
+      );
+    if (parsed.importedReviews.length === 0 && (isAliExpress || supplier === "shopee"))
+      veio.push(
+        "avaliações não liberadas pelo site para leitura do servidor — complete à mão no bloco Avaliações do editor se quiser",
       );
     veio.push(
       parsed.beforeAfter
@@ -6287,6 +6424,18 @@ export const Actions = {
         defaultCommissionPercent: args.settings.defaultCommissionPercent,
       };
       await saveSettings(ctx, next);
+      // Comissão geral: trocar a porcentagem aqui vale para TODOS os
+      // afiliados já cadastrados (antes ela só valia para cadastro
+      // novo e parecia que a troca "não pegava" — pedido do Flavio
+      // em 2026-12-15, ao tentar mudar para 30%). Comissão própria
+      // por produto, quando definida no produto, continua vencendo
+      // a geral naquele produto.
+      if (next.defaultCommissionPercent !== s.defaultCommissionPercent) {
+        const db = ctx.db<typeof schema>();
+        await db
+          .update(schema.affiliates)
+          .set({ commissionPercent: next.defaultCommissionPercent });
+      }
       ctx.invalidateQueries();
       return { ok: true as const };
     },
@@ -8498,7 +8647,7 @@ export const Actions = {
     description:
       "Lists all affiliates with clicks, sales, revenue and commission totals for the Admin panel (PIN required).",
     request: z.object({ pin: z.string().min(1).max(40) }),
-    response: z.object({ affiliates: z.array(affiliateAdminShape) }),
+    response: z.object({ affiliates: z.array(affiliateAdminShape), defaultCommissionPercent: z.number() }),
     async handler(ctx, args) {
       const s = await loadSettings(ctx);
       assertAdmin(s, args.pin);
@@ -8574,7 +8723,7 @@ export const Actions = {
           createdAt: a.createdAt.toISOString(),
         };
       };
-      return { affiliates: affs.map(toAdmin) };
+      return { affiliates: affs.map(toAdmin), defaultCommissionPercent: s.defaultCommissionPercent };
     },
   }),
 
@@ -8672,6 +8821,39 @@ export const Actions = {
       }
       ctx.invalidateQueries();
       return { ok: true as const, couponCode: "VFSHOP10" };
+    },
+  }),
+
+  setAffiliateCommission: defineAction({
+    description:
+      "Troca a comissão geral dos afiliados (PIN required): salva a porcentagem como padrão da loja e, com applyToAll, aplica a mesma porcentagem a todos os afiliados já cadastrados, para o cálculo das próximas vendas e o painel de cada afiliado mostrarem o valor novo. Comissão própria definida num produto continua vencendo a geral naquele produto.",
+    request: z.object({
+      pin: z.string().min(1).max(40),
+      percent: z.number().int().min(0).max(90),
+      applyToAll: z.boolean().default(true),
+    }),
+    response: z.object({
+      ok: z.literal(true),
+      percent: z.number(),
+      updatedAffiliates: z.number(),
+    }),
+    async handler(ctx, args) {
+      const s = await loadSettings(ctx);
+      assertAdmin(s, args.pin);
+      await saveSettings(ctx, { ...s, defaultCommissionPercent: args.percent });
+      let updatedAffiliates = 0;
+      if (args.applyToAll) {
+        const db = ctx.db<typeof schema>();
+        const rows = await db.select({ id: schema.affiliates.id }).from(schema.affiliates);
+        updatedAffiliates = rows.length;
+        if (updatedAffiliates > 0) {
+          await db
+            .update(schema.affiliates)
+            .set({ commissionPercent: args.percent });
+        }
+      }
+      ctx.invalidateQueries();
+      return { ok: true as const, percent: args.percent, updatedAffiliates };
     },
   }),
 

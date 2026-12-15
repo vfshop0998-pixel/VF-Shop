@@ -592,7 +592,7 @@ const SECTION_LABEL: Record<Section, string> = {
   blocks: "Blocos da descrição",
   specs: "Características",
   beforeAfter: "Antes e depois",
-  reviews: "Avaliações",
+  reviews: "Avaliações de clientes",
   settings: "Mercado, idioma e comissão",
 };
 
@@ -1228,8 +1228,12 @@ export function VisualEditor({
                 <Block id="reviews" label="Avaliações" className="mt-6">
                   <div className="border-t border-[var(--border)] pt-4">
                     <h2 className="font-display text-lg font-extrabold">
-                      Avaliações de clientes
+                      Avaliações de clientes ({data.importedReviews.length})
                     </h2>
+                    <p className="mt-1 text-sm font-semibold text-[var(--accent)]">
+                      Toque neste bloco para adicionar, editar ou remover
+                      avaliações — nome, nota, data, comentário, foto e vídeo.
+                    </p>
                     <ul className="mt-3 space-y-3">
                       {data.importedReviews.map((r, i) => (
                         <li
@@ -1281,7 +1285,7 @@ export function VisualEditor({
                   </div>
                 </Block>
               ) : (
-                <EmptyBlock id="reviews" label="Avaliações de clientes" />
+                <EmptyBlock id="reviews" label="Avaliações de clientes — nenhuma ainda" />
               ))}
 
             {(caps.settings || caps.commission) && (
@@ -2448,6 +2452,11 @@ function ReviewsPanel({
 }) {
   return (
     <div className="space-y-3">
+      <p className="text-sm text-[var(--dim)]">
+        {reviews.length === 0
+          ? "Este produto ainda não tem avaliações. Toque em Adicionar avaliação para colocar a primeira — nome, nota, data, comentário, foto e vídeo."
+          : "Edite nome, nota, data, comentário, foto e vídeo de cada avaliação, remova com a lixeira ou adicione novas no botão abaixo. Depois toque em Salvar."}
+      </p>
       {reviews.map((r, i) => (
         <div
           key={i}
