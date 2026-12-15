@@ -908,16 +908,204 @@ function SettingsForm({ pin, initial }: { pin: string; initial: AdminSettings })
               <input {...FIELDS.updateSettings.settings.stockLeft} id="s-stock" type="number" value={s.stockLeft} onChange={(e) => set("stockLeft", Number(e.target.value))} className={inputCls} />
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label htmlFor="s-countdown" className={labelCls}>Cronômetro da oferta (min)</label>
-              <input {...FIELDS.updateSettings.settings.countdownMinutes} id="s-countdown" type="number" value={s.countdownMinutes} onChange={(e) => set("countdownMinutes", Number(e.target.value))} className={inputCls} />
-            </div>
+          <div>
             <div>
               <label htmlFor="s-whats" className={labelCls}>WhatsApp da loja (opcional)</label>
               <input {...FIELDS.updateSettings.settings.whatsapp} id="s-whats" value={s.whatsapp} onChange={(e) => set("whatsapp", e.target.value)} placeholder="5511999999999" className={inputCls} />
             </div>
           </div>
+        </div>
+      </section>
+
+      <section className={sectionCls}>
+        <h2 className={h2Cls}>Ofertas</h2>
+        <p className="mt-1 text-sm text-[var(--dim)]">
+          Aqui você edita a oferta da loja: o nome dela, os textos do
+          “ledzinho” que fica passando no topo, a faixa com o relógio
+          contando para expirar e até quando o cronômetro conta. Salvar
+          vale na loja na hora, sem mexer em código.
+        </p>
+        <div className="mt-4 space-y-5">
+          <div className="flex flex-wrap gap-x-6 gap-y-2">
+            <label className="flex min-h-11 items-center gap-2 text-sm font-semibold">
+              <input
+                type="checkbox"
+                checked={s.offer.showMarquee}
+                onChange={(e) => set("offer", { ...s.offer, showMarquee: e.target.checked })}
+                className="h-5 w-5 accent-[#0b7ab8]"
+              />
+              Mostrar a faixinha rolante do topo (ledzinho)
+            </label>
+            <label className="flex min-h-11 items-center gap-2 text-sm font-semibold">
+              <input
+                type="checkbox"
+                checked={s.offer.showOfferBar}
+                onChange={(e) => set("offer", { ...s.offer, showOfferBar: e.target.checked })}
+                className="h-5 w-5 accent-[#0b7ab8]"
+              />
+              Mostrar a faixa da oferta com o cronômetro
+            </label>
+          </div>
+
+          <div>
+            <span className={labelCls}>Nome da oferta</span>
+            <div className="grid gap-2 sm:grid-cols-3">
+              <div>
+                <label htmlFor="offer-name-pt" className={labelCls}>Português</label>
+                <input id="offer-name-pt" value={s.offer.namePt} onChange={(e) => set("offer", { ...s.offer, namePt: e.target.value })} className={inputCls} />
+              </div>
+              <div>
+                <label htmlFor="offer-name-en" className={labelCls}>English</label>
+                <input id="offer-name-en" value={s.offer.nameEn} onChange={(e) => set("offer", { ...s.offer, nameEn: e.target.value })} className={inputCls} />
+              </div>
+              <div>
+                <label htmlFor="offer-name-es" className={labelCls}>Español</label>
+                <input id="offer-name-es" value={s.offer.nameEs} onChange={(e) => set("offer", { ...s.offer, nameEs: e.target.value })} className={inputCls} />
+              </div>
+            </div>
+            <p className="mt-1 text-xs text-[var(--dim)]">
+              É esse nome que aparece na faixa vermelha, na barra de cima e
+              no banner da página inicial. Ex.: OFERTA DO DIA.
+            </p>
+          </div>
+
+          <div>
+            <span className={labelCls}>Texto abaixo do nome da oferta (banner da página inicial)</span>
+            <div className="grid gap-2 sm:grid-cols-3">
+              <div>
+                <label htmlFor="offer-sub-pt" className={labelCls}>Português</label>
+                <input id="offer-sub-pt" value={s.offer.subtitlePt} onChange={(e) => set("offer", { ...s.offer, subtitlePt: e.target.value })} className={inputCls} />
+              </div>
+              <div>
+                <label htmlFor="offer-sub-en" className={labelCls}>English</label>
+                <input id="offer-sub-en" value={s.offer.subtitleEn} onChange={(e) => set("offer", { ...s.offer, subtitleEn: e.target.value })} className={inputCls} />
+              </div>
+              <div>
+                <label htmlFor="offer-sub-es" className={labelCls}>Español</label>
+                <input id="offer-sub-es" value={s.offer.subtitleEs} onChange={(e) => set("offer", { ...s.offer, subtitleEs: e.target.value })} className={inputCls} />
+              </div>
+            </div>
+          </div>
+
+          {(
+            [
+              ["marqueePt", "Textos da faixinha rolante — Português"],
+              ["marqueeEn", "Textos da faixinha rolante — English"],
+              ["marqueeEs", "Textos da faixinha rolante — Español"],
+            ] as const
+          ).map(([key, label]) => (
+            <div key={key}>
+              <span className={labelCls}>{label}</span>
+              <div className="space-y-2">
+                {s.offer[key].map((item, i) => (
+                  <div key={i} className="flex items-center gap-2">
+                    <input
+                      aria-label={`${label} — item ${i + 1}`}
+                      value={item}
+                      onChange={(e) =>
+                        set("offer", {
+                          ...s.offer,
+                          [key]: s.offer[key].map((x, j) => (j === i ? e.target.value : x)),
+                        })
+                      }
+                      className={inputCls}
+                    />
+                    <button
+                      type="button"
+                      aria-label={`Remover item ${i + 1} de ${label}`}
+                      onClick={() =>
+                        set("offer", {
+                          ...s.offer,
+                          [key]: s.offer[key].filter((_, j) => j !== i),
+                        })
+                      }
+                      className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--space-surface-alt)] font-bold text-[var(--dim)]"
+                    >
+                      <Trash2 size={17} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+              {s.offer[key].length < 10 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    set("offer", { ...s.offer, [key]: [...s.offer[key], ""] })
+                  }
+                  className="mt-2 min-h-11 rounded-full border-2 border-[var(--border)] px-4 text-sm font-bold text-[var(--accent)]"
+                >
+                  + Adicionar texto
+                </button>
+              )}
+            </div>
+          ))}
+
+          <div>
+            <label htmlFor="offer-countdown-mode" className={labelCls}>
+              Cronômetro da oferta — conta até quando?
+            </label>
+            <select
+              id="offer-countdown-mode"
+              value={s.offer.countdownMode}
+              onChange={(e) =>
+                set("offer", {
+                  ...s.offer,
+                  countdownMode: e.target.value as typeof s.offer.countdownMode,
+                })
+              }
+              className={inputCls}
+            >
+              <option value="endOfDay">Fim do dia de hoje (23:59) — oferta do dia, reinicia amanhã</option>
+              <option value="fixed">Data e hora fixa que eu escolher</option>
+              <option value="minutes">Duração em minutos, em ciclo</option>
+            </select>
+            {s.offer.countdownMode === "endOfDay" && (
+              <p className="mt-1 text-sm text-[var(--dim)]">
+                O relógio mostra só horas, minutos e segundos até as 23:59
+                de hoje (horário de Brasília) e recomeça sozinho no dia
+                seguinte.
+              </p>
+            )}
+            {s.offer.countdownMode === "fixed" && (
+              <div className="mt-2">
+                <label htmlFor="offer-countdown-ends" className={labelCls}>
+                  Data e hora em que a oferta expira (horário de Brasília)
+                </label>
+                <input
+                  id="offer-countdown-ends"
+                  type="datetime-local"
+                  value={s.offer.countdownEndsAt}
+                  onChange={(e) =>
+                    set("offer", { ...s.offer, countdownEndsAt: e.target.value })
+                  }
+                  className={inputCls}
+                />
+              </div>
+            )}
+            {s.offer.countdownMode === "minutes" && (
+              <div className="mt-2">
+                <label htmlFor="s-countdown" className={labelCls}>
+                  Duração do cronômetro (minutos)
+                </label>
+                <input
+                  {...FIELDS.updateSettings.settings.countdownMinutes}
+                  id="s-countdown"
+                  type="number"
+                  min={1}
+                  max={240}
+                  value={s.countdownMinutes}
+                  onChange={(e) => set("countdownMinutes", Number(e.target.value))}
+                  className={inputCls}
+                />
+                <p className="mt-1 text-sm text-[var(--dim)]">
+                  O relógio conta essa duração e recomeça em ciclo.
+                </p>
+              </div>
+            )}
+          </div>
+          <p className="text-sm text-[var(--dim)]">
+            Depois de mexer, toque em salvar as configurações para valer na loja.
+          </p>
         </div>
       </section>
 

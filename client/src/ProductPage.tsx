@@ -15,6 +15,7 @@ import {
   DeliveryEstimate,
   Footer,
   Logo,
+  offerNameSentence,
   WhatsAppSupport,
   resolveMedia,
   type Settings,
@@ -200,14 +201,16 @@ export function ProductPage({
 
   return (
     <div className="relative min-h-screen pb-24">
+      {settings.offer?.showOfferBar !== false && (
       <div className="sticky top-0 z-40 bg-[#0e1b2c] pt-safe text-white">
         <p className="flex items-center justify-center gap-2 px-3 py-2 text-center text-sm font-semibold">
           <Zap size={15} className="text-[var(--orange)]" />
           <span translate="no" className="notranslate">
-            {tr("product.offerBar")}
+            {offerNameSentence(settings, locale)} {tr("store.offerOfShop")}
           </span>
         </p>
       </div>
+      )}
 
       <header className="border-b border-[var(--border)] bg-[var(--surface)]">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3">

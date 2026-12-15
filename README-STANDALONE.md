@@ -304,7 +304,7 @@ mas as actions respondem 500 explicando que falta configurar o banco.
 ## Loja grande com categorias de nichos (2026-12-15)
 
 A inicial (`#/`) virou loja grande: busca, menu de categorias,
-banner da Oferta de Natal, escova em destaque e fileiras por
+banner da oferta, escova em destaque e fileiras por
 categoria. A página de vendas da escova continua igual em `#/escova`
 (`#/produto/escova` também cai nela); link de afiliado `#/?ref=CÓDIGO`
 continua valendo e credita a venda. Categorias padrão criadas
@@ -318,3 +318,15 @@ nicho sugerido automaticamente pelo título/descrição/categoria de
 origem e o dono troca no editor visual. A vitrine interna de
 afiliados (`#/vitrine`) continua restrita — o catálogo público é a
 action `getPublicCatalog`.
+
+## Ofertas editáveis e oferta do dia (2026-12-15)
+
+Admin > Configurações > **Ofertas**: nome da oferta (PT/EN/ES),
+subtítulo do banner, itens da faixinha rolante do topo item a item nos
+três idiomas, ligar/desligar a faixinha e a faixa da oferta, e o
+cronômetro — fim do dia (23:59 America/Sao_Paulo, reinicia no dia
+seguinte), data/hora fixa ou duração em minutos em ciclo. Padrão:
+**OFERTA DO DIA** até o fim do dia; configuração antiga sem o campo
+`offer` ganha esse padrão na leitura, sem apagar o resto. A mesma
+oferta aparece na inicial, em `#/escova`, na página de produto e no
+checkout.

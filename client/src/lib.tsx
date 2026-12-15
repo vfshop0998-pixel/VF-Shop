@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ShieldCheck, Lock, BadgeCheck, Star, ChevronLeft, Truck, X, RotateCcw, Award } from "lucide-react";
+import { ShieldCheck, Lock, BadgeCheck, Star, ChevronLeft, Truck, X, RotateCcw, Award, Zap } from "lucide-react";
 import { useLocale, type Locale } from "./i18n";
 import { api, type ApiResponse } from "./api";
 import logoImg from "./assets/logo.jpg";
@@ -294,31 +294,111 @@ export function fmtDateTime(iso: string | undefined): string {
 }
 
 /**
- * Cronômetro da Oferta de Natal: conta até o fim da promoção,
- * 20/12/2026 às 23:59:59 (America/Sao_Paulo), e não reinicia.
- * O parâmetro `minutes` (settings.countdownMinutes, editável no Admin)
- * não comanda mais o cronômetro durante a Oferta de Natal; ele continua
- * na assinatura só para não mexer nos chamadores.
+ * Ofertas editáveis no Admin (Configurações > Ofertas): nome, subtítulo
+ * e itens da faixinha rolante vêm de settings.offer; os textos fixos do
+ * i18n são só reserva para configuração antiga sem o campo.
  */
-const OFFER_DEADLINE = new Date("2026-12-20T23:59:59-03:00").getTime();
+export type OfferConfig = Settings["offer"];
 
-export function useCountdown(_minutes: number): string {
+export function offerName(settings: Settings, locale: Locale): string {
+  const o = settings.offer;
+  const v = locale === "en" ? o?.nameEn : locale === "es" ? o?.nameEs : o?.namePt;
+  return (v ?? "").trim() || (locale === "en" ? "DEAL OF THE DAY" : locale === "es" ? "OFERTA DEL DÍA" : "OFERTA DO DIA");
+}
+
+/** Nome da oferta para frase corrida ("Oferta do dia termina em…"):
+ *  nome todo em maiúsculas vira caixa de frase; nome já escrito pelo
+ *  dono com maiúsculas/minúsculas é respeitado como está. */
+export function offerNameSentence(settings: Settings, locale: Locale): string {
+  const name = offerName(settings, locale);
+  if (name === name.toUpperCase()) {
+    const lower = name.toLowerCase();
+    return lower.charAt(0).toUpperCase() + lower.slice(1);
+  }
+  return name;
+}
+
+export function offerSubtitle(settings: Settings, locale: Locale): string {
+  const o = settings.offer;
+  const v = locale === "en" ? o?.subtitleEn : locale === "es" ? o?.subtitleEs : o?.subtitlePt;
+  return (v ?? "").trim();
+}
+
+export function offerMarqueeItems(settings: Settings, locale: Locale): string[] {
+  const o = settings.offer;
+  const items = locale === "en" ? o?.marqueeEn : locale === "es" ? o?.marqueeEs : o?.marqueePt;
+  return (items ?? []).map((x) => x.trim()).filter(Boolean);
+}
+
+/** Fim do dia de hoje em America/Sao_Paulo (23:59:59-03:00); se já
+ *  passou, o fim do dia seguinte — a oferta do dia reinicia sozinha. */
+export function endOfDayDeadlineMs(now: number): number {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Sao_Paulo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date(now));
+  const get = (type: string) => parts.find((x) => x.type === type)?.value ?? "";
+  let deadline = new Date(`${get("year")}-${get("month")}-${get("day")}T23:59:59-03:00`).getTime();
+  if (deadline <= now) deadline += 86_400_000;
+  return deadline;
+}
+
+export function offerDeadlineMs(settings: Settings, now: number): number {
+  const o = settings.offer;
+  if (o?.countdownMode === "fixed") {
+    const raw = (o.countdownEndsAt ?? "").trim();
+    if (raw) {
+      // Valor do Admin é datetime-local em horário de Brasília.
+      const iso = /(?:Z|[+-]\d{2}:?\d{2})$/.test(raw)
+        ? raw
+        : `${raw.length === 16 ? `${raw}:00` : raw}-03:00`;
+      const t = new Date(iso).getTime();
+      if (!Number.isNaN(t)) return t;
+    }
+    return endOfDayDeadlineMs(now);
+  }
+  if (o?.countdownMode === "minutes") {
+    const mins = Math.min(240, Math.max(1, settings.countdownMinutes || 15));
+    const cycle = mins * 60_000;
+    return now + (cycle - (now % cycle));
+  }
+  return endOfDayDeadlineMs(now);
+}
+
+export function formatCountdown(leftMs: number): string {
+  const totalSec = Math.max(0, Math.floor(leftMs / 1000));
+  const d = Math.floor(totalSec / 86_400);
+  const h = Math.floor((totalSec % 86_400) / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  const sec = totalSec % 60;
+  const hms = `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}`;
+  return d > 0 ? `${d}d ${hms}` : hms;
+}
+
+/**
+ * Cronômetro da oferta, conforme o modo salvo no Admin: fim do dia
+ * (padrão, OFERTA DO DIA — só horas/minutos/segundos, reinicia no dia
+ * seguinte), data/hora fixa, ou duração em minutos em ciclo.
+ */
+export function useCountdown(settings: Settings): string {
   const [label, setLabel] = useState("00:00:00");
+  const mode = settings.offer?.countdownMode ?? "endOfDay";
+  const endsAt = settings.offer?.countdownEndsAt ?? "";
+  const minutes = settings.countdownMinutes;
   useEffect(() => {
     const tick = () => {
-      const left = Math.max(0, OFFER_DEADLINE - Date.now());
-      const totalSec = Math.floor(left / 1000);
-      const d = Math.floor(totalSec / 86_400);
-      const h = Math.floor((totalSec % 86_400) / 3600);
-      const m = Math.floor((totalSec % 3600) / 60);
-      const sec = totalSec % 60;
-      const hms = `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}`;
-      setLabel(d > 0 ? `${d}d ${hms}` : hms);
+      const now = Date.now();
+      setLabel(formatCountdown(offerDeadlineMs(settings, now) - now));
     };
     tick();
     const id = setInterval(tick, 1000);
     return () => clearInterval(id);
-  }, []);
+    // settings inteiro muda a cada render do pai; os campos que mandam
+    // no cronômetro são estes três.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, endsAt, minutes]);
   return label;
 }
 
@@ -373,6 +453,40 @@ export function withNoTranslate(text: string, token: string): ReactNode {
   const parts = text.split(token);
   return parts.flatMap((part, i) =>
     i < parts.length - 1 ? [part, <NoTranslate key={i}>{token}</NoTranslate>] : [part],
+  );
+}
+
+/** Faixinha rolante do topo ("ledzinho"): itens editáveis no Admin
+ *  (Configurações > Ofertas), nos três idiomas. */
+export function OfferMarquee({ settings }: { settings: Settings }) {
+  const { t, locale } = useLocale();
+  if (settings.offer?.showMarquee === false) return null;
+  const configured = offerMarqueeItems(settings, locale);
+  const items = configured.length > 0
+    ? configured
+    : [t("mq.1"), t("mq.2"), t("mq.3"), t("mq.4"), t("mq.5")];
+  const row = (ariaHidden: boolean) => (
+    <div aria-hidden={ariaHidden} className="flex shrink-0 items-center">
+      {items.concat(items).map((item, i) => (
+        <span key={i} className="flex items-center whitespace-nowrap">
+          <span className="px-3">{item}</span>
+          <Zap size={11} className="shrink-0 text-[#ffd34d]" />
+        </span>
+      ))}
+    </div>
+  );
+  return (
+    <div
+      className="notranslate overflow-hidden bg-[#7a0d0d] pt-safe text-white"
+      role="note"
+      translate="no"
+      aria-label={offerName(settings, locale)}
+    >
+      <div className="vf-marquee-track py-[3px] font-display text-[11px] font-extrabold uppercase leading-[14px] tracking-wider">
+        {row(false)}
+        {row(true)}
+      </div>
+    </div>
   );
 }
 

@@ -403,6 +403,57 @@ export const FIELDS = {
           "name": "enabled"
         }
       },
+      "offer": {
+        "showMarquee": {
+          "name": "showMarquee"
+        },
+        "showOfferBar": {
+          "name": "showOfferBar"
+        },
+        "namePt": {
+          "name": "namePt",
+          "maxLength": 120
+        },
+        "nameEn": {
+          "name": "nameEn",
+          "maxLength": 120
+        },
+        "nameEs": {
+          "name": "nameEs",
+          "maxLength": 120
+        },
+        "subtitlePt": {
+          "name": "subtitlePt",
+          "maxLength": 200
+        },
+        "subtitleEn": {
+          "name": "subtitleEn",
+          "maxLength": 200
+        },
+        "subtitleEs": {
+          "name": "subtitleEs",
+          "maxLength": 200
+        },
+        "marqueePt": {
+          "name": "marqueePt",
+          "maxLength": 120
+        },
+        "marqueeEn": {
+          "name": "marqueeEn",
+          "maxLength": 120
+        },
+        "marqueeEs": {
+          "name": "marqueeEs",
+          "maxLength": 120
+        },
+        "countdownMode": {
+          "name": "countdownMode"
+        },
+        "countdownEndsAt": {
+          "name": "countdownEndsAt",
+          "maxLength": 40
+        }
+      },
       "shippingOptions": {
         "id": {
           "name": "id",

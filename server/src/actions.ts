@@ -204,6 +204,68 @@ const EMPTY_SUPPLIER: Suppliers["aliexpress"] = {
   storeId: "",
 };
 
+// Ofertas da loja (Admin > Configurações > Ofertas): nome da oferta,
+// itens do "ledzinho" (faixinha rolante do topo), ligar/desligar as
+// faixas e o cronômetro — tudo editável sem mexer em código.
+// Padrão desde 2026-12-15 (pedido do Flavio): OFERTA DO DIA, com o
+// relógio contando só até o fim do dia (23:59 America/Sao_Paulo) e
+// reiniciando no dia seguinte. Configuração antiga salva no banco não
+// tem este campo, então ganha este padrão na leitura (loadSettings) —
+// é assim que a troca sai da Oferta de Natal no site no ar sem apagar
+// nenhuma outra configuração do dono.
+const offerText = z.string().max(120);
+const offerSchema = z.object({
+  showMarquee: z.boolean().default(true),
+  showOfferBar: z.boolean().default(true),
+  namePt: offerText.default("OFERTA DO DIA"),
+  nameEn: offerText.default("DEAL OF THE DAY"),
+  nameEs: offerText.default("OFERTA DEL DÍA"),
+  subtitlePt: z.string().max(200).default("Preços especiais só hoje — aproveite!"),
+  subtitleEn: z.string().max(200).default("Special prices today only — don't miss out!"),
+  subtitleEs: z.string().max(200).default("Precios especiales solo hoy — ¡aprovecha!"),
+  marqueePt: z.array(z.string().max(120)).max(10).default([]),
+  marqueeEn: z.array(z.string().max(120)).max(10).default([]),
+  marqueeEs: z.array(z.string().max(120)).max(10).default([]),
+  countdownMode: z.enum(["endOfDay", "fixed", "minutes"]).default("endOfDay"),
+  // Data/hora fixa de expiração no modo "fixed", como digitada no
+  // Admin (datetime-local, horário de Brasília): "2026-12-20T23:59".
+  countdownEndsAt: z.string().max(40).default(""),
+});
+type StoreOffer = z.infer<typeof offerSchema>;
+const DEFAULT_OFFER: StoreOffer = {
+  showMarquee: true,
+  showOfferBar: true,
+  namePt: "OFERTA DO DIA",
+  nameEn: "DEAL OF THE DAY",
+  nameEs: "OFERTA DEL DÍA",
+  subtitlePt: "Preços especiais só hoje — aproveite!",
+  subtitleEn: "Special prices today only — don't miss out!",
+  subtitleEs: "Precios especiales solo hoy — ¡aprovecha!",
+  marqueePt: [
+    "OFERTA DO DIA",
+    "10% OFF na primeira compra",
+    "Use o cupom VFSHOP10 no checkout",
+    "Leve 2 ou 3 unidades e economize ainda mais",
+    "Frete grátis na Entrega Padrão",
+  ],
+  marqueeEn: [
+    "DEAL OF THE DAY",
+    "10% OFF your first purchase",
+    "Use coupon VFSHOP10 at checkout",
+    "Take 2 or 3 units and save even more",
+    "INTERNATIONAL DELIVERY — US$ 9.98",
+  ],
+  marqueeEs: [
+    "OFERTA DEL DÍA",
+    "10% OFF en tu primera compra",
+    "Usa el cupón VFSHOP10 al pagar",
+    "Lleva 2 o 3 unidades y ahorra aún más",
+    "ENTREGA INTERNACIONAL — US$ 9,98",
+  ],
+  countdownMode: "endOfDay",
+  countdownEndsAt: "",
+};
+
 const settingsSchema = z.object({
   productTitle: z.string().min(1).max(200),
   productSubtitle: z.string().max(300),
@@ -223,6 +285,8 @@ const settingsSchema = z.object({
   orderBump: orderBumpSchema.default({ ...DEFAULT_ORDER_BUMP }),
   // Categorias de nicho da loja grande (editáveis no Admin).
   storeCategories: z.array(storeCategory).max(40).default(DEFAULT_CATEGORIES),
+  // Ofertas editáveis (faixinha rolante, faixa da oferta, cronômetro).
+  offer: offerSchema.default({ ...DEFAULT_OFFER }),
   shippingOptions: z.array(shippingOption).min(1).max(10),
   // Frete internacional (em centavos de real; exibido em US$ na loja
   // internacional e cobrado via PayPal). Editável no Admin, na seção
@@ -352,6 +416,12 @@ const DEFAULT_SETTINGS: StoreSettings = {
   adPixels: { ...DEFAULT_AD_PIXELS },
   orderBump: { ...DEFAULT_ORDER_BUMP },
   storeCategories: DEFAULT_CATEGORIES.map((c) => ({ ...c })),
+  offer: {
+    ...DEFAULT_OFFER,
+    marqueePt: [...DEFAULT_OFFER.marqueePt],
+    marqueeEn: [...DEFAULT_OFFER.marqueeEn],
+    marqueeEs: [...DEFAULT_OFFER.marqueeEs],
+  },
   quantityTiers: [
     { minQty: 1, percent: 0 },
     { minQty: 2, percent: 10 },
@@ -438,6 +508,17 @@ async function loadSettings(ctx: Ctx): Promise<StoreSettings> {
     // nichos padrão automaticamente; edição do dono é preservada.
     if (!Array.isArray(parsed.storeCategories) || parsed.storeCategories.length === 0) {
       merged.storeCategories = DEFAULT_CATEGORIES.map((c) => ({ ...c }));
+    }
+    // Ofertas: configuração antiga (sem o campo) ganha o padrão novo
+    // OFERTA DO DIA; edição já feita pelo dono é preservada campo a
+    // campo, e lista de itens vazia volta para os itens padrão.
+    merged.offer = { ...DEFAULT_OFFER, ...(parsed.offer ?? {}) };
+    for (const key of ["marqueePt", "marqueeEn", "marqueeEs"] as const) {
+      const items = (merged.offer[key] ?? []).map((x) => String(x).trim()).filter(Boolean);
+      merged.offer[key] = items.length > 0 ? items : [...DEFAULT_OFFER[key]];
+    }
+    if (!["endOfDay", "fixed", "minutes"].includes(merged.offer.countdownMode)) {
+      merged.offer.countdownMode = "endOfDay";
     }
     // Cupons antigos (salvos antes de existir ativo/escopo) ganham os
     // padrões sem apagar o que já tem: ativo e valendo para a loja toda.

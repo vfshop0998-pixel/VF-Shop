@@ -18,11 +18,11 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { api } from "./api";
-import { Footer, Logo, resolveMedia, useCountdown, WhatsAppSupport, type Settings } from "./lib";
+import { Footer, Logo, OfferMarquee, offerName, offerNameSentence, offerSubtitle, resolveMedia, useCountdown, WhatsAppSupport, type Settings } from "./lib";
 import { useLocale } from "./i18n";
 
 // Loja grande da VF Shop (2026-12-15): página inicial com busca, menu
-// de categorias de nicho, banner da Oferta de Natal, escova em
+// de categorias de nicho, banner da oferta do dia, escova em
 // destaque e fileiras de produtos por categoria. Produto publicado no
 // Admin aparece aqui sozinho, na categoria dele. A vitrine interna de
 // afiliados (#/vitrine) continua restrita — isto é o catálogo público.
@@ -159,9 +159,9 @@ function ProductCard({
 }
 
 function StoreHeader({ settings }: { settings: Settings }) {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const [q, setQ] = useState("");
-  const countdown = useCountdown(settings.countdownMinutes);
+  const countdown = useCountdown(settings);
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     const term = q.trim();
@@ -169,17 +169,20 @@ function StoreHeader({ settings }: { settings: Settings }) {
   };
   return (
     <>
+      <OfferMarquee settings={settings} />
+      {settings.offer?.showOfferBar !== false && (
       <div className="sticky top-0 z-40 bg-[#0e1b2c] pt-safe text-white">
         <p className="flex items-center justify-center gap-2 px-3 py-2 text-center text-sm font-semibold">
           <Flame size={16} className="vf-pulse text-[var(--orange)]" />
           <span translate="no" className="notranslate">
-            {t("home.christmasBanner")}
+            {offerNameSentence(settings, locale)} {t("store.offerEndsIn")}
           </span>
           <span className="font-display rounded bg-[var(--orange)] px-2 py-0.5 text-base font-black tabular-nums">
             {countdown}
           </span>
         </p>
       </div>
+      )}
       <header className="border-b border-[var(--border)] bg-[var(--surface)]">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-3 px-4 py-3">
           <a href="#/" aria-label={t("common.homeAria")} className="shrink-0">
@@ -271,7 +274,8 @@ export function HomePage({ settings }: { settings: Settings }) {
       <StoreHeader settings={settings} />
       <CategoryMenu categories={categories} />
       <main className="mx-auto max-w-6xl px-4 pb-12">
-        {/* Banner da Oferta de Natal + destaque (a escova) */}
+        {/* Banner da oferta + destaque (a escova) */}
+        {settings.offer?.showOfferBar !== false && (
         <section className="mt-4 overflow-hidden rounded-3xl bg-gradient-to-r from-[#7a0d0d] to-[#b91c1c] text-white shadow-sm">
           <div className="grid items-center gap-4 p-5 sm:grid-cols-[1fr_auto] sm:p-7">
             <div className="min-w-0">
@@ -279,10 +283,10 @@ export function HomePage({ settings }: { settings: Settings }) {
                 translate="no"
                 className="notranslate font-display text-2xl font-black uppercase leading-tight sm:text-3xl"
               >
-                {t("home.christmasBanner")}
+                {offerName(settings, locale)}
               </p>
               <p className="mt-1 text-sm font-semibold text-white/90">
-                {t("home.christmasSub")}
+                {offerSubtitle(settings, locale) || t("home.christmasSub")}
               </p>
               {featured && (
                 <button
@@ -309,6 +313,7 @@ export function HomePage({ settings }: { settings: Settings }) {
             )}
           </div>
         </section>
+        )}
 
         {catalog.isPending && (
           <p className="py-10 text-center text-[var(--dim)]">
