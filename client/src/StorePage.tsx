@@ -6,7 +6,6 @@ CheckCircle2,
 ChevronLeft,
 ChevronRight,
 Clock3,
-Flame,
 Gauge,
 Package,
 Play,
@@ -36,10 +35,8 @@ photoList,
 resolveMedia,
 reviewVideoOf,
 tierPercentFor,
-OfferMarquee,
-offerName,
-offerNameSentence,
-useCountdown,
+OfferTopBar,
+OfferRedStrip,
 type Review,
 type Settings,
 withNoTranslate,
@@ -870,7 +867,6 @@ export function StorePage({ settings, reviews }: { settings: Settings; reviews: 
   const beforeAfterRef = useRef<HTMLDivElement>(null);
   const [bagOpen, setBagOpen] = useState(false);
   const [inBag, setInBag] = useState(false);
-  const countdown = useCountdown(settings);
 
   const discount = settings.compareAtCents > settings.priceCents
     ? Math.round((1 - settings.priceCents / settings.compareAtCents) * 100)
@@ -982,23 +978,9 @@ export function StorePage({ settings, reviews }: { settings: Settings; reviews: 
   return (
     <div className="relative min-h-screen pb-24">
       <div ref={topRef} aria-hidden="true" className="absolute left-0 top-0 h-6 w-px" />
-      <OfferMarquee settings={settings} />
+      <OfferTopBar settings={settings} />
       {/* Bolinha Stories flutuante (fixed): acompanha a rolagem */}
       <StoryBubble reviews={reviews} settings={settings} />
-      {/* Offer countdown bar */}
-      {settings.offer?.showOfferBar !== false && (
-      <div className="sticky top-0 z-40 bg-[#0e1b2c] pt-safe text-white">
-        <p className="flex items-center justify-center gap-2 px-3 py-2 text-center text-sm font-semibold">
-          <Flame size={16} className="vf-pulse text-[var(--orange)]" />
-          <span translate="no" className="notranslate">
-            {offerNameSentence(settings, locale)} {t("store.offerEndsIn")}
-          </span>
-          <span className="font-display rounded bg-[var(--orange)] px-2 py-0.5 text-base font-black tabular-nums" aria-live="off">
-            {countdown}
-          </span>
-        </p>
-      </div>
-      )}
 
       {/* Header */}
       <header className="border-b border-[var(--border)] bg-[var(--surface)]">
@@ -1095,25 +1077,7 @@ export function StorePage({ settings, reviews }: { settings: Settings; reviews: 
                 </button>
               ))}
             </div>
-            {/* Offer expiration box — faixa fina: só o foguinho, o nome
-                da oferta · essa oferta expira em e o cronômetro. */}
-            {settings.offer?.showOfferBar !== false && (
-            <div className="mx-3 mb-3 flex items-center gap-2 rounded-lg bg-[#b91c1c] px-3 py-1.5 text-white">
-              <Flame size={17} className="vf-pulse shrink-0" />
-              <p
-                translate="no"
-                className="notranslate font-display min-w-0 flex-1 text-[11px] font-black uppercase leading-tight tracking-wide sm:text-xs"
-              >
-                {offerName(settings, locale)} · {t("store.offerExpiresIn")}
-              </p>
-              <span
-                className="font-display shrink-0 rounded-md bg-black/30 px-2 py-0.5 text-sm font-black tabular-nums"
-                aria-label={t("store.offerTimeAria", { v: countdown })}
-              >
-                {countdown}
-              </span>
-            </div>
-            )}
+            <OfferRedStrip settings={settings} />
           </div>
 
           {/* Buy box */}

@@ -25,13 +25,13 @@ import {
 COUPON_BANNER,
 Footer,
 Logo,
+OfferTopBar,
 WhatsAppSupport,
 deliveryRangeParts,
 galleryOf,
 parseDeliveryEta,
 resolveMedia,
 tierPercentFor,
-useCountdown,
 type Settings,
 withNoTranslate,
 } from "./lib";
@@ -392,7 +392,6 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
         photos: catalogProduct.photos,
       }
     : baseSettings;
-  const countdown = useCountdown(settings);
   const gallery = galleryOf(settings);
   const [step, setStep] = useState(1);
   // Conferência antes de avançar: ao clicar em continuar, o cliente vê
@@ -800,15 +799,8 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
 
   return (
     <div className="min-h-screen">
-      {/* Countdown bar */}
-      {settings.offer?.showOfferBar !== false && (
-      <div className="bg-[#b91c1c] pt-safe text-white">
-        <p className="px-3 py-1 text-center text-[13px] font-semibold">
-          {tr("checkout.offerExpires")}{" "}
-          <span className="font-display text-sm font-black tabular-nums">{countdown}</span>
-        </p>
-      </div>
-      )}
+      {/* Ledzinho + oferta com cronômetro, igual a todas as páginas de venda */}
+      <OfferTopBar settings={settings} sticky={false} />
 
       {/* Logo + steps */}
       <header className="border-b border-[var(--border)] bg-[var(--surface)]">

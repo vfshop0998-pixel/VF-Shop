@@ -4,7 +4,6 @@ import {
   Baby,
   ChefHat,
   Dumbbell,
-  Flame,
   LayoutGrid,
   PawPrint,
   Search,
@@ -18,7 +17,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { api } from "./api";
-import { Footer, Logo, OfferMarquee, offerName, offerNameSentence, offerSubtitle, resolveMedia, useCountdown, WhatsAppSupport, type Settings } from "./lib";
+import { Footer, Logo, OfferTopBar, offerName, offerSubtitle, resolveMedia, WhatsAppSupport, type Settings } from "./lib";
 import { useLocale } from "./i18n";
 
 // Loja grande da VF Shop (2026-12-15): página inicial com busca, menu
@@ -159,9 +158,8 @@ function ProductCard({
 }
 
 function StoreHeader({ settings }: { settings: Settings }) {
-  const { t, locale } = useLocale();
+  const { t } = useLocale();
   const [q, setQ] = useState("");
-  const countdown = useCountdown(settings);
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     const term = q.trim();
@@ -169,20 +167,7 @@ function StoreHeader({ settings }: { settings: Settings }) {
   };
   return (
     <>
-      <OfferMarquee settings={settings} />
-      {settings.offer?.showOfferBar !== false && (
-      <div className="sticky top-0 z-40 bg-[#0e1b2c] pt-safe text-white">
-        <p className="flex items-center justify-center gap-2 px-3 py-2 text-center text-sm font-semibold">
-          <Flame size={16} className="vf-pulse text-[var(--orange)]" />
-          <span translate="no" className="notranslate">
-            {offerNameSentence(settings, locale)} {t("store.offerEndsIn")}
-          </span>
-          <span className="font-display rounded bg-[var(--orange)] px-2 py-0.5 text-base font-black tabular-nums">
-            {countdown}
-          </span>
-        </p>
-      </div>
-      )}
+      <OfferTopBar settings={settings} />
       <header className="border-b border-[var(--border)] bg-[var(--surface)]">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-3 px-4 py-3">
           <a href="#/" aria-label={t("common.homeAria")} className="shrink-0">

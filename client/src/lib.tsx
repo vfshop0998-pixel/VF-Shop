@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ShieldCheck, Lock, BadgeCheck, Star, ChevronLeft, Truck, X, RotateCcw, Award, Zap, MoveHorizontal } from "lucide-react";
+import { ShieldCheck, Lock, BadgeCheck, Star, ChevronLeft, Truck, X, RotateCcw, Award, Zap, MoveHorizontal, Flame } from "lucide-react";
 import { useLocale, type Locale } from "./i18n";
 import { api, type ApiResponse } from "./api";
 import logoImg from "./assets/logo.jpg";
@@ -648,6 +648,59 @@ export function OfferMarquee({ settings }: { settings: Settings }) {
         {row(false)}
         {row(true)}
       </div>
+    </div>
+  );
+}
+
+/**
+ * Topo padrão de TODA página de venda: ledzinho rolante + barra escura
+ * da oferta com o nome editável e o cronômetro contando (print do dono,
+ * 2026-12-15). Um componente só, alimentado pela seção Ofertas do Admin:
+ * editar uma vez vale para inicial, categoria, busca, escova, qualquer
+ * produto importado/clonado, cópia do afiliado, prévia do editor e
+ * checkout. Interruptores do Admin são respeitados; padrão é ligado.
+ */
+export function OfferTopBar({ settings, sticky = true }: { settings: Settings; sticky?: boolean }) {
+  const { t, locale } = useLocale();
+  const countdown = useCountdown(settings);
+  return (
+    <>
+      <OfferMarquee settings={settings} />
+      {settings.offer?.showOfferBar !== false && (
+        <div className={`${sticky ? "sticky top-0 z-40 " : ""}bg-[#0e1b2c] pt-safe text-white`}>
+          <p className="flex items-center justify-center gap-2 px-3 py-2 text-center text-sm font-semibold">
+            <Flame size={16} className="vf-pulse text-[var(--orange)]" />
+            <span translate="no" className="notranslate">
+              {offerNameSentence(settings, locale)} {t("store.offerEndsIn")}
+            </span>
+            <span className="font-display rounded bg-[var(--orange)] px-2 py-0.5 text-base font-black tabular-nums" aria-live="off">
+              {countdown}
+            </span>
+          </p>
+        </div>
+      )}
+    </>
+  );
+}
+
+/**
+ * Faixinha vermelha da oferta embaixo da galeria, igual à da escova:
+ * foguinho, nome editável da oferta · essa oferta expira em e o mesmo
+ * cronômetro da barra de cima (mesma fonte, sem contadores brigando).
+ */
+export function OfferRedStrip({ settings, className = "mx-3 mb-3" }: { settings: Settings; className?: string }) {
+  const { t, locale } = useLocale();
+  const countdown = useCountdown(settings);
+  if (settings.offer?.showOfferBar === false) return null;
+  return (
+    <div className={`${className} flex items-center gap-2 rounded-lg bg-[#b91c1c] px-3 py-1.5 text-white`}>
+      <Flame size={17} className="vf-pulse shrink-0" />
+      <p translate="no" className="notranslate font-display min-w-0 flex-1 text-[11px] font-black uppercase leading-tight tracking-wide sm:text-xs">
+        {offerName(settings, locale)} · {t("store.offerExpiresIn")}
+      </p>
+      <span className="font-display shrink-0 rounded-md bg-black/30 px-2 py-0.5 text-sm font-black tabular-nums" aria-label={t("store.offerTimeAria", { v: countdown })}>
+        {countdown}
+      </span>
     </div>
   );
 }

@@ -6,7 +6,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock3,
-  Flame,
   Play,
   Search,
   ShieldCheck,
@@ -23,15 +22,13 @@ import {
   Footer,
   InstallmentBrands,
   Logo,
-  OfferMarquee,
+  OfferTopBar,
+  OfferRedStrip,
   Stars,
   WhatsAppSupport,
-  offerName,
-  offerNameSentence,
   resolveMedia,
   tierPercentFor,
-  useCountdown,
-  type Review,
+    type Review,
   type Settings,
   withNoTranslate,
 } from "./lib";
@@ -80,7 +77,6 @@ export function ProductPage({
   const [reachedBA, setReachedBA] = useState(false);
   const [ioReachedBA, setIoReachedBA] = useState(false);
   const beforeAfterRef = useRef<HTMLDivElement>(null);
-  const countdown = useCountdown(settings);
   // Variação escolhida pelo cliente: nome da variação → rótulo da opção.
   // Sem escolha, a opção padrão é a primeira de cada variação.
   const [selectedVariation, setSelectedVariation] = useState<Record<string, string>>({});
@@ -351,25 +347,9 @@ export function ProductPage({
     <div className="relative min-h-screen pb-24">
       {/* Ledzinho rolante no topo, igual ao da escova e editável no
           Admin (Produto & Loja → Ofertas) — vale para todas as páginas. */}
-      <OfferMarquee settings={settings} />
-      {/* Bolinha de feedback com as avaliações DESTE produto (sem os
-          depoimentos de reserva da escova). */}
+      <OfferTopBar settings={settings} />
       {reviews.length > 0 && (
         <StoryBubble reviews={reviews} settings={settings} fallback={false} />
-      )}
-      {/* Barra da oferta com cronômetro contando, igual à da escova. */}
-      {settings.offer?.showOfferBar !== false && (
-        <div className="sticky top-0 z-40 bg-[#0e1b2c] pt-safe text-white">
-          <p className="flex items-center justify-center gap-2 px-3 py-2 text-center text-sm font-semibold">
-            <Flame size={16} className="vf-pulse text-[var(--orange)]" />
-            <span translate="no" className="notranslate">
-              {offerNameSentence(settings, locale)} {tr("store.offerEndsIn")}
-            </span>
-            <span className="font-display rounded bg-[var(--orange)] px-2 py-0.5 text-base font-black tabular-nums" aria-live="off">
-              {countdown}
-            </span>
-          </p>
-        </div>
       )}
 
       {/* Header igual ao da escova: só logo e Rastrear. */}
@@ -519,25 +499,7 @@ export function ProductPage({
                     ))}
                   </div>
                 )}
-                {/* Faixa vermelha da oferta, igual à da escova: foguinho,
-                    nome da oferta · essa oferta expira em e o cronômetro. */}
-                {settings.offer?.showOfferBar !== false && (
-                  <div className="mx-3 mb-3 flex items-center gap-2 rounded-lg bg-[#b91c1c] px-3 py-1.5 text-white">
-                    <Flame size={17} className="vf-pulse shrink-0" />
-                    <p
-                      translate="no"
-                      className="notranslate font-display min-w-0 flex-1 text-[11px] font-black uppercase leading-tight tracking-wide sm:text-xs"
-                    >
-                      {offerName(settings, locale)} · {tr("store.offerExpiresIn")}
-                    </p>
-                    <span
-                      className="font-display shrink-0 rounded-md bg-black/30 px-2 py-0.5 text-sm font-black tabular-nums"
-                      aria-label={tr("store.offerTimeAria", { v: countdown })}
-                    >
-                      {countdown}
-                    </span>
-                  </div>
-                )}
+                <OfferRedStrip settings={settings} />
               </div>
 
               {/* Buy box */}

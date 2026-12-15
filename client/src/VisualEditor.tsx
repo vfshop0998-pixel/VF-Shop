@@ -21,7 +21,8 @@ import {
 } from "lucide-react";
 import { api } from "./api";
 import { fileToBase64 } from "./sdk-client";
-import { BeforeAfterSlider, Logo, fmtBRL, resolveMedia } from "./lib";
+import { BeforeAfterSlider, Logo, OfferRedStrip, OfferTopBar, fmtBRL, resolveMedia } from "./lib";
+import { useQuery } from "@tanstack/react-query";
 import { useLocale } from "./i18n";
 
 /**
@@ -618,6 +619,10 @@ export function VisualEditor({
   onClose: () => void;
 }) {
   const { t: tr } = useLocale();
+  // Oferta real da loja (ledzinho + barra + faixa vermelha) para a
+  // prévia ser exatamente como o cliente vê, editável no Admin.
+  const storeQuery = useQuery({ queryKey: ["store"], queryFn: () => api.getStore({}) });
+  const offerSettings = storeQuery.data?.settings;
   const [data, setData] = useState<VisualProductData>(() =>
     structuredClone(initial),
   );
@@ -845,15 +850,20 @@ export function VisualEditor({
         )}
       </div>
 
-      {/* A página de vendas montada, no design da VF Shop */}
-      <div className="bg-[#0e1b2c] text-white">
-        <p className="flex items-center justify-center gap-2 px-3 py-2 text-center text-sm font-semibold">
-          <Zap size={15} className="text-[var(--orange)]" />
-          <span translate="no" className="notranslate">
-            {tr("product.offerBar")}
-          </span>
-        </p>
-      </div>
+      {/* A página de vendas montada, no design da VF Shop: ledzinho +
+          oferta com cronômetro iguais aos da página pública */}
+      {offerSettings ? (
+        <OfferTopBar settings={offerSettings} sticky={false} />
+      ) : (
+        <div className="bg-[#0e1b2c] text-white">
+          <p className="flex items-center justify-center gap-2 px-3 py-2 text-center text-sm font-semibold">
+            <Zap size={15} className="text-[var(--orange)]" />
+            <span translate="no" className="notranslate">
+              {tr("product.offerBar")}
+            </span>
+          </p>
+        </div>
+      )}
       <header className="border-b border-[var(--border)] bg-[var(--surface)]">
         <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-3">
           <Logo height={46} />
@@ -912,6 +922,7 @@ export function VisualEditor({
                 ))}
               </div>
             )}
+            {offerSettings && <OfferRedStrip settings={offerSettings} className="mx-3 my-3" />}
           </Block>
 
           <div className="min-w-0 bg-[var(--surface)] px-4 py-5 md:rounded-2xl md:shadow-sm">
