@@ -597,6 +597,40 @@ export const FIELDS = {
       "name": "mimeType"
     }
   },
+  "uploadAffiliateImage": {
+    "code": {
+      "name": "code",
+      "minLength": 2,
+      "required": true,
+      "maxLength": 40
+    },
+    "dataBase64": {
+      "name": "dataBase64",
+      "minLength": 10,
+      "required": true,
+      "maxLength": 14000000
+    },
+    "mimeType": {
+      "name": "mimeType"
+    }
+  },
+  "uploadAffiliateVideo": {
+    "code": {
+      "name": "code",
+      "minLength": 2,
+      "required": true,
+      "maxLength": 40
+    },
+    "dataBase64": {
+      "name": "dataBase64",
+      "minLength": 10,
+      "required": true,
+      "maxLength": 42000000
+    },
+    "mimeType": {
+      "name": "mimeType"
+    }
+  },
   "upsertReview": {
     "pin": {
       "name": "pin",
@@ -853,6 +887,106 @@ export const FIELDS = {
         "name": "after"
       }
     },
+    "compareAtCents": {
+      "name": "compareAtCents",
+      "type": "number",
+      "step": 1,
+      "min": 0,
+      "max": 100000000
+    },
+    "subtitle": {
+      "name": "subtitle",
+      "maxLength": 220
+    },
+    "category": {
+      "name": "category",
+      "maxLength": 80
+    },
+    "videoUrl": {
+      "name": "videoUrl",
+      "maxLength": 2000
+    },
+    "specs": {
+      "label": {
+        "name": "label"
+      },
+      "value": {
+        "name": "value"
+      }
+    },
+    "variations": {
+      "name": {
+        "name": "name"
+      },
+      "options": {
+        "label": {
+          "name": "label"
+        },
+        "priceDeltaCents": {
+          "name": "priceDeltaCents",
+          "type": "number",
+          "step": "any"
+        },
+        "photo": {
+          "name": "photo"
+        }
+      }
+    },
+    "descriptionBlocks": {
+      "type": {
+        "name": "type"
+      },
+      "content": {
+        "name": "content",
+        "maxLength": 4000
+      }
+    },
+    "importedReviews": {
+      "name": {
+        "name": "name"
+      },
+      "rating": {
+        "name": "rating",
+        "type": "number",
+        "step": "any"
+      },
+      "body": {
+        "name": "body"
+      },
+      "photoUrl": {
+        "name": "photoUrl"
+      },
+      "videoUrl": {
+        "name": "videoUrl"
+      },
+      "date": {
+        "name": "date"
+      }
+    },
+    "badges": {
+      "name": "badges",
+      "minLength": 1,
+      "maxLength": 40
+    },
+    "quantityTiers": {
+      "minQty": {
+        "name": "minQty",
+        "type": "number",
+        "step": 1,
+        "min": 1,
+        "max": 99
+      },
+      "percent": {
+        "name": "percent",
+        "type": "number",
+        "step": 1,
+        "min": 0,
+        "max": 90
+      }
+    },
+    "freeShipping": {
+      "name": "freeShipping"
+    },
     "titleEn": {
       "name": "titleEn",
       "maxLength": 200
@@ -1011,6 +1145,159 @@ export const FIELDS = {
       "after": {
         "name": "after"
       }
+    },
+    "customSubtitle": {
+      "name": "customSubtitle",
+      "maxLength": 220
+    },
+    "customSubtitleEn": {
+      "name": "customSubtitleEn",
+      "maxLength": 220
+    },
+    "customCompareAtCents": {
+      "name": "customCompareAtCents",
+      "type": "number",
+      "step": 1,
+      "min": 0,
+      "max": 100000000
+    },
+    "customPriceUsdCents": {
+      "name": "customPriceUsdCents",
+      "type": "number",
+      "step": 1,
+      "min": 0,
+      "max": 100000000
+    },
+    "customCompareAtUsdCents": {
+      "name": "customCompareAtUsdCents",
+      "type": "number",
+      "step": 1,
+      "min": 0,
+      "max": 100000000
+    },
+    "customVideoUrl": {
+      "name": "customVideoUrl",
+      "maxLength": 2000
+    },
+    "customBadges": {
+      "name": "customBadges",
+      "minLength": 1,
+      "maxLength": 40
+    },
+    "customCategory": {
+      "name": "customCategory",
+      "maxLength": 80
+    },
+    "customSpecs": {
+      "label": {
+        "name": "label"
+      },
+      "value": {
+        "name": "value"
+      }
+    },
+    "customSpecsEn": {
+      "label": {
+        "name": "label"
+      },
+      "value": {
+        "name": "value"
+      }
+    },
+    "customVariations": {
+      "name": {
+        "name": "name"
+      },
+      "options": {
+        "label": {
+          "name": "label"
+        },
+        "priceDeltaCents": {
+          "name": "priceDeltaCents",
+          "type": "number",
+          "step": "any"
+        },
+        "photo": {
+          "name": "photo"
+        }
+      }
+    },
+    "customVariationsEn": {
+      "name": {
+        "name": "name"
+      },
+      "options": {
+        "label": {
+          "name": "label"
+        },
+        "priceDeltaCents": {
+          "name": "priceDeltaCents",
+          "type": "number",
+          "step": "any"
+        },
+        "photo": {
+          "name": "photo"
+        }
+      }
+    },
+    "customDescriptionBlocks": {
+      "type": {
+        "name": "type"
+      },
+      "content": {
+        "name": "content",
+        "maxLength": 4000
+      }
+    },
+    "customDescriptionBlocksEn": {
+      "type": {
+        "name": "type"
+      },
+      "content": {
+        "name": "content",
+        "maxLength": 4000
+      }
+    },
+    "customImportedReviews": {
+      "name": {
+        "name": "name"
+      },
+      "rating": {
+        "name": "rating",
+        "type": "number",
+        "step": "any"
+      },
+      "body": {
+        "name": "body"
+      },
+      "photoUrl": {
+        "name": "photoUrl"
+      },
+      "videoUrl": {
+        "name": "videoUrl"
+      },
+      "date": {
+        "name": "date"
+      }
+    },
+    "customQuantityTiers": {
+      "minQty": {
+        "name": "minQty",
+        "type": "number",
+        "step": 1,
+        "min": 1,
+        "max": 99
+      },
+      "percent": {
+        "name": "percent",
+        "type": "number",
+        "step": 1,
+        "min": 0,
+        "max": 90
+      }
+    },
+    "customFreeShipping": {
+      "name": "customFreeShipping"
     }
   },
   "listAffiliates": {
@@ -1353,6 +1640,69 @@ export const FIELDS = {
       "date": {
         "name": "date"
       }
+    },
+    "subtitle": {
+      "name": "subtitle",
+      "maxLength": 220
+    },
+    "category": {
+      "name": "category",
+      "maxLength": 80
+    },
+    "videoUrl": {
+      "name": "videoUrl",
+      "maxLength": 2000
+    },
+    "variations": {
+      "name": {
+        "name": "name"
+      },
+      "options": {
+        "label": {
+          "name": "label"
+        },
+        "priceDeltaCents": {
+          "name": "priceDeltaCents",
+          "type": "number",
+          "step": "any"
+        },
+        "photo": {
+          "name": "photo"
+        }
+      }
+    },
+    "descriptionBlocks": {
+      "type": {
+        "name": "type"
+      },
+      "content": {
+        "name": "content",
+        "maxLength": 4000
+      }
+    },
+    "badges": {
+      "name": "badges",
+      "minLength": 1,
+      "maxLength": 40
+    },
+    "quantityTiers": {
+      "minQty": {
+        "name": "minQty",
+        "type": "number",
+        "step": 1,
+        "min": 1,
+        "max": 99
+      },
+      "percent": {
+        "name": "percent",
+        "type": "number",
+        "step": 1,
+        "min": 0,
+        "max": 90
+      }
+    },
+    "freeShipping": {
+      "name": "freeShipping"
     },
     "titleEn": {
       "name": "titleEn",

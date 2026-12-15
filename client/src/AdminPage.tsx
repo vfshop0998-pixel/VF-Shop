@@ -21,6 +21,7 @@ MessageCircle,
 MousePointerClick,
 PackageCheck,
 PackagePlus,
+Pencil,
 PiggyBank,
 Plus,
 Rocket,
@@ -52,6 +53,12 @@ type OrderT,
 } from "./lib";
 import { OrderTimeline } from "./Tracking";
 import { useLocale } from "./i18n";
+import {
+  VisualEditor,
+  emptyVisualData,
+  type VisualCaps,
+  type VisualProductData,
+} from "./VisualEditor";
 import { validateAdPixels } from "./pixels";
 
 const FIELDS = actionFields<typeof Actions>();
@@ -67,6 +74,114 @@ const h2Cls = "font-display text-lg font-extrabold";
 
 function go(hash: string) {
   window.location.hash = hash;
+}
+
+/** Editor visual estilo Shopify: o dono edita tudo clicando nos blocos
+ * da página montada — estes são os campos que ele alcança. */
+const ADMIN_VISUAL_CAPS: VisualCaps = {
+  priceUsd: true,
+  english: true,
+  badges: true,
+  category: true,
+  video: true,
+  specs: true,
+  variations: true,
+  blocks: true,
+  reviews: true,
+  tiers: true,
+  freeShipping: true,
+  beforeAfter: true,
+  descriptionImage: true,
+  settings: true,
+  commission: true,
+};
+
+type CatalogVisualSource = {
+  title: string; subtitle: string; description: string;
+  titleEn: string; subtitleEn: string; descriptionEn: string;
+  priceCents: number; compareAtCents: number;
+  priceUsdCents: number; compareAtUsdCents: number;
+  photos: string[]; videoUrl: string; descriptionImage: string;
+  beforeAfter: { before: string; after: string } | null;
+  specs: VisualProductData["specs"]; specsEn: VisualProductData["specsEn"];
+  variations: VisualProductData["variations"];
+  variationsEn: VisualProductData["variationsEn"];
+  descriptionBlocks: VisualProductData["descriptionBlocks"];
+  descriptionBlocksEn: VisualProductData["descriptionBlocksEn"];
+  badges: string[]; category: string;
+  quantityTiers: VisualProductData["quantityTiers"];
+  freeShipping: boolean;
+  importedReviews: VisualProductData["importedReviews"];
+  market: string; language: string;
+};
+
+function visualFromSource(
+  src: CatalogVisualSource,
+  extra: Partial<VisualProductData> = {},
+): VisualProductData {
+  return emptyVisualData({
+    title: src.title,
+    subtitle: src.subtitle,
+    description: src.description,
+    titleEn: src.titleEn,
+    subtitleEn: src.subtitleEn,
+    descriptionEn: src.descriptionEn,
+    priceCents: src.priceCents,
+    compareAtCents: src.compareAtCents,
+    priceUsdCents: src.priceUsdCents,
+    compareAtUsdCents: src.compareAtUsdCents,
+    photos: [...src.photos],
+    videoUrl: src.videoUrl,
+    descriptionImage: src.descriptionImage,
+    beforeAfter: src.beforeAfter,
+    specs: structuredClone(src.specs),
+    specsEn: structuredClone(src.specsEn),
+    variations: structuredClone(src.variations),
+    variationsEn: structuredClone(src.variationsEn),
+    descriptionBlocks: structuredClone(src.descriptionBlocks),
+    descriptionBlocksEn: structuredClone(src.descriptionBlocksEn),
+    badges: [...src.badges],
+    category: src.category,
+    quantityTiers: structuredClone(src.quantityTiers),
+    freeShipping: src.freeShipping,
+    importedReviews: structuredClone(src.importedReviews),
+    market:
+      src.market === "intl" || src.market === "both" ? src.market : "br",
+    language:
+      src.language === "en" || src.language === "es" ? src.language : "auto",
+    ...extra,
+  });
+}
+
+/** Limpa listas vazias antes de salvar (mesma regra do formulário). */
+function cleanVisual(d: VisualProductData): VisualProductData {
+  return {
+    ...d,
+    title: d.title.trim(),
+    photos: d.photos.filter((u) => u.trim()).slice(0, 20),
+    specs: d.specs.filter((x) => x.label.trim() && x.value.trim()),
+    specsEn: d.specsEn.filter((x) => x.label.trim() && x.value.trim()),
+    variations: d.variations
+      .filter((v) => v.name.trim() && v.options.some((o) => o.label.trim()))
+      .map((v) => ({
+        name: v.name.trim(),
+        options: v.options.filter((o) => o.label.trim()),
+      })),
+    variationsEn: d.variationsEn
+      .filter((v) => v.name.trim() && v.options.some((o) => o.label.trim()))
+      .map((v) => ({
+        name: v.name.trim(),
+        options: v.options.filter((o) => o.label.trim()),
+      })),
+    descriptionBlocks: d.descriptionBlocks.filter((b) => b.content.trim()),
+    descriptionBlocksEn: d.descriptionBlocksEn.filter((b) =>
+      b.content.trim(),
+    ),
+    badges: d.badges.map((b) => b.trim()).filter(Boolean).slice(0, 10),
+    importedReviews: d.importedReviews.filter(
+      (r) => r.name.trim() && r.body.trim(),
+    ),
+  };
 }
 
 const STATUS_LABEL: Record<string, string> = {
@@ -2599,6 +2714,9 @@ function ImportsPanel({ pin }: { pin: string }) {
   // Mercado e idioma da importação: decidem em qual vitrine o produto
   // aparece e em que idioma sai a página de vendas dele.
   const [impMarket, setImpMarket] = useState<"br" | "intl" | "both">("both");
+  // Editor visual: importar já abre a página clonada montada e editável
+  // bloco a bloco; clicar num produto da lista abre a mesma página.
+  const [openVisualId, setOpenVisualId] = useState<number | null>(null);
   const [impLanguage, setImpLanguage] = useState<"auto" | "en" | "es">("auto");
   const list = useQuery({
     queryKey: ["admin-imported", pin],
@@ -2613,6 +2731,9 @@ function ImportsPanel({ pin }: { pin: string }) {
       );
       setUrl("");
       void queryClient.invalidateQueries({ queryKey: ["admin-imported"] });
+      // Clonou: abre direto a página de vendas montada, editável
+      // clicando nos blocos (formato Shopify).
+      if (r.product.status !== "publicado") setOpenVisualId(r.product.id);
     },
     onError: (e) => setMsg(e instanceof Error ? e.message : "Erro ao importar o produto."),
   });
@@ -2733,15 +2854,32 @@ function ImportsPanel({ pin }: { pin: string }) {
           {list.data?.products.map((p) => (
             <article key={p.id} className="rounded-xl border border-[var(--border)] p-4">
               <div className="flex gap-3">
-                {p.photos[0] ? (
-                  <img src={p.photos[0]} alt="" className="h-16 w-16 shrink-0 rounded-lg object-cover" loading="lazy" />
-                ) : (
-                  <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-lg bg-[var(--space-surface-alt)] text-[var(--dim)]">
-                    <Download size={22} />
-                  </span>
-                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (p.status !== "publicado") setOpenVisualId(p.id);
+                  }}
+                  aria-label={`Abrir página editável de ${p.title}`}
+                  className="shrink-0"
+                >
+                  {p.photos[0] ? (
+                    <img src={p.photos[0]} alt="" className="h-16 w-16 rounded-lg object-cover" loading="lazy" />
+                  ) : (
+                    <span className="flex h-16 w-16 items-center justify-center rounded-lg bg-[var(--space-surface-alt)] text-[var(--dim)]">
+                      <Download size={22} />
+                    </span>
+                  )}
+                </button>
                 <div className="min-w-0 flex-1">
-                  <p className="line-clamp-2 font-display font-extrabold leading-snug">{p.title}</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (p.status !== "publicado") setOpenVisualId(p.id);
+                    }}
+                    className="text-left"
+                  >
+                    <span className="line-clamp-2 font-display font-extrabold leading-snug">{p.title}</span>
+                  </button>
                   <p className="mt-0.5 text-sm text-[var(--dim)]">
                     {supplierLabel(p)} ·{" "}
                     {p.priceCents > 0 ? fmtBRL(p.priceCents) : t("admin.impPriceMissing")} ·{" "}
@@ -2778,6 +2916,15 @@ function ImportsPanel({ pin }: { pin: string }) {
                 </div>
               </div>
               <div className="mt-3 flex flex-wrap gap-2">
+                {p.status !== "publicado" && (
+                  <button
+                    type="button"
+                    onClick={() => setOpenVisualId(p.id)}
+                    className="font-display flex min-h-11 items-center gap-2 rounded-full bg-[var(--accent)] px-4 text-sm font-extrabold text-white"
+                  >
+                    <Pencil size={16} /> Abrir página editável
+                  </button>
+                )}
                 <button
                   type="button"
                   disabled={publish.isPending}
@@ -2805,6 +2952,80 @@ function ImportsPanel({ pin }: { pin: string }) {
       </section>
 
       <CatalogPanel pin={pin} />
+
+      {openVisualId != null &&
+        (() => {
+          const draft = list.data?.products.find(
+            (x) => x.id === openVisualId && x.status !== "publicado",
+          );
+          if (!draft) return null;
+          const saveDraft = async (raw: VisualProductData) => {
+            const d = cleanVisual(raw);
+            await api.updateImported({
+              pin,
+              id: draft.id,
+              title: d.title || draft.title,
+              priceCents: d.priceCents,
+              compareAtCents: d.compareAtCents,
+              description: d.description,
+              photos: d.photos,
+              market: d.market,
+              language: d.language,
+              specs: d.specs,
+              descriptionImage: d.descriptionImage,
+              beforeAfter: d.beforeAfter,
+              importedReviews: d.importedReviews,
+              subtitle: d.subtitle,
+              category: d.category,
+              videoUrl: d.videoUrl,
+              variations: d.variations,
+              descriptionBlocks: d.descriptionBlocks,
+              badges: d.badges,
+              quantityTiers: d.quantityTiers,
+              freeShipping: d.freeShipping,
+              titleEn: d.titleEn,
+              subtitleEn: d.subtitleEn,
+              descriptionEn: d.descriptionEn,
+              specsEn: d.specsEn,
+              variationsEn: d.variationsEn,
+              descriptionBlocksEn: d.descriptionBlocksEn,
+              priceUsdCents: d.priceUsdCents,
+              compareAtUsdCents: d.compareAtUsdCents,
+            });
+            void queryClient.invalidateQueries({
+              queryKey: ["admin-imported"],
+            });
+          };
+          return (
+            <VisualEditor
+              key={draft.id}
+              heading="Página editável do produto clonado"
+              note="Confira preço e título, troque fotos com logomarca de outra loja e publique quando estiver pronto."
+              initial={visualFromSource(draft)}
+              caps={ADMIN_VISUAL_CAPS}
+              upload={{ kind: "admin", pin }}
+              onSave={saveDraft}
+              publishLabel="Salvar e publicar na vitrine"
+              onPublish={async (d) => {
+                await saveDraft(d);
+                const r = await api.publishImported({ pin, id: draft.id });
+                void queryClient.invalidateQueries({
+                  queryKey: ["admin-imported"],
+                });
+                void queryClient.invalidateQueries({
+                  queryKey: ["admin-catalog"],
+                });
+                void queryClient.invalidateQueries({ queryKey: ["store"] });
+                setOpenVisualId(null);
+                setMsg(
+                  `Produto publicado na vitrine com página própria: endereço da loja + #/produto/${r.slug}.`,
+                );
+                return `Publicado ✓ Página no ar em #/produto/${r.slug}`;
+              }}
+              onClose={() => setOpenVisualId(null)}
+            />
+          );
+        })()}
     </div>
   );
 }
@@ -2829,6 +3050,8 @@ function CatalogRowEditor({ pin, product, index, total }: { pin: string; product
   // imagem de descrição, Antes/Depois e características — tudo só deste
   // produto, sem tocar na escova nem em outros produtos.
   const [editing, setEditing] = useState(false);
+  // Editor visual: clicar no produto abre a página montada editável.
+  const [visualOpen, setVisualOpen] = useState(false);
   const [subtitle, setSubtitle] = useState(product.subtitle);
   const [description, setDescription] = useState(product.description);
   // Página em inglês (gerada na importação, editável aqui) + preço em dólar.
@@ -3031,7 +3254,14 @@ function CatalogRowEditor({ pin, product, index, total }: { pin: string; product
     <article className="rounded-xl border border-[var(--border)] p-4">
       <div className="flex gap-3">
         {product.photos[0] ? (
-          <img src={product.photos[0]} alt="" className="h-16 w-16 shrink-0 rounded-lg object-cover" loading="lazy" />
+          <button
+            type="button"
+            onClick={() => setVisualOpen(true)}
+            aria-label={`Abrir página editável de ${product.title}`}
+            className="shrink-0"
+          >
+            <img src={product.photos[0]} alt="" className="h-16 w-16 rounded-lg object-cover" loading="lazy" />
+          </button>
         ) : null}
         <div className="min-w-0 flex-1">
           <label htmlFor={`cat-title-${product.id}`} className="sr-only">Título do produto {product.title}</label>
@@ -3112,6 +3342,13 @@ function CatalogRowEditor({ pin, product, index, total }: { pin: string; product
           className="font-display flex min-h-11 items-center gap-2 rounded-full bg-[var(--accent)] px-4 text-sm font-extrabold text-white disabled:opacity-50"
         >
           <Save size={15} /> Salvar
+        </button>
+        <button
+          type="button"
+          onClick={() => setVisualOpen(true)}
+          className="font-display flex min-h-11 items-center gap-2 rounded-full bg-[var(--accent)] px-4 text-sm font-extrabold text-white"
+        >
+          <Pencil size={15} /> Abrir página editável
         </button>
         <button
           type="button"
@@ -3490,6 +3727,75 @@ function CatalogRowEditor({ pin, product, index, total }: { pin: string; product
         </div>
       )}
       {msg && <p className="mt-2 text-sm font-semibold text-emerald-700">{msg}</p>}
+      {visualOpen &&
+        (() => {
+          const saveVisual = async (
+            raw: VisualProductData,
+            forceActive?: boolean,
+          ) => {
+            const d = cleanVisual(raw);
+            await api.updateCatalogProduct({
+              pin,
+              id: product.id,
+              title: d.title || product.title,
+              priceCents: d.priceCents,
+              compareAtCents: d.compareAtCents,
+              active: forceActive ?? d.active,
+              market: d.market,
+              language: d.language,
+              subtitle: d.subtitle,
+              description: d.description,
+              titleEn: d.titleEn,
+              subtitleEn: d.subtitleEn,
+              descriptionEn: d.descriptionEn,
+              priceUsdCents: d.priceUsdCents,
+              compareAtUsdCents: d.compareAtUsdCents,
+              photos: d.photos,
+              descriptionImage: d.descriptionImage,
+              beforeAfter: d.beforeAfter ?? { before: "", after: "" },
+              specs: d.specs,
+              badges: d.badges,
+              category: d.category,
+              videoUrl: d.videoUrl,
+              freeShipping: d.freeShipping,
+              quantityTiers: d.quantityTiers,
+              variations: d.variations,
+              descriptionBlocks: d.descriptionBlocks,
+              specsEn: d.specsEn,
+              variationsEn: d.variationsEn,
+              descriptionBlocksEn: d.descriptionBlocksEn,
+              commissionType: d.commissionType,
+              commissionValue: d.commissionValue,
+              importedReviews: d.importedReviews,
+            });
+            void queryClient.invalidateQueries({
+              queryKey: ["admin-catalog"],
+            });
+            void queryClient.invalidateQueries({ queryKey: ["store"] });
+          };
+          return (
+            <VisualEditor
+              key={product.id}
+              heading="Página editável do produto"
+              note="Salvar já vale na página pública do produto."
+              initial={visualFromSource(product, {
+                active: product.active,
+                commissionType:
+                  product.commissionType === "fixed" ? "fixed" : "percent",
+                commissionValue: product.commissionValue,
+              })}
+              caps={ADMIN_VISUAL_CAPS}
+              upload={{ kind: "admin", pin }}
+              onSave={(d) => saveVisual(d)}
+              publishLabel="Salvar e publicar"
+              onPublish={async (d) => {
+                await saveVisual(d, true);
+                return `Publicado ✓ Página no ar em #/produto/${product.slug}`;
+              }}
+              onClose={() => setVisualOpen(false)}
+            />
+          );
+        })()}
     </article>
   );
 }

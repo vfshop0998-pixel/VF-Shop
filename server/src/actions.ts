@@ -1455,6 +1455,11 @@ const importedShape = z.object({
   videoUrl: z.string(),
   variations: z.array(variationShape),
   descriptionBlocks: z.array(descBlock),
+  // Editor visual (2026-12-15): selos, desconto por quantidade e frete
+  // grátis editáveis clicando já no rascunho/clone.
+  badges: z.array(z.string()),
+  quantityTiers: z.array(quantityTier),
+  freeShipping: z.boolean(),
   ...englishShapeFields,
 });
 
@@ -1496,6 +1501,9 @@ function toImported(row: ImportedRow): z.infer<typeof importedShape> {
     videoUrl: row.videoUrl ?? "",
     variations: parseJsonList(row.variations ?? "[]", isVariation),
     descriptionBlocks: parseJsonList(row.descriptionBlocks ?? "[]", isDescBlock),
+    badges: parseStringList(row.badges ?? "[]"),
+    quantityTiers: parseJsonList(row.quantityTiers ?? "[]", isTier),
+    freeShipping: row.freeShipping === 1,
     ...englishOfRow(row),
   };
 }
@@ -1886,6 +1894,26 @@ type AffiliateOverride = {
   customPhotos: string[];
   customDescriptionImage: string;
   customBeforeAfter: BeforeAfter | null;
+  /** Editor visual estilo Shopify (2026-12-15): os mesmos campos da
+   * página do dono, na cópia do afiliado. Vazio/null = valor do dono. */
+  customSubtitle: string;
+  customSubtitleEn: string;
+  customCompareAtCents: number | null;
+  customPriceUsdCents: number | null;
+  customCompareAtUsdCents: number | null;
+  customVideoUrl: string;
+  customBadges: string[];
+  customCategory: string;
+  customSpecs: SpecItem[];
+  customSpecsEn: SpecItem[];
+  customVariations: Variation[];
+  customVariationsEn: Variation[];
+  customDescriptionBlocks: z.infer<typeof descBlock>[];
+  customDescriptionBlocksEn: z.infer<typeof descBlock>[];
+  customImportedReviews: ImportedReview[];
+  customQuantityTiers: z.infer<typeof quantityTier>[];
+  /** "" = frete do dono; "1"/"0" = escolha dele. */
+  customFreeShipping: string;
 };
 
 async function loadAffiliateOverrides(
@@ -1909,6 +1937,38 @@ async function loadAffiliateOverrides(
       customPhotos: parsePhotosJson(r.customPhotos ?? "[]"),
       customDescriptionImage: r.customDescriptionImage ?? "",
       customBeforeAfter: parseBeforeAfter(r.customBeforeAfter ?? ""),
+      customSubtitle: r.customSubtitle ?? "",
+      customSubtitleEn: r.customSubtitleEn ?? "",
+      customCompareAtCents: r.customCompareAtCents ?? null,
+      customPriceUsdCents: r.customPriceUsdCents ?? null,
+      customCompareAtUsdCents: r.customCompareAtUsdCents ?? null,
+      customVideoUrl: r.customVideoUrl ?? "",
+      customBadges: parseStringList(r.customBadges ?? "[]"),
+      customCategory: r.customCategory ?? "",
+      customSpecs: parseJsonList(r.customSpecs ?? "[]", isSpecItem),
+      customSpecsEn: parseJsonList(r.customSpecsEn ?? "[]", isSpecItem),
+      customVariations: parseJsonList(r.customVariations ?? "[]", isVariation),
+      customVariationsEn: parseJsonList(
+        r.customVariationsEn ?? "[]",
+        isVariation,
+      ),
+      customDescriptionBlocks: parseJsonList(
+        r.customDescriptionBlocks ?? "[]",
+        isDescBlock,
+      ),
+      customDescriptionBlocksEn: parseJsonList(
+        r.customDescriptionBlocksEn ?? "[]",
+        isDescBlock,
+      ),
+      customImportedReviews: parseJsonList(
+        r.customImportedReviews ?? "[]",
+        isImportedReview,
+      ),
+      customQuantityTiers: parseJsonList(
+        r.customQuantityTiers ?? "[]",
+        isTier,
+      ),
+      customFreeShipping: r.customFreeShipping ?? "",
     });
   }
   return map;
@@ -1956,6 +2016,113 @@ function applyOverride(p: SellableProduct, ov?: AffiliateOverride) {
     customPhotos: ov?.customPhotos ?? [],
     customDescriptionImage: ov?.customDescriptionImage ?? "",
     customBeforeAfter: ov?.customBeforeAfter ?? null,
+    // Editor visual: campo preenchido pelo afiliado manda na cópia
+    // dele; vazio mantém o do dono. Só produtos da vitrine (a escova
+    // mantém a página da loja, como já era com a mídia).
+    subtitle:
+      useAffiliateMedia && ov.customSubtitle.trim()
+        ? ov.customSubtitle.trim()
+        : p.subtitle,
+    subtitleEn:
+      useAffiliateMedia && ov.customSubtitleEn.trim()
+        ? ov.customSubtitleEn.trim()
+        : p.subtitleEn,
+    compareAtCents:
+      useAffiliateMedia && ov.customCompareAtCents != null
+        ? ov.customCompareAtCents
+        : p.compareAtCents,
+    priceUsdCents:
+      useAffiliateMedia && ov.customPriceUsdCents != null
+        ? ov.customPriceUsdCents
+        : p.priceUsdCents,
+    compareAtUsdCents:
+      useAffiliateMedia && ov.customCompareAtUsdCents != null
+        ? ov.customCompareAtUsdCents
+        : p.compareAtUsdCents,
+    videoUrl:
+      useAffiliateMedia && ov.customVideoUrl.trim()
+        ? ov.customVideoUrl.trim()
+        : p.videoUrl,
+    badges:
+      useAffiliateMedia && ov.customBadges.length > 0
+        ? ov.customBadges
+        : p.badges,
+    category:
+      useAffiliateMedia && ov.customCategory.trim()
+        ? ov.customCategory.trim()
+        : p.category,
+    specs:
+      useAffiliateMedia && ov.customSpecs.length > 0 ? ov.customSpecs : p.specs,
+    specsEn:
+      useAffiliateMedia && ov.customSpecsEn.length > 0
+        ? ov.customSpecsEn
+        : p.specsEn,
+    variations:
+      useAffiliateMedia && ov.customVariations.length > 0
+        ? ov.customVariations
+        : p.variations,
+    variationsEn:
+      useAffiliateMedia && ov.customVariationsEn.length > 0
+        ? ov.customVariationsEn
+        : p.variationsEn,
+    descriptionBlocks:
+      useAffiliateMedia && ov.customDescriptionBlocks.length > 0
+        ? ov.customDescriptionBlocks
+        : p.descriptionBlocks,
+    descriptionBlocksEn:
+      useAffiliateMedia && ov.customDescriptionBlocksEn.length > 0
+        ? ov.customDescriptionBlocksEn
+        : p.descriptionBlocksEn,
+    importedReviews:
+      useAffiliateMedia && ov.customImportedReviews.length > 0
+        ? ov.customImportedReviews
+        : p.importedReviews,
+    quantityTiers:
+      useAffiliateMedia && ov.customQuantityTiers.length > 0
+        ? ov.customQuantityTiers
+        : p.quantityTiers,
+    freeShipping:
+      useAffiliateMedia && ov.customFreeShipping !== ""
+        ? ov.customFreeShipping === "1"
+        : p.freeShipping,
+  };
+}
+
+/** Produto vendável já com a cópia visual do afiliado aplicada — o
+ * checkout valida variação e desconto por quantidade contra ESTA
+ * versão quando a compra vem pelo link dele. */
+function sellableWithOverride(
+  p: SellableProduct,
+  ov?: AffiliateOverride,
+): SellableProduct {
+  if (!ov || p.supplier === "") return p;
+  const a = applyOverride(p, ov);
+  return {
+    ...p,
+    title: a.title,
+    subtitle: a.subtitle,
+    compareAtCents: a.compareAtCents,
+    description: a.description,
+    photos: a.photos,
+    specs: a.specs,
+    descriptionImage: a.descriptionImage,
+    beforeAfter: a.beforeAfter,
+    importedReviews: a.importedReviews,
+    badges: a.badges,
+    category: a.category,
+    variations: a.variations,
+    quantityTiers: a.quantityTiers,
+    freeShipping: a.freeShipping,
+    videoUrl: a.videoUrl,
+    descriptionBlocks: a.descriptionBlocks,
+    titleEn: a.titleEn,
+    subtitleEn: a.subtitleEn,
+    descriptionEn: a.descriptionEn,
+    specsEn: a.specsEn,
+    variationsEn: a.variationsEn,
+    descriptionBlocksEn: a.descriptionBlocksEn,
+    priceUsdCents: a.priceUsdCents,
+    compareAtUsdCents: a.compareAtUsdCents,
   };
 }
 
@@ -2002,21 +2169,24 @@ async function publishImportedToCatalog(
     specs: JSON.stringify(p.specs.slice(0, 30)),
     descriptionImage: p.descriptionImage,
     beforeAfter: p.beforeAfter ? JSON.stringify(p.beforeAfter) : "",
-    importedReviews: JSON.stringify(p.importedReviews.slice(0, 20)),
+    importedReviews: JSON.stringify(p.importedReviews.slice(0, 50)),
     // Clone da página de vendas: subtítulo, categoria, vídeo, variações
     // e descrição em blocos clonados — renderizados no design da VF Shop.
     subtitle: p.subtitle.slice(0, 220),
     category: p.category.slice(0, 80),
     videoUrl: p.videoUrl,
-    variations: JSON.stringify(p.variations.slice(0, 4)),
-    descriptionBlocks: JSON.stringify(p.descriptionBlocks.slice(0, 30)),
+    variations: JSON.stringify(p.variations.slice(0, 10)),
+    descriptionBlocks: JSON.stringify(p.descriptionBlocks.slice(0, 60)),
+    badges: JSON.stringify(p.badges.slice(0, 10)),
+    quantityTiers: JSON.stringify(p.quantityTiers.slice(0, 10)),
+    freeShipping: p.freeShipping ? 1 : 0,
     // Página em inglês + preço em dólar viajam junto para a vitrine.
     titleEn: p.titleEn.slice(0, 200),
     subtitleEn: p.subtitleEn.slice(0, 220),
     descriptionEn: p.descriptionEn.slice(0, 4000),
     specsEn: JSON.stringify(p.specsEn.slice(0, 30)),
-    variationsEn: JSON.stringify(p.variationsEn.slice(0, 4)),
-    descriptionBlocksEn: JSON.stringify(p.descriptionBlocksEn.slice(0, 30)),
+    variationsEn: JSON.stringify(p.variationsEn.slice(0, 10)),
+    descriptionBlocksEn: JSON.stringify(p.descriptionBlocksEn.slice(0, 60)),
     priceUsdCents: p.priceUsdCents,
     compareAtUsdCents: p.compareAtUsdCents,
   };
@@ -2067,6 +2237,12 @@ async function publishImportedToCatalog(
           ...(foundDescBlocks.length > 0
             ? {}
             : { descriptionBlocks: values.descriptionBlocks }),
+          ...(parseStringList(found.badges ?? "[]").length > 0
+            ? {}
+            : { badges: values.badges }),
+          ...(parseJsonList(found.quantityTiers ?? "[]", isTier).length > 0
+            ? {}
+            : { quantityTiers: values.quantityTiers }),
           // Inglês editado à mão pelo dono nunca é apagado ao
           // republicar: só preenche o que ainda está vazio/sem preço.
           ...(found.titleEn.trim() ? {} : { titleEn: values.titleEn }),
@@ -5249,11 +5425,11 @@ export const Actions = {
               imp.importedReviews ?? "[]",
               isImportedReview,
             ),
-            badges: [],
+            badges: parseStringList(imp.badges ?? "[]"),
             category: imp.category ?? "",
             variations: parseJsonList(imp.variations ?? "[]", isVariation),
-            quantityTiers: [],
-            freeShipping: false,
+            quantityTiers: parseJsonList(imp.quantityTiers ?? "[]", isTier),
+            freeShipping: imp.freeShipping === 1,
             videoUrl: imp.videoUrl ?? "",
             descriptionBlocks: parseJsonList(
               imp.descriptionBlocks ?? "[]",
@@ -5270,16 +5446,24 @@ export const Actions = {
             );
           }
           const sellableResolved: SellableProduct = catalogRowToSellable(prod);
-          sellable = sellableResolved;
+          // Cópia visual do afiliado vale no checkout dele: variação e
+          // desconto por quantidade são validados contra a versão dele.
+          sellable = sellableWithOverride(
+            sellableResolved,
+            overrides.get(prod.slug),
+          );
           const applied = applyOverride(sellableResolved, overrides.get(prod.slug));
           productSlug = prod.slug;
           productMarket = prod.market || "br";
           baseUnitPrice = prod.priceCents;
           unitPrice = applied.salePriceCents;
           productPriceUsdCents =
-            applied.customPriceCents != null && applied.customPriceCents > 0
-              ? 0
-              : prod.priceUsdCents ?? 0;
+            applied.priceUsdCents !== sellableResolved.priceUsdCents
+              ? applied.priceUsdCents
+              : applied.customPriceCents != null &&
+                  applied.customPriceCents > 0
+                ? 0
+                : prod.priceUsdCents ?? 0;
           productTitle = applied.title;
           productImage = applied.photos[0] ?? "";
         }
@@ -6167,6 +6351,92 @@ export const Actions = {
             : "mp4";
       const rand = Math.random().toString(36).slice(2, 10);
       const key = `uploads/admin-video-${Date.now().toString(36)}-${rand}.${ext}`;
+      await ctx.blobs.put(key, bytes, {
+        contentType: args.mimeType,
+        public: true,
+      });
+      const url = await ctx.blobs.getUrl(key, { public: true });
+      return { url, key };
+    },
+  }),
+
+  uploadAffiliateImage: defineAction({
+    description:
+      "Upload de imagem do painel do afiliado (galeria do celular/PC, código do afiliado aprovado e ativo): guarda no banco (Neon) e devolve a URL estável para ele trocar fotos da cópia dele no editor visual. Limite 10 MB; GIF animado preservado.",
+    request: z.object({
+      code: z.string().trim().min(2).max(40),
+      dataBase64: z.string().min(10).max(14000000),
+      mimeType: z.enum(["image/jpeg", "image/png", "image/webp", "image/gif"]),
+    }),
+    response: z.object({ url: z.string(), key: z.string() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const code = args.code.trim().toUpperCase();
+      const rows = await db
+        .select()
+        .from(schema.affiliates)
+        .where(eq(schema.affiliates.code, code))
+        .limit(1);
+      const aff = rows[0];
+      if (!aff || aff.approved !== 1 || aff.active !== 1) {
+        throw new Error("Afiliado não encontrado ou inativo.");
+      }
+      const bytes = Buffer.from(args.dataBase64, "base64");
+      if (bytes.length === 0 || bytes.length > 10_000_000) {
+        throw new Error("Imagem inválida ou maior que 10 MB.");
+      }
+      const ext =
+        args.mimeType === "image/png"
+          ? "png"
+          : args.mimeType === "image/webp"
+            ? "webp"
+            : args.mimeType === "image/gif"
+              ? "gif"
+              : "jpg";
+      const rand = Math.random().toString(36).slice(2, 10);
+      const key = `uploads/aff-${code.toLowerCase()}-${Date.now().toString(36)}-${rand}.${ext}`;
+      await ctx.blobs.put(key, bytes, {
+        contentType: args.mimeType,
+        public: true,
+      });
+      const url = await ctx.blobs.getUrl(key, { public: true });
+      return { url, key };
+    },
+  }),
+
+  uploadAffiliateVideo: defineAction({
+    description:
+      "Upload de vídeo curto do painel do afiliado (código aprovado e ativo): guarda no banco (Neon) e devolve a URL para o vídeo da cópia dele no editor visual. Limite 30 MB (MP4, MOV ou WEBM).",
+    request: z.object({
+      code: z.string().trim().min(2).max(40),
+      dataBase64: z.string().min(10).max(42000000),
+      mimeType: z.enum(["video/mp4", "video/quicktime", "video/webm"]),
+    }),
+    response: z.object({ url: z.string(), key: z.string() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const code = args.code.trim().toUpperCase();
+      const rows = await db
+        .select()
+        .from(schema.affiliates)
+        .where(eq(schema.affiliates.code, code))
+        .limit(1);
+      const aff = rows[0];
+      if (!aff || aff.approved !== 1 || aff.active !== 1) {
+        throw new Error("Afiliado não encontrado ou inativo.");
+      }
+      const bytes = Buffer.from(args.dataBase64, "base64");
+      if (bytes.length === 0 || bytes.length > 30_000_000) {
+        throw new Error("Vídeo inválido ou maior que 30 MB.");
+      }
+      const ext =
+        args.mimeType === "video/quicktime"
+          ? "mov"
+          : args.mimeType === "video/webm"
+            ? "webm"
+            : "mp4";
+      const rand = Math.random().toString(36).slice(2, 10);
+      const key = `uploads/aff-video-${code.toLowerCase()}-${Date.now().toString(36)}-${rand}.${ext}`;
       await ctx.blobs.put(key, bytes, {
         contentType: args.mimeType,
         public: true,
@@ -7256,6 +7526,47 @@ export const Actions = {
           // "percent" = % da venda; "fixed" = valor em centavos por unidade.
           commissionType: z.string(),
           commissionValue: z.number(),
+          // Editor visual da cópia dele: página base completa do dono +
+          // campos que ELE já personalizou (vazio = usa o do dono).
+          page: z.object({
+            subtitle: z.string(),
+            subtitleEn: z.string(),
+            priceUsdCents: z.number(),
+            compareAtUsdCents: z.number(),
+            videoUrl: z.string(),
+            badges: z.array(z.string()),
+            category: z.string(),
+            specs: z.array(specShape),
+            specsEn: z.array(specShape),
+            variations: z.array(variationShape),
+            variationsEn: z.array(variationShape),
+            descriptionBlocks: z.array(descBlock),
+            descriptionBlocksEn: z.array(descBlock),
+            importedReviews: z.array(importedReviewShape),
+            quantityTiers: z.array(quantityTier),
+            freeShipping: z.boolean(),
+            market: z.string(),
+            language: z.string(),
+          }),
+          custom: z.object({
+            subtitle: z.string(),
+            subtitleEn: z.string(),
+            compareAtCents: z.number().nullable(),
+            priceUsdCents: z.number().nullable(),
+            compareAtUsdCents: z.number().nullable(),
+            videoUrl: z.string(),
+            badges: z.array(z.string()),
+            category: z.string(),
+            specs: z.array(specShape),
+            specsEn: z.array(specShape),
+            variations: z.array(variationShape),
+            variationsEn: z.array(variationShape),
+            descriptionBlocks: z.array(descBlock),
+            descriptionBlocksEn: z.array(descBlock),
+            importedReviews: z.array(importedReviewShape),
+            quantityTiers: z.array(quantityTier),
+            freeShipping: z.string(),
+          }),
         }),
       ),
       // Cupons personalizados deste afiliado (criados por ele ou pelo
@@ -7392,6 +7703,48 @@ export const Actions = {
           },
           commissionType: p.commissionType,
           commissionValue: p.commissionValue,
+          page: {
+            subtitle: p.subtitle,
+            subtitleEn: p.subtitleEn,
+            priceUsdCents: p.priceUsdCents,
+            compareAtUsdCents: p.compareAtUsdCents,
+            videoUrl: p.videoUrl,
+            badges: p.badges,
+            category: p.category,
+            specs: p.specs,
+            specsEn: p.specsEn,
+            variations: p.variations,
+            variationsEn: p.variationsEn,
+            descriptionBlocks: p.descriptionBlocks,
+            descriptionBlocksEn: p.descriptionBlocksEn,
+            importedReviews: p.importedReviews,
+            quantityTiers: p.quantityTiers,
+            freeShipping: p.freeShipping,
+            market: p.market,
+            language: p.language,
+          },
+          custom: (() => {
+            const ov = overrides.get(p.slug);
+            return {
+              subtitle: ov?.customSubtitle ?? "",
+              subtitleEn: ov?.customSubtitleEn ?? "",
+              compareAtCents: ov?.customCompareAtCents ?? null,
+              priceUsdCents: ov?.customPriceUsdCents ?? null,
+              compareAtUsdCents: ov?.customCompareAtUsdCents ?? null,
+              videoUrl: ov?.customVideoUrl ?? "",
+              badges: ov?.customBadges ?? [],
+              category: ov?.customCategory ?? "",
+              specs: ov?.customSpecs ?? [],
+              specsEn: ov?.customSpecsEn ?? [],
+              variations: ov?.customVariations ?? [],
+              variationsEn: ov?.customVariationsEn ?? [],
+              descriptionBlocks: ov?.customDescriptionBlocks ?? [],
+              descriptionBlocksEn: ov?.customDescriptionBlocksEn ?? [],
+              importedReviews: ov?.customImportedReviews ?? [],
+              quantityTiers: ov?.customQuantityTiers ?? [],
+              freeShipping: ov?.customFreeShipping ?? "",
+            };
+          })(),
         };
       });
       return {
@@ -7734,6 +8087,19 @@ export const Actions = {
       photos: z.array(z.string().max(2000)).max(20).default([]),
       descriptionImage: z.string().max(2000).default(""),
       beforeAfter: beforeAfterShape.nullable().default(null),
+      // Editor visual do produto clonado pelo afiliado (opcionais,
+      // mantêm o atual se ausentes — formulário antigo não apaga nada).
+      compareAtCents: z.number().int().min(0).max(100000000).optional(),
+      subtitle: z.string().trim().max(220).optional(),
+      category: z.string().trim().max(80).optional(),
+      videoUrl: z.string().trim().max(2000).optional(),
+      specs: z.array(specShape).max(30).optional(),
+      variations: z.array(variationShape).max(10).optional(),
+      descriptionBlocks: z.array(descBlock).max(60).optional(),
+      importedReviews: z.array(importedReviewShape).max(50).optional(),
+      badges: z.array(z.string().trim().min(1).max(40)).max(10).optional(),
+      quantityTiers: z.array(quantityTier).max(10).optional(),
+      freeShipping: z.boolean().optional(),
       // Página em inglês editável (opcionais, mantêm o atual se ausentes).
       titleEn: z.string().trim().max(200).optional(),
       subtitleEn: z.string().trim().max(220).optional(),
@@ -7773,6 +8139,41 @@ export const Actions = {
           beforeAfter: args.beforeAfter
             ? JSON.stringify(args.beforeAfter)
             : "",
+          ...(args.compareAtCents !== undefined
+            ? { compareAtCents: args.compareAtCents }
+            : {}),
+          ...(args.subtitle !== undefined ? { subtitle: args.subtitle } : {}),
+          ...(args.category !== undefined ? { category: args.category } : {}),
+          ...(args.videoUrl !== undefined ? { videoUrl: args.videoUrl } : {}),
+          ...(args.specs !== undefined
+            ? { specs: JSON.stringify(args.specs.slice(0, 30)) }
+            : {}),
+          ...(args.variations !== undefined
+            ? { variations: JSON.stringify(args.variations.slice(0, 10)) }
+            : {}),
+          ...(args.descriptionBlocks !== undefined
+            ? {
+                descriptionBlocks: JSON.stringify(
+                  args.descriptionBlocks.slice(0, 60),
+                ),
+              }
+            : {}),
+          ...(args.importedReviews !== undefined
+            ? {
+                importedReviews: JSON.stringify(
+                  args.importedReviews.slice(0, 50),
+                ),
+              }
+            : {}),
+          ...(args.badges !== undefined
+            ? { badges: JSON.stringify(args.badges.slice(0, 10)) }
+            : {}),
+          ...(args.quantityTiers !== undefined
+            ? { quantityTiers: JSON.stringify(args.quantityTiers.slice(0, 10)) }
+            : {}),
+          ...(args.freeShipping !== undefined
+            ? { freeShipping: args.freeShipping ? 1 : 0 }
+            : {}),
           ...(args.titleEn !== undefined ? { titleEn: args.titleEn } : {}),
           ...(args.subtitleEn !== undefined
             ? { subtitleEn: args.subtitleEn }
@@ -7940,6 +8341,43 @@ export const Actions = {
       customPhotos: z.array(mediaUrl).max(20).optional(),
       customDescriptionImage: z.string().trim().max(2000).default(""),
       customBeforeAfter: beforeAfterShape.optional(),
+      // Editor visual da cópia dele (opcionais: ausente = mantém o
+      // salvo; lista vazia/texto vazio = volta ao valor do dono).
+      customSubtitle: z.string().trim().max(220).optional(),
+      customSubtitleEn: z.string().trim().max(220).optional(),
+      customCompareAtCents: z
+        .number()
+        .int()
+        .min(0)
+        .max(100000000)
+        .nullable()
+        .optional(),
+      customPriceUsdCents: z
+        .number()
+        .int()
+        .min(0)
+        .max(100000000)
+        .nullable()
+        .optional(),
+      customCompareAtUsdCents: z
+        .number()
+        .int()
+        .min(0)
+        .max(100000000)
+        .nullable()
+        .optional(),
+      customVideoUrl: z.string().trim().max(2000).optional(),
+      customBadges: z.array(z.string().trim().min(1).max(40)).max(10).optional(),
+      customCategory: z.string().trim().max(80).optional(),
+      customSpecs: z.array(specShape).max(30).optional(),
+      customSpecsEn: z.array(specShape).max(30).optional(),
+      customVariations: z.array(variationShape).max(10).optional(),
+      customVariationsEn: z.array(variationShape).max(10).optional(),
+      customDescriptionBlocks: z.array(descBlock).max(60).optional(),
+      customDescriptionBlocksEn: z.array(descBlock).max(60).optional(),
+      customImportedReviews: z.array(importedReviewShape).max(50).optional(),
+      customQuantityTiers: z.array(quantityTier).max(10).optional(),
+      customFreeShipping: z.enum(["", "0", "1"]).optional(),
     }),
     response: okResponse,
     handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
@@ -7976,6 +8414,35 @@ export const Actions = {
         customBeforeAfter: args.customBeforeAfter
           ? JSON.stringify(args.customBeforeAfter)
           : "",
+        customSubtitle: args.customSubtitle ?? "",
+        customSubtitleEn: args.customSubtitleEn ?? "",
+        customCompareAtCents: args.customCompareAtCents ?? null,
+        customPriceUsdCents: args.customPriceUsdCents ?? null,
+        customCompareAtUsdCents: args.customCompareAtUsdCents ?? null,
+        customVideoUrl: args.customVideoUrl ?? "",
+        customBadges: JSON.stringify((args.customBadges ?? []).slice(0, 10)),
+        customCategory: args.customCategory ?? "",
+        customSpecs: JSON.stringify((args.customSpecs ?? []).slice(0, 30)),
+        customSpecsEn: JSON.stringify((args.customSpecsEn ?? []).slice(0, 30)),
+        customVariations: JSON.stringify(
+          (args.customVariations ?? []).slice(0, 10),
+        ),
+        customVariationsEn: JSON.stringify(
+          (args.customVariationsEn ?? []).slice(0, 10),
+        ),
+        customDescriptionBlocks: JSON.stringify(
+          (args.customDescriptionBlocks ?? []).slice(0, 60),
+        ),
+        customDescriptionBlocksEn: JSON.stringify(
+          (args.customDescriptionBlocksEn ?? []).slice(0, 60),
+        ),
+        customImportedReviews: JSON.stringify(
+          (args.customImportedReviews ?? []).slice(0, 50),
+        ),
+        customQuantityTiers: JSON.stringify(
+          (args.customQuantityTiers ?? []).slice(0, 10),
+        ),
+        customFreeShipping: (args.customFreeShipping ?? "") as "" | "0" | "1",
         updatedAt: new Date(),
       };
       const existing = await db
@@ -7990,6 +8457,30 @@ export const Actions = {
           values.customPhotos = found.customPhotos;
           values.customDescriptionImage = found.customDescriptionImage;
           values.customBeforeAfter = found.customBeforeAfter;
+        }
+        // Formulário antigo (sem os campos do editor visual) não apaga
+        // a página visual que o afiliado já montou na cópia dele.
+        if (args.customSubtitle === undefined) {
+          values.customSubtitle = found.customSubtitle ?? "";
+          values.customSubtitleEn = found.customSubtitleEn ?? "";
+          values.customCompareAtCents = found.customCompareAtCents ?? null;
+          values.customPriceUsdCents = found.customPriceUsdCents ?? null;
+          values.customCompareAtUsdCents =
+            found.customCompareAtUsdCents ?? null;
+          values.customVideoUrl = found.customVideoUrl ?? "";
+          values.customBadges = found.customBadges ?? "[]";
+          values.customCategory = found.customCategory ?? "";
+          values.customSpecs = found.customSpecs ?? "[]";
+          values.customSpecsEn = found.customSpecsEn ?? "[]";
+          values.customVariations = found.customVariations ?? "[]";
+          values.customVariationsEn = found.customVariationsEn ?? "[]";
+          values.customDescriptionBlocks =
+            found.customDescriptionBlocks ?? "[]";
+          values.customDescriptionBlocksEn =
+            found.customDescriptionBlocksEn ?? "[]";
+          values.customImportedReviews = found.customImportedReviews ?? "[]";
+          values.customQuantityTiers = found.customQuantityTiers ?? "[]";
+          values.customFreeShipping = (found.customFreeShipping ?? "") as "" | "0" | "1";
         }
         await db
           .update(schema.affiliateProducts)
@@ -8648,6 +9139,15 @@ export const Actions = {
       descriptionImage: z.string().trim().max(2000).optional(),
       beforeAfter: beforeAfterShape.nullable().optional(),
       importedReviews: z.array(importedReviewShape).max(50).optional(),
+      // Editor visual do rascunho (opcionais, mantêm o atual se ausentes).
+      subtitle: z.string().trim().max(220).optional(),
+      category: z.string().trim().max(80).optional(),
+      videoUrl: z.string().trim().max(2000).optional(),
+      variations: z.array(variationShape).max(10).optional(),
+      descriptionBlocks: z.array(descBlock).max(60).optional(),
+      badges: z.array(z.string().trim().min(1).max(40)).max(10).optional(),
+      quantityTiers: z.array(quantityTier).max(10).optional(),
+      freeShipping: z.boolean().optional(),
       // Página em inglês editável (opcionais, mantêm o atual se ausentes).
       titleEn: z.string().trim().max(200).optional(),
       subtitleEn: z.string().trim().max(220).optional(),
@@ -8706,6 +9206,28 @@ export const Actions = {
             : {}),
           ...(args.importedReviews !== undefined
             ? { importedReviews: JSON.stringify(args.importedReviews) }
+            : {}),
+          ...(args.subtitle !== undefined ? { subtitle: args.subtitle } : {}),
+          ...(args.category !== undefined ? { category: args.category } : {}),
+          ...(args.videoUrl !== undefined ? { videoUrl: args.videoUrl } : {}),
+          ...(args.variations !== undefined
+            ? { variations: JSON.stringify(args.variations.slice(0, 10)) }
+            : {}),
+          ...(args.descriptionBlocks !== undefined
+            ? {
+                descriptionBlocks: JSON.stringify(
+                  args.descriptionBlocks.slice(0, 60),
+                ),
+              }
+            : {}),
+          ...(args.badges !== undefined
+            ? { badges: JSON.stringify(args.badges.slice(0, 10)) }
+            : {}),
+          ...(args.quantityTiers !== undefined
+            ? { quantityTiers: JSON.stringify(args.quantityTiers.slice(0, 10)) }
+            : {}),
+          ...(args.freeShipping !== undefined
+            ? { freeShipping: args.freeShipping ? 1 : 0 }
             : {}),
           ...(args.titleEn !== undefined ? { titleEn: args.titleEn } : {}),
           ...(args.subtitleEn !== undefined
@@ -8887,11 +9409,11 @@ export const Actions = {
                 imp.importedReviews ?? "[]",
                 isImportedReview,
               ),
-              badges: [],
+              badges: parseStringList(imp.badges ?? "[]"),
               category: imp.category ?? "",
               variations: parseJsonList(imp.variations ?? "[]", isVariation),
-              quantityTiers: [],
-              freeShipping: false,
+              quantityTiers: parseJsonList(imp.quantityTiers ?? "[]", isTier),
+              freeShipping: imp.freeShipping === 1,
               videoUrl: imp.videoUrl ?? "",
               descriptionBlocks: parseJsonList(
                 imp.descriptionBlocks ?? "[]",
@@ -8921,10 +9443,10 @@ export const Actions = {
           slug: prod.slug,
           supplier: prod.supplier,
           title: applied.title,
-          subtitle: prod.subtitle,
+          subtitle: applied.subtitle,
           basePriceCents: prod.priceCents,
           priceCents: applied.salePriceCents,
-          compareAtCents: prod.compareAtCents,
+          compareAtCents: applied.compareAtCents,
           description: applied.description,
           photos: applied.photos,
           rating: prod.rating,
@@ -8934,30 +9456,34 @@ export const Actions = {
           feePercent: s.feePercent,
           market: prod.market || "br",
           language: prod.language || "auto",
-          specs: sellable.specs,
+          specs: applied.specs,
           descriptionImage: applied.descriptionImage,
           beforeAfter: applied.beforeAfter,
-          importedReviews: sellable.importedReviews,
-          badges: sellable.badges,
-          category: sellable.category,
-          variations: sellable.variations,
-          quantityTiers: sellable.quantityTiers,
-          freeShipping: sellable.freeShipping,
-          videoUrl: sellable.videoUrl,
-          descriptionBlocks: sellable.descriptionBlocks,
+          importedReviews: applied.importedReviews,
+          badges: applied.badges,
+          category: applied.category,
+          variations: applied.variations,
+          quantityTiers: applied.quantityTiers,
+          freeShipping: applied.freeShipping,
+          videoUrl: applied.videoUrl,
+          descriptionBlocks: applied.descriptionBlocks,
           titleEn: applied.titleEn,
-          subtitleEn: sellable.subtitleEn,
+          subtitleEn: applied.subtitleEn,
           descriptionEn: applied.descriptionEn,
-          specsEn: sellable.specsEn,
-          variationsEn: sellable.variationsEn,
-          descriptionBlocksEn: sellable.descriptionBlocksEn,
-          // Preço em dólar próprio só vale sem preço personalizado do
-          // afiliado; com preço dele em R$, o dólar é a conversão.
+          specsEn: applied.specsEn,
+          variationsEn: applied.variationsEn,
+          descriptionBlocksEn: applied.descriptionBlocksEn,
+          // Preço em dólar: o do afiliado (editor visual dele) manda;
+          // sem ele, o do produto — e preço personalizado em R$ sem
+          // dólar próprio desliga o dólar do dono (vira conversão).
           priceUsdCents:
-            applied.customPriceCents != null && applied.customPriceCents > 0
-              ? 0
-              : sellable.priceUsdCents,
-          compareAtUsdCents: sellable.compareAtUsdCents,
+            applied.priceUsdCents !== sellable.priceUsdCents
+              ? applied.priceUsdCents
+              : applied.customPriceCents != null &&
+                  applied.customPriceCents > 0
+                ? 0
+                : sellable.priceUsdCents,
+          compareAtUsdCents: applied.compareAtUsdCents,
           commissionType: sellable.commissionType,
           commissionValue: sellable.commissionValue,
         },

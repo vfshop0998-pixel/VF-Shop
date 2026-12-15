@@ -8,6 +8,7 @@ import {
   LayoutGrid,
   Link2,
   MousePointerClick,
+  Pencil,
   PiggyBank,
   Plus,
   Save,
@@ -23,6 +24,63 @@ import type { Actions } from "../../server/src/actions";
 import { Footer, Logo, fmtBRL, resolveMedia } from "./lib";
 import { useLocale } from "./i18n";
 import { validateAdPixels, type AdPixels } from "./pixels";
+import {
+  VisualEditor,
+  emptyVisualData,
+  type VisualCaps,
+  type VisualProductData,
+} from "./VisualEditor";
+
+/** Editor visual do afiliado: os mesmos blocos do dono, sem mercado/
+ * comissão (isso é do Flavio). Só a cópia dele muda. */
+const AFFILIATE_VISUAL_CAPS: VisualCaps = {
+  priceUsd: true,
+  english: true,
+  badges: true,
+  category: true,
+  video: true,
+  specs: true,
+  variations: true,
+  blocks: true,
+  reviews: true,
+  tiers: true,
+  freeShipping: true,
+  beforeAfter: true,
+  descriptionImage: true,
+};
+
+function cleanVisualAff(d: VisualProductData): VisualProductData {
+  return {
+    ...d,
+    title: d.title.trim(),
+    photos: d.photos.filter((u) => u.trim()).slice(0, 20),
+    specs: d.specs.filter((x) => x.label.trim() && x.value.trim()),
+    specsEn: d.specsEn.filter((x) => x.label.trim() && x.value.trim()),
+    variations: d.variations
+      .filter((v) => v.name.trim() && v.options.some((o) => o.label.trim()))
+      .map((v) => ({
+        name: v.name.trim(),
+        options: v.options.filter((o) => o.label.trim()),
+      })),
+    variationsEn: d.variationsEn
+      .filter((v) => v.name.trim() && v.options.some((o) => o.label.trim()))
+      .map((v) => ({
+        name: v.name.trim(),
+        options: v.options.filter((o) => o.label.trim()),
+      })),
+    descriptionBlocks: d.descriptionBlocks.filter((b) => b.content.trim()),
+    descriptionBlocksEn: d.descriptionBlocksEn.filter((b) =>
+      b.content.trim(),
+    ),
+    badges: d.badges.map((b) => b.trim()).filter(Boolean).slice(0, 10),
+    importedReviews: d.importedReviews.filter(
+      (r) => r.name.trim() && r.body.trim(),
+    ),
+  };
+}
+
+const sameJson = (a: unknown, b: unknown) =>
+  JSON.stringify(a) === JSON.stringify(b);
 
 type AffiliateProduct = ApiResponse<
   typeof api,
@@ -76,6 +134,9 @@ function AffiliateProductEditor({
   const [descImage, setDescImage] = useState(product.customDescriptionImage);
   const [beforeUrl, setBeforeUrl] = useState(product.customBeforeAfter?.before ?? "");
   const [afterUrl, setAfterUrl] = useState(product.customBeforeAfter?.after ?? "");
+  // Editor visual da cópia dele: clicar no produto abre a página
+  // montada editável bloco a bloco (só vale no link dele).
+  const [visualOpen, setVisualOpen] = useState(false);
 
   const parsedPrice = (() => {
     const v = Number(price.replace(/\./g, "").replace(",", "."));
@@ -128,6 +189,112 @@ function AffiliateProductEditor({
       setMsg(e instanceof Error ? e.message : "Erro ao salvar."),
   });
 
+  const saveVisualCopy = async (raw: VisualProductData) => {
+          const d = cleanVisualAff(raw);
+          const pg = product.page;
+          // Campo igual ao do dono volta a herdar dele (vazio/null);
+          // campo diferente vira personalização só da cópia dele.
+          await api.saveAffiliateProduct({
+            code,
+            productSlug: product.slug,
+            customPriceCents:
+              d.priceCents !== product.basePriceCents && d.priceCents > 0
+                ? d.priceCents
+                : null,
+            customTitle: d.title !== product.title ? d.title : "",
+            customDescription:
+              d.description !== product.baseDescription
+                ? d.description
+                : "",
+            customTitleEn:
+              d.titleEn !== product.baseTitleEn ? d.titleEn : "",
+            customDescriptionEn:
+              d.descriptionEn !== product.baseDescriptionEn
+                ? d.descriptionEn
+                : "",
+            customPhotos: sameJson(d.photos, product.basePhotos)
+              ? []
+              : d.photos,
+            customDescriptionImage:
+              d.descriptionImage !== product.baseDescriptionImage
+                ? d.descriptionImage
+                : "",
+            customBeforeAfter: sameJson(
+              d.beforeAfter,
+              product.baseBeforeAfter,
+            )
+              ? { before: "", after: "" }
+              : (d.beforeAfter ?? { before: "", after: "" }),
+            customSubtitle:
+              d.subtitle !== pg.subtitle ? d.subtitle : "",
+            customSubtitleEn:
+              d.subtitleEn !== pg.subtitleEn ? d.subtitleEn : "",
+            customCompareAtCents:
+              d.compareAtCents !== product.compareAtCents
+                ? d.compareAtCents
+                : null,
+            customPriceUsdCents:
+              d.priceUsdCents !== pg.priceUsdCents
+                ? d.priceUsdCents
+                : null,
+            customCompareAtUsdCents:
+              d.compareAtUsdCents !== pg.compareAtUsdCents
+                ? d.compareAtUsdCents
+                : null,
+            customVideoUrl: d.videoUrl !== pg.videoUrl ? d.videoUrl : "",
+            customBadges: sameJson(d.badges, pg.badges) ? [] : d.badges,
+            customCategory:
+              d.category !== pg.category ? d.category : "",
+            customSpecs: sameJson(d.specs, pg.specs) ? [] : d.specs,
+            customSpecsEn: sameJson(d.specsEn, pg.specsEn)
+              ? []
+              : d.specsEn,
+            customVariations: sameJson(d.variations, pg.variations)
+              ? []
+              : d.variations,
+            customVariationsEn: sameJson(
+              d.variationsEn,
+              pg.variationsEn,
+            )
+              ? []
+              : d.variationsEn,
+            customDescriptionBlocks: sameJson(
+              d.descriptionBlocks,
+              pg.descriptionBlocks,
+            )
+              ? []
+              : d.descriptionBlocks,
+            customDescriptionBlocksEn: sameJson(
+              d.descriptionBlocksEn,
+              pg.descriptionBlocksEn,
+            )
+              ? []
+              : d.descriptionBlocksEn,
+            customImportedReviews: sameJson(
+              d.importedReviews,
+              pg.importedReviews,
+            )
+              ? []
+              : d.importedReviews,
+            customQuantityTiers: sameJson(
+              d.quantityTiers,
+              pg.quantityTiers,
+            )
+              ? []
+              : d.quantityTiers,
+            customFreeShipping:
+              d.freeShipping === pg.freeShipping
+                ? ""
+                : d.freeShipping
+                  ? "1"
+                  : "0",
+          });
+          void queryClient.invalidateQueries({
+            queryKey: ["affiliate-panel"],
+          });
+          void queryClient.invalidateQueries({ queryKey: ["vitrine"] });
+  };
+
   return (
     <article className="rounded-2xl border border-[var(--border)] p-4">
       <div className="flex items-start gap-3">
@@ -156,6 +323,15 @@ function AffiliateProductEditor({
         </span>
         <CopyField text={link} label={`Copiar link de venda de ${product.title}`} />
       </div>
+      {isCatalog && (
+        <button
+          type="button"
+          onClick={() => setVisualOpen(true)}
+          className="font-display mt-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-[var(--accent)] px-5 font-extrabold text-white"
+        >
+          <Pencil size={17} /> Abrir minha página editável
+        </button>
+      )}
 
       <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div>
@@ -379,6 +555,107 @@ function AffiliateProductEditor({
           <p className="text-sm font-semibold text-emerald-700">{msg}</p>
         )}
       </div>
+      {visualOpen && isCatalog && (
+        <VisualEditor
+          key={product.slug}
+          heading="Minha página editável"
+          note="Tudo que você mudar aqui só aparece no seu link de venda."
+          initial={emptyVisualData({
+            title: product.customTitle || product.title,
+            subtitle: product.custom.subtitle || product.page.subtitle,
+            description: product.customDescription || product.baseDescription,
+            titleEn: product.customTitleEn || product.baseTitleEn,
+            subtitleEn:
+              product.custom.subtitleEn || product.page.subtitleEn,
+            descriptionEn:
+              product.customDescriptionEn || product.baseDescriptionEn,
+            priceCents: product.customPriceCents ?? product.basePriceCents,
+            compareAtCents:
+              product.custom.compareAtCents ?? product.compareAtCents,
+            priceUsdCents:
+              product.custom.priceUsdCents ?? product.page.priceUsdCents,
+            compareAtUsdCents:
+              product.custom.compareAtUsdCents ??
+              product.page.compareAtUsdCents,
+            photos:
+              product.customPhotos.length > 0
+                ? [...product.customPhotos]
+                : [...product.basePhotos],
+            videoUrl: product.custom.videoUrl || product.page.videoUrl,
+            descriptionImage:
+              product.customDescriptionImage || product.baseDescriptionImage,
+            beforeAfter:
+              product.customBeforeAfter ?? product.baseBeforeAfter,
+            specs: structuredClone(
+              product.custom.specs.length > 0
+                ? product.custom.specs
+                : product.page.specs,
+            ),
+            specsEn: structuredClone(
+              product.custom.specsEn.length > 0
+                ? product.custom.specsEn
+                : product.page.specsEn,
+            ),
+            variations: structuredClone(
+              product.custom.variations.length > 0
+                ? product.custom.variations
+                : product.page.variations,
+            ),
+            variationsEn: structuredClone(
+              product.custom.variationsEn.length > 0
+                ? product.custom.variationsEn
+                : product.page.variationsEn,
+            ),
+            descriptionBlocks: structuredClone(
+              product.custom.descriptionBlocks.length > 0
+                ? product.custom.descriptionBlocks
+                : product.page.descriptionBlocks,
+            ),
+            descriptionBlocksEn: structuredClone(
+              product.custom.descriptionBlocksEn.length > 0
+                ? product.custom.descriptionBlocksEn
+                : product.page.descriptionBlocksEn,
+            ),
+            badges:
+              product.custom.badges.length > 0
+                ? [...product.custom.badges]
+                : [...product.page.badges],
+            category: product.custom.category || product.page.category,
+            quantityTiers: structuredClone(
+              product.custom.quantityTiers.length > 0
+                ? product.custom.quantityTiers
+                : product.page.quantityTiers,
+            ),
+            freeShipping:
+              product.custom.freeShipping !== ""
+                ? product.custom.freeShipping === "1"
+                : product.page.freeShipping,
+            importedReviews: structuredClone(
+              product.custom.importedReviews.length > 0
+                ? product.custom.importedReviews
+                : product.page.importedReviews,
+            ),
+            market:
+              product.page.market === "intl" || product.page.market === "both"
+                ? product.page.market
+                : "br",
+            language:
+              product.page.language === "en" ||
+              product.page.language === "es"
+                ? product.page.language
+                : "auto",
+          })}
+          caps={AFFILIATE_VISUAL_CAPS}
+          upload={{ kind: "affiliate", code }}
+          onSave={saveVisualCopy}
+          publishLabel="Salvar e publicar no meu link"
+          onPublish={async (d) => {
+            await saveVisualCopy(d);
+            return "Publicado ✓ Sua página já está valendo no seu link.";
+          }}
+          onClose={() => setVisualOpen(false)}
+        />
+      )}
     </article>
   );
 }
@@ -635,11 +912,14 @@ function AffiliateImportEditor({
   product,
   commissionPercent,
   feePercent,
+  autoOpenVisual = false,
 }: {
   code: string;
   product: AffiliateImport;
   commissionPercent: number;
   feePercent: number;
+  /** Acabou de clonar: abre direto a página montada editável. */
+  autoOpenVisual?: boolean;
 }) {
   const { t } = useLocale();
   const queryClient = useQueryClient();
@@ -662,6 +942,7 @@ function AffiliateImportEditor({
   const [afterUrl, setAfterUrl] = useState(product.beforeAfter?.after ?? "");
   const [msg, setMsg] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [visualOpen, setVisualOpen] = useState(autoOpenVisual);
 
   const parsedPrice = (() => {
     const v = Number(price.replace(/\./g, "").replace(",", "."));
@@ -702,6 +983,39 @@ function AffiliateImportEditor({
     onError: (e) =>
       setMsg(e instanceof Error ? e.message : t("aff.importSaveError")),
   });
+  const saveVisualImport = async (raw: VisualProductData) => {
+    const d = cleanVisualAff(raw);
+    await api.saveAffiliateImport({
+      code,
+      slug: product.slug,
+      priceCents: d.priceCents > 0 ? d.priceCents : null,
+      title: d.title || product.title,
+      description: d.description,
+      photos: d.photos,
+      descriptionImage: d.descriptionImage,
+      beforeAfter: d.beforeAfter,
+      compareAtCents: d.compareAtCents,
+      subtitle: d.subtitle,
+      category: d.category,
+      videoUrl: d.videoUrl,
+      specs: d.specs,
+      variations: d.variations,
+      descriptionBlocks: d.descriptionBlocks,
+      importedReviews: d.importedReviews,
+      badges: d.badges,
+      quantityTiers: d.quantityTiers,
+      freeShipping: d.freeShipping,
+      titleEn: d.titleEn,
+      subtitleEn: d.subtitleEn,
+      descriptionEn: d.descriptionEn,
+      specsEn: d.specsEn,
+      variationsEn: d.variationsEn,
+      descriptionBlocksEn: d.descriptionBlocksEn,
+      priceUsdCents: d.priceUsdCents,
+      compareAtUsdCents: d.compareAtUsdCents,
+    });
+    void queryClient.invalidateQueries({ queryKey: ["affiliate-panel"] });
+  };
   const del = useMutation({
     mutationFn: () => api.deleteAffiliateImport({ code, slug: product.slug }),
     onSuccess: () => {
@@ -714,22 +1028,35 @@ function AffiliateImportEditor({
   return (
     <article className="rounded-2xl border border-[var(--border)] p-4">
       <div className="flex items-start gap-3">
-        {product.photos[0] ? (
-          <img
-            src={resolveMedia(product.photos[0])}
-            alt={product.title}
-            className="h-16 w-16 shrink-0 rounded-lg object-cover"
-            loading="lazy"
-          />
-        ) : (
-          <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-lg bg-[var(--space-surface-alt)] text-[var(--dim)]">
-            <Download size={22} />
-          </span>
-        )}
+        <button
+          type="button"
+          onClick={() => setVisualOpen(true)}
+          aria-label={`Abrir página editável de ${product.title}`}
+          className="shrink-0"
+        >
+          {product.photos[0] ? (
+            <img
+              src={resolveMedia(product.photos[0])}
+              alt={product.title}
+              className="h-16 w-16 rounded-lg object-cover"
+              loading="lazy"
+            />
+          ) : (
+            <span className="flex h-16 w-16 items-center justify-center rounded-lg bg-[var(--space-surface-alt)] text-[var(--dim)]">
+              <Download size={22} />
+            </span>
+          )}
+        </button>
         <div className="min-w-0 flex-1">
-          <p className="font-display font-extrabold leading-snug">
-            {product.title}
-          </p>
+          <button
+            type="button"
+            onClick={() => setVisualOpen(true)}
+            className="text-left"
+          >
+            <span className="font-display font-extrabold leading-snug">
+              {product.title}
+            </span>
+          </button>
           <p className="text-sm text-[var(--dim)]">
             {product.supplier === "aliexpress"
               ? "AliExpress"
@@ -763,6 +1090,13 @@ function AffiliateImportEditor({
         </span>
         <CopyField text={link} label={t("aff.importCopyLinkAria", { title: product.title })} />
       </div>
+      <button
+        type="button"
+        onClick={() => setVisualOpen(true)}
+        className="font-display mt-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-[var(--accent)] px-5 font-extrabold text-white"
+      >
+        <Pencil size={17} /> Abrir minha página editável
+      </button>
       {product.priceCents <= 0 && (
         <p className="mt-3 rounded-xl bg-amber-50 px-4 py-2.5 text-sm font-semibold text-amber-800">
           {t("aff.importPriceMissingNote")}
@@ -998,6 +1332,59 @@ function AffiliateImportEditor({
           <p className="text-sm font-semibold text-emerald-700">{msg}</p>
         )}
       </div>
+      {visualOpen && (
+        <VisualEditor
+          key={product.slug}
+          heading="Minha página editável"
+          note="Produto clonado por você: confira preço e título, troque fotos com logomarca de outra loja e salve — só vende pelo seu link."
+          initial={emptyVisualData({
+            title: product.title,
+            subtitle: product.subtitle,
+            description: product.description,
+            titleEn: product.titleEn,
+            subtitleEn: product.subtitleEn,
+            descriptionEn: product.descriptionEn,
+            priceCents: product.priceCents,
+            compareAtCents: product.compareAtCents,
+            priceUsdCents: product.priceUsdCents,
+            compareAtUsdCents: product.compareAtUsdCents,
+            photos: [...product.photos],
+            videoUrl: product.videoUrl,
+            descriptionImage: product.descriptionImage,
+            beforeAfter: product.beforeAfter,
+            specs: structuredClone(product.specs),
+            specsEn: structuredClone(product.specsEn),
+            variations: structuredClone(product.variations),
+            variationsEn: structuredClone(product.variationsEn),
+            descriptionBlocks: structuredClone(product.descriptionBlocks),
+            descriptionBlocksEn: structuredClone(
+              product.descriptionBlocksEn,
+            ),
+            badges: [...product.badges],
+            category: product.category,
+            quantityTiers: structuredClone(product.quantityTiers),
+            freeShipping: product.freeShipping,
+            importedReviews: structuredClone(product.importedReviews),
+            market:
+              product.market === "intl" || product.market === "both"
+                ? product.market
+                : "br",
+            language:
+              product.language === "en" || product.language === "es"
+                ? product.language
+                : "auto",
+          })}
+          caps={AFFILIATE_VISUAL_CAPS}
+          upload={{ kind: "affiliate", code }}
+          onSave={saveVisualImport}
+          publishLabel="Salvar e publicar no meu link"
+          onPublish={async (d) => {
+            await saveVisualImport(d);
+            return "Publicado ✓ Sua página já está valendo no seu link.";
+          }}
+          onClose={() => setVisualOpen(false)}
+        />
+      )}
     </article>
   );
 }
@@ -1025,6 +1412,7 @@ function AffiliateImportSection({
   const [market, setMarket] = useState<"br" | "intl" | "both">("both");
   const [language, setLanguage] = useState<"auto" | "en" | "es">("auto");
   const [msg, setMsg] = useState("");
+  const [openSlug, setOpenSlug] = useState("");
   const imp = useMutation({
     mutationFn: (u: string) =>
       api.importAffiliateProduct({ code, url: u, market, language }),
@@ -1037,6 +1425,8 @@ function AffiliateImportSection({
       );
       setUrl("");
       void queryClient.invalidateQueries({ queryKey: ["affiliate-panel"] });
+      // Clonou: abre direto a página montada editável bloco a bloco.
+      setOpenSlug(r.product.slug);
     },
     onError: (e) =>
       setMsg(e instanceof Error ? e.message : t("aff.importError")),
@@ -1115,6 +1505,7 @@ function AffiliateImportSection({
               product={p}
               commissionPercent={commissionPercent}
               feePercent={feePercent}
+              autoOpenVisual={p.slug === openSlug}
             />
           ))}
         </div>

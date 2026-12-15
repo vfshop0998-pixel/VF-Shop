@@ -110,6 +110,12 @@ export const importedProducts = pgTable("imported_products", {
   videoUrl: text("video_url").notNull().default(""),
   variations: text("variations").notNull().default("[]"),
   descriptionBlocks: text("description_blocks").notNull().default("[]"),
+  // Editor visual estilo Shopify (2026-12-15): selos, desconto por
+  // quantidade e frete grátis também no rascunho, para a página clonada
+  // já sair montada e editável clicando antes de publicar.
+  badges: text("badges").notNull().default("[]"),
+  quantityTiers: text("quantity_tiers").notNull().default("[]"),
+  freeShipping: integer("free_shipping").notNull().default(0),
   // Página de vendas em inglês (2026-12-14): o produto importado/clonado
   // nasce também com o conteúdo em inglês para vender na gringa —
   // título, subtítulo, descrição, características, variações e blocos
@@ -172,6 +178,11 @@ export const affiliateImports = pgTable("affiliate_imports", {
   videoUrl: text("video_url").notNull().default(""),
   variations: text("variations").notNull().default("[]"),
   descriptionBlocks: text("description_blocks").notNull().default("[]"),
+  // Editor visual estilo Shopify (2026-12-15): selos, desconto por
+  // quantidade e frete grátis do produto clonado pelo afiliado.
+  badges: text("badges").notNull().default("[]"),
+  quantityTiers: text("quantity_tiers").notNull().default("[]"),
+  freeShipping: integer("free_shipping").notNull().default(0),
   // Página de vendas em inglês (2026-12-14): o produto importado/clonado
   // nasce também com o conteúdo em inglês para vender na gringa —
   // título, subtítulo, descrição, características, variações e blocos
@@ -302,6 +313,34 @@ export const affiliateProducts = pgTable("affiliate_products", {
   // vazio = usa o conteúdo em inglês do produto do dono.
   customTitleEn: text("custom_title_en").notNull().default(""),
   customDescriptionEn: text("custom_description_en").notNull().default(""),
+  // Editor visual estilo Shopify (2026-12-15): a cópia do afiliado tem
+  // os mesmos campos editáveis clicando que a página do dono. JSON
+  // vazio / texto vazio / null = usa o valor do produto do dono; só
+  // aparece no link dele (?ref=CÓDIGO).
+  customSubtitle: text("custom_subtitle").notNull().default(""),
+  customSubtitleEn: text("custom_subtitle_en").notNull().default(""),
+  customCompareAtCents: integer("custom_compare_at_cents"),
+  customPriceUsdCents: integer("custom_price_usd_cents"),
+  customCompareAtUsdCents: integer("custom_compare_at_usd_cents"),
+  customVideoUrl: text("custom_video_url").notNull().default(""),
+  customBadges: text("custom_badges").notNull().default("[]"),
+  customCategory: text("custom_category").notNull().default(""),
+  customSpecs: text("custom_specs").notNull().default("[]"),
+  customSpecsEn: text("custom_specs_en").notNull().default("[]"),
+  customVariations: text("custom_variations").notNull().default("[]"),
+  customVariationsEn: text("custom_variations_en").notNull().default("[]"),
+  customDescriptionBlocks: text("custom_description_blocks")
+    .notNull()
+    .default("[]"),
+  customDescriptionBlocksEn: text("custom_description_blocks_en")
+    .notNull()
+    .default("[]"),
+  customImportedReviews: text("custom_imported_reviews")
+    .notNull()
+    .default("[]"),
+  customQuantityTiers: text("custom_quantity_tiers").notNull().default("[]"),
+  // "" = frete do dono; "1" = frete grátis na cópia dele; "0" = sem.
+  customFreeShipping: text("custom_free_shipping").notNull().default(""),
   updatedAt: timestamp("updated_at", { mode: "date", withTimezone: true })
     .notNull()
     .defaultNow(),

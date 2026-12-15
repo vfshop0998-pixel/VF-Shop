@@ -270,3 +270,33 @@ DATABASE_URL=postgres://... bun run start     # ou: PORT=3000 bun run start
 
 Sem `DATABASE_URL`, o servidor sobe mesmo assim e serve a página,
 mas as actions respondem 500 explicando que falta configurar o banco.
+
+## Editor visual estilo Shopify (clicar e editar a página clonada)
+
+- **Fluxo do dono**: Admin > Importar/Vitrine — colou o link e clonou,
+  a página de vendas já abre montada em modo de edição; clicando num
+  produto da lista (foto, título ou botão **Abrir página editável**)
+  abre a mesma página editável. Nada de formulário como caminho
+  principal (o formulário continua disponível como caminho secundário).
+- **Editar clicando no bloco**: galeria (trocar por upload do celular/PC
+  ou link, adicionar, remover, reordenar), selos/categoria, título e
+  subtítulo, preço "de"/"por" em R$ e US$, desconto por quantidade,
+  frete grátis, variações (nome, acréscimo, foto), descrição e imagem
+  de descrição, vídeo principal, blocos de descrição (título, texto,
+  imagem/GIF, vídeo — adicionar, remover, reordenar), características,
+  antes/depois, avaliações e (no produto publicado) mercado, idioma,
+  ativo/inativo e comissão do afiliado. Alternância Português/English
+  edita a página em inglês. Botões **Salvar** e **Publicar** com
+  confirmação; sair com alterações não salvas pede confirmação.
+- **Afiliado**: o mesmo editor no painel dele — na cópia de cada
+  produto da vitrine e no produto que ele mesmo clonou (clonar já abre
+  a página editável). Ele edita só o que é dele; a edição só aparece no
+  link dele `?ref=CÓDIGO`. Campo igual ao do dono volta a herdar dele.
+  O afiliado ganhou upload próprio de imagem/vídeo (antes só colava
+  link), com os mesmos limites do Admin e persistência no banco.
+- **Banco**: colunas novas idempotentes no boot (`pg-schema.ts` +
+  `drizzle/0010_editor_visual_shopify.sql`): selos/tiers/frete grátis no
+  rascunho e no clone do afiliado; campos visuais completos na cópia do
+  afiliado. Republicar continua sem apagar edição manual. Checkout
+  valida variação/desconto pela versão do afiliado quando a compra vem
+  pelo link dele.
