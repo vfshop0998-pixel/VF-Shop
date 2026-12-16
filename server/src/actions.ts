@@ -28,6 +28,7 @@ import { and, desc, eq } from "drizzle-orm";
 import * as schema from "./schema";
 import { REVIEWS_143, REVIEWS_143_SENTINEL } from "./reviews143";
 import { BULK_PRODUCTS, BULK_CATALOG_VERSION, BULK_BEFORE_AFTER_FIXES, BULK_PHOTO_FIXES, DUPLICATE_PRODUCTS_TO_UNPUBLISH, type BulkProduct } from "./bulk-products";
+import { CJ_PRODUCTS, CJ_CATALOG_VERSION } from "./cj-products";
 import {
   buildOrderEmail,
   sendMailSmtp,
@@ -382,6 +383,7 @@ const settingsSchema = z.object({
   // versão já semeada no banco. Depois de semear, produto apagado
   // pelo dono NÃO volta em redeploy. Não aparece no Admin.
   bulkCatalogSeedVersion: z.number().int().min(0).max(1000).default(0),
+  cjCatalogSeedVersion: z.number().int().min(0).max(1000).default(0),
   // Mensagens prontas de WhatsApp (Admin > WhatsApp / Atendimento).
   // Os modelos NÃO vão para o cliente público (ver getStore); só a
   // mensagem de boas-vindas do botão de suporte é pública.
@@ -543,6 +545,7 @@ const DEFAULT_SETTINGS: StoreSettings = {
   feePercent: 5,
   paypalEnvMigrated: false,
   bulkCatalogSeedVersion: 0,
+  cjCatalogSeedVersion: 0,
   whatsappTemplates: DEFAULT_WHATSAPP_TEMPLATES.map((t) => ({ ...t })),
   whatsappWelcomeMessage: DEFAULT_WHATSAPP_WELCOME,
   adminPin: "1234",
@@ -8279,6 +8282,112 @@ async function ensureBulkProductsSeeded(ctx: Ctx): Promise<void> {
   }
 }
 
+let cjSeeding: Promise<void> | null = null;
+
+/**
+ * Semeadura dos produtos internacionais da CJ (2026-12-16): entram uma
+ * única vez, só no mercado internacional (não poluem o catálogo do
+ * Brasil), página em inglês, preço próprio em US$ (euro converte pela
+ * taxa do Admin), fornecedor/link só internos, sem avaliações (a CJ
+ * não expõe avaliação individual importável). Produto apagado pelo
+ * dono não volta (marcador de versão); edição do dono nunca é
+ * sobrescrita (slug existente é pulado).
+ */
+async function ensureCjProductsSeeded(ctx: Ctx): Promise<void> {
+  if (cjSeeding) {
+    await cjSeeding;
+    return;
+  }
+  cjSeeding = (async () => {
+    const s = await loadSettings(ctx);
+    if ((s.cjCatalogSeedVersion ?? 0) >= CJ_CATALOG_VERSION) return;
+    const db = ctx.db<typeof schema>();
+    const existing = await db
+      .select({
+        slug: schema.catalogProducts.slug,
+        sortOrder: schema.catalogProducts.sortOrder,
+      })
+      .from(schema.catalogProducts);
+    const existingSlugs = new Set(existing.map((r) => r.slug));
+    let nextSort = existing.reduce((m, r) => Math.max(m, r.sortOrder), 0);
+    const usdRate = s.usdRate > 0 ? s.usdRate : 5;
+    for (const p of CJ_PRODUCTS) {
+      if (existingSlugs.has(p.slug) || p.photos.length === 0) continue;
+      nextSort += 10;
+      const priceUsdCents = Math.round(p.priceUsd * 100);
+      const blocks = [
+        { type: "heading" as const, content: p.title },
+        { type: "text" as const, content: p.subtitle },
+        ...(p.photos[1]
+          ? [{ type: "image" as const, content: p.photos[1] }]
+          : []),
+        { type: "heading" as const, content: "Why you will like it" },
+        ...p.specs.map((spec) => ({
+          type: "text" as const,
+          content: `• ${spec}`,
+        })),
+        ...(p.photos[2]
+          ? [{ type: "image" as const, content: p.photos[2] }]
+          : []),
+        {
+          type: "text" as const,
+          content:
+            "Sold and shipped by VF Shop with the store guarantee. Delivery estimate and shipping are shown at checkout before you pay.",
+        },
+      ];
+      await db.insert(schema.catalogProducts).values({
+        slug: p.slug,
+        supplier: "CJ Dropshipping",
+        sourceUrl: p.sourceUrl,
+        title: p.title,
+        subtitle: p.subtitle,
+        priceCents: Math.round(priceUsdCents * usdRate),
+        compareAtCents: 0,
+        costCents: Math.round(p.costUsd * 100 * usdRate),
+        description: `${p.subtitle}. ${p.specs.join(". ")}.`,
+        photos: JSON.stringify(p.photos.slice(0, 10)),
+        rating: "",
+        reviewsCount: 0,
+        active: 1,
+        specs: JSON.stringify(bulkSpecItems(p.specs)),
+        descriptionImage: p.photos[1] ?? "",
+        beforeAfter: "",
+        importedReviews: "[]",
+        market: "intl",
+        language: "en",
+        sortOrder: nextSort,
+        badges: "[]",
+        category: p.category,
+        variations: "[]",
+        quantityTiers: JSON.stringify([
+          { minQty: 1, percent: 0 },
+          { minQty: 2, percent: 10 },
+          { minQty: 3, percent: 20 },
+        ]),
+        freeShipping: 0,
+        videoUrl: "",
+        descriptionBlocks: JSON.stringify(blocks),
+        commissionType: "percent",
+        commissionValue: 0,
+        titleEn: p.title,
+        subtitleEn: p.subtitle,
+        descriptionEn: `${p.subtitle}. ${p.specs.join(". ")}.`,
+        specsEn: JSON.stringify(bulkSpecItems(p.specs)),
+        variationsEn: "[]",
+        descriptionBlocksEn: JSON.stringify(blocks),
+        priceUsdCents,
+        compareAtUsdCents: 0,
+      });
+    }
+    await saveSettings(ctx, { ...s, cjCatalogSeedVersion: CJ_CATALOG_VERSION });
+  })();
+  try {
+    await cjSeeding;
+  } catch {
+    cjSeeding = null;
+  }
+}
+
 export const Actions = {
   getStore: defineAction({
     description: "Returns the public store settings and all customer reviews.",
@@ -11250,6 +11359,7 @@ export const Actions = {
     }),
     async handler(ctx, args) {
       await ensureBulkProductsSeeded(ctx);
+      await ensureCjProductsSeeded(ctx);
       const s = await loadSettings(ctx);
       const db = ctx.db<typeof schema>();
       const rows = await db
@@ -13531,6 +13641,7 @@ export const Actions = {
     }),
     async handler(ctx, args) {
       await ensureBulkProductsSeeded(ctx);
+      await ensureCjProductsSeeded(ctx);
       const s = await loadSettings(ctx);
       const db = ctx.db<typeof schema>();
       const categories = [...(s.storeCategories ?? DEFAULT_CATEGORIES)]
@@ -13637,6 +13748,7 @@ export const Actions = {
     }),
     async handler(ctx, args) {
       await ensureBulkProductsSeeded(ctx);
+      await ensureCjProductsSeeded(ctx);
       const s = await loadSettings(ctx);
       const db = ctx.db<typeof schema>();
       const code = args.accessCode.trim();
@@ -13743,6 +13855,7 @@ export const Actions = {
     response: z.object({ products: z.array(catalogShape) }),
     async handler(ctx, args) {
       await ensureBulkProductsSeeded(ctx);
+      await ensureCjProductsSeeded(ctx);
       const s = await loadSettings(ctx);
       assertAdmin(s, args.pin);
       const db = ctx.db<typeof schema>();

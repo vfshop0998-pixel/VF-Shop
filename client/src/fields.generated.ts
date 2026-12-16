@@ -604,6 +604,13 @@ export const FIELDS = {
         "min": 0,
         "max": 1000
       },
+      "cjCatalogSeedVersion": {
+        "name": "cjCatalogSeedVersion",
+        "type": "number",
+        "step": 1,
+        "min": 0,
+        "max": 1000
+      },
       "whatsappTemplates": {
         "id": {
           "name": "id",
