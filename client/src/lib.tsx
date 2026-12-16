@@ -38,12 +38,10 @@ import sofaAfterImg from "./assets/sofa-after.jpg";
 import engineBeforeImg from "./assets/engine-before.jpg";
 import engineAfterImg from "./assets/engine-after.jpg";
 import demoGif from "./assets/demo.gif";
-import productVideo from "./assets/product-video.mp4";
-import productVideoPoster from "./assets/product-video-poster.jpg";
 
 /** Product demo video supplied by the owner (26s, scrubber in action). */
-export const PRODUCT_VIDEO = productVideo;
-export const PRODUCT_VIDEO_POSTER = productVideoPoster;
+export const PRODUCT_VIDEO = "/media-en/product-video-pt-v2.mp4";
+export const PRODUCT_VIDEO_POSTER = "/media-en/product-video-pt-v2-poster.jpg";
 import review1 from "./assets/review-1.webp";
 import review2 from "./assets/review-2.webp";
 import review3 from "./assets/review-3.webp";
@@ -219,8 +217,8 @@ export function resolveMediaLocale(content: string, locale: Locale): string {
   }
   return resolveMedia(content);
 }
-export const PRODUCT_VIDEO_EN = "/media-en/product-video-en.mp4";
-export const PRODUCT_VIDEO_EN_POSTER = "/media-en/product-video-en-poster.jpg";
+export const PRODUCT_VIDEO_EN = "/media-en/product-video-en-v2.mp4";
+export const PRODUCT_VIDEO_EN_POSTER = "/media-en/product-video-en-v2-poster.jpg";
 
 /**
  * A review's photo field can hold several photos of the same place grouped

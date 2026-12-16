@@ -25,6 +25,7 @@ import { z } from "zod";
 import { Actions, handleAppmaxWebhook, handleEmailUnsubscribe, runCjReviewsAutoImport, runEmailRemarketing } from "./actions";
 import { PG_SCHEMA_SQL } from "./pg-schema";
 import { MEDIA_EN } from "./media-en";
+import { MEDIA_PT } from "./media-pt";
 import { createCtx, readBlobMeta } from "./sdk";
 import {
   PWA_ICON_ROUTES,
@@ -240,7 +241,7 @@ const server = createServer(async (req, res) => {
     }
     if (req.method === "GET" && url.pathname.startsWith("/media-en/")) {
       const name = decodeURIComponent(url.pathname.slice("/media-en/".length));
-      const media = MEDIA_EN[name];
+      const media = MEDIA_EN[name] ?? MEDIA_PT[name];
       if (!media) { res.writeHead(404); res.end(); return; }
       const data = Buffer.from(media.base64, "base64");
       const range = req.headers.range?.match(/bytes=(\d+)-(\d*)/);
