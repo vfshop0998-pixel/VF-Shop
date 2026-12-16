@@ -1456,6 +1456,9 @@ export const FIELDS = {
     },
     "customFreeShipping": {
       "name": "customFreeShipping"
+    },
+    "paused": {
+      "name": "paused"
     }
   },
   "listAffiliates": {

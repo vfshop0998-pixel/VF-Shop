@@ -310,18 +310,30 @@ export function VitrinePage({ settings }: { settings: Settings }) {
                         aria-label={tr("vitrine.openSaleAria", { title: dispTitle })}
                         className="block text-left"
                       >
-                        {p.photo ? (
-                          <img
-                            src={resolveMedia(p.photo)}
-                            alt={dispTitle}
-                            className="aspect-square w-full object-cover"
-                            loading="lazy"
-                          />
-                        ) : (
-                          <span className="flex aspect-square w-full items-center justify-center bg-[var(--space-surface-alt)] text-[var(--dim)]">
-                            <Store size={30} />
-                          </span>
-                        )}
+                        <span className="relative block">
+                          {p.photo ? (
+                            <img
+                              src={resolveMedia(p.photo)}
+                              alt={dispTitle}
+                              className="aspect-square w-full object-cover"
+                              loading="lazy"
+                            />
+                          ) : (
+                            <span className="flex aspect-square w-full items-center justify-center bg-[var(--space-surface-alt)] text-[var(--dim)]">
+                              <Store size={30} />
+                            </span>
+                          )}
+                          {isAffiliate && p.inShowcase && (
+                            <span className="absolute left-2 top-2 rounded-full bg-emerald-600 px-2.5 py-1 text-[11px] font-black uppercase text-white">
+                              ✓ Na sua vitrine
+                            </span>
+                          )}
+                          {isAffiliate && p.paused && (
+                            <span className="absolute right-2 top-2 rounded-full bg-amber-500 px-2.5 py-1 text-[11px] font-black uppercase text-white">
+                              Pausado
+                            </span>
+                          )}
+                        </span>
                         <span className="block p-3">
                           {p.categoryName && (
                             <span className="mb-1 inline-block rounded-full bg-[var(--accent)]/10 px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">

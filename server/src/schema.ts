@@ -341,6 +341,10 @@ export const affiliateProducts = pgTable("affiliate_products", {
   customQuantityTiers: text("custom_quantity_tiers").notNull().default("[]"),
   // "" = frete do dono; "1" = frete grátis na cópia dele; "0" = sem.
   customFreeShipping: text("custom_free_shipping").notNull().default(""),
+  // Pausar vendas deste produto no link dele (painel estilo Kaiross):
+  // pausado, o link dele volta ao preço/página do dono e não gera
+  // comissão para ele neste produto até reativar.
+  paused: integer("paused").notNull().default(0),
   updatedAt: timestamp("updated_at", { mode: "date", withTimezone: true })
     .notNull()
     .defaultNow(),

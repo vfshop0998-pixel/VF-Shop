@@ -2196,6 +2196,8 @@ type AffiliateOverride = {
   customQuantityTiers: z.infer<typeof quantityTier>[];
   /** "" = frete do dono; "1"/"0" = escolha dele. */
   customFreeShipping: string;
+  /** Ele pausou as vendas deste produto no link dele. */
+  paused: boolean;
 };
 
 async function loadAffiliateOverrides(
@@ -2251,6 +2253,7 @@ async function loadAffiliateOverrides(
         isTier,
       ),
       customFreeShipping: r.customFreeShipping ?? "",
+      paused: r.paused === 1,
     });
   }
   return map;
@@ -2367,7 +2370,16 @@ function applyOverride(p: SellableProduct, ov?: AffiliateOverride) {
       useAffiliateMedia && ov.customFreeShipping !== ""
         ? ov.customFreeShipping === "1"
         : p.freeShipping,
+    paused: ov?.paused ?? false,
   };
+}
+
+/** Cópia do afiliado que vale para o cliente: produto pausado por ele
+ * volta à página/preço do dono (sem comissão dele) até reativar. */
+function activeOverride(
+  ov?: AffiliateOverride,
+): AffiliateOverride | undefined {
+  return ov && !ov.paused ? ov : undefined;
 }
 
 /** Produto vendável já com a cópia visual do afiliado aplicada — o
@@ -8001,9 +8013,20 @@ export const Actions = {
           affiliateCommissionPercent = aff[0].commissionPercent;
         }
       }
-      const overrides = affiliateUsed
+      let overrides = affiliateUsed
         ? await loadAffiliateOverrides(ctx, affiliateUsed)
         : new Map<string, AffiliateOverride>();
+      // Produto pausado pelo afiliado no painel dele: a compra pelo
+      // link dele vira compra normal da loja, sem preço nem comissão
+      // dele neste produto.
+      if (
+        affiliateUsed &&
+        args.productSlug.trim() &&
+        overrides.get(args.productSlug.trim())?.paused
+      ) {
+        affiliateUsed = "";
+        overrides = new Map<string, AffiliateOverride>();
+      }
 
       // Resolve the product being bought — main product or vitrine slug.
       const wantedSlug = args.productSlug.trim();
@@ -10248,6 +10271,7 @@ export const Actions = {
       affiliate: z
         .object({
           name: z.string(),
+          email: z.string(),
           code: z.string(),
           commissionPercent: z.number(),
           feePercent: z.number(),
@@ -10274,6 +10298,9 @@ export const Actions = {
       sales: z.array(
         z.object({
           code: z.string(),
+          customerName: z.string(),
+          paymentMethod: z.string(),
+          quantity: z.number(),
           productTitle: z.string(),
           productSlug: z.string(),
           totalCents: z.number(),
@@ -10327,6 +10354,16 @@ export const Actions = {
           // "percent" = % da venda; "fixed" = valor em centavos por unidade.
           commissionType: z.string(),
           commissionValue: z.number(),
+          // Painel estilo Kaiross: estado dele neste produto e sinais
+          // reais de venda (nada inventado).
+          paused: z.boolean(),
+          inShowcase: z.boolean(),
+          categoryName: z.string(),
+          marketReferenceCents: z.number(),
+          salesMonthCount: z.number(),
+          salesTotalCount: z.number(),
+          storeSalesCount: z.number(),
+          hot: z.boolean(),
           // Editor visual da cópia dele: página base completa do dono +
           // campos que ELE já personalizou (vazio = usa o do dono).
           page: z.object({
@@ -10416,6 +10453,9 @@ export const Actions = {
         .limit(200);
       const sales = orderRows.map((o) => ({
         code: o.code,
+        customerName: o.customerName,
+        paymentMethod: o.paymentMethod,
+        quantity: o.quantity,
         productTitle: o.productTitle,
         productSlug: o.productSlug,
         totalCents: o.totalCents,
@@ -10457,6 +10497,15 @@ export const Actions = {
         .orderBy(desc(schema.affiliateImports.id))
         .limit(100);
       const sellable = await listSellableProducts(ctx, s);
+      // Vendas reais da loja por produto (sinal "Em alta" da vitrine).
+      const storeOrderSlugs = await db
+        .select({ slug: schema.orders.productSlug })
+        .from(schema.orders)
+        .limit(5000);
+      const storeSalesBySlug = new Map<string, number>();
+      for (const r of storeOrderSlugs)
+        storeSalesBySlug.set(r.slug, (storeSalesBySlug.get(r.slug) ?? 0) + 1);
+      const panelCategories = [...(s.storeCategories ?? DEFAULT_CATEGORIES)];
       const products = sellable.map((p) => {
         const applied = applyOverride(p, overrides.get(p.slug));
         const eco = affiliateEconomics({
@@ -10506,6 +10555,21 @@ export const Actions = {
           },
           commissionType: p.commissionType,
           commissionValue: p.commissionValue,
+          paused: overrides.get(p.slug)?.paused ?? false,
+          inShowcase: overrides.has(p.slug),
+          categoryName:
+            panelCategories.find(
+              (c) =>
+                c.slug ===
+                categorySlugOf(applied.category, panelCategories, p.title),
+            )?.namePt ?? "",
+          marketReferenceCents: p.compareAtCents,
+          salesMonthCount: monthRows.filter((o) => o.productSlug === p.slug)
+            .length,
+          salesTotalCount: orderRows.filter((o) => o.productSlug === p.slug)
+            .length,
+          storeSalesCount: storeSalesBySlug.get(p.slug) ?? 0,
+          hot: (storeSalesBySlug.get(p.slug) ?? 0) >= 2,
           page: {
             subtitle: p.subtitle,
             subtitleEn: p.subtitleEn,
@@ -10553,6 +10617,7 @@ export const Actions = {
       return {
         affiliate: {
           name: aff.name,
+          email: aff.email ?? "",
           code: aff.code,
           commissionPercent: aff.commissionPercent,
           feePercent: s.feePercent,
@@ -10581,7 +10646,7 @@ export const Actions = {
             0,
           ),
         },
-        sales: sales.slice(0, 50),
+        sales: sales.slice(0, 200),
         byProduct,
         imports: importRows.map(toAffiliateImport),
         products,
@@ -11181,6 +11246,9 @@ export const Actions = {
       customImportedReviews: z.array(importedReviewShape).max(50).optional(),
       customQuantityTiers: z.array(quantityTier).max(10).optional(),
       customFreeShipping: z.enum(["", "0", "1"]).optional(),
+      // Pausar/reativar as vendas deste produto no link dele.
+      // Ausente = mantém o estado salvo.
+      paused: z.boolean().optional(),
     }),
     response: okResponse,
     handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
@@ -11246,6 +11314,7 @@ export const Actions = {
           (args.customQuantityTiers ?? []).slice(0, 10),
         ),
         customFreeShipping: (args.customFreeShipping ?? "") as "" | "0" | "1",
+        paused: args.paused ? 1 : 0,
         updatedAt: new Date(),
       };
       const existing = await db
@@ -11263,6 +11332,9 @@ export const Actions = {
         }
         // Formulário antigo (sem os campos do editor visual) não apaga
         // a página visual que o afiliado já montou na cópia dele.
+        if (args.paused === undefined) {
+          values.paused = found.paused ?? 0;
+        }
         if (args.customSubtitle === undefined) {
           values.customSubtitle = found.customSubtitle ?? "";
           values.customSubtitleEn = found.customSubtitleEn ?? "";
@@ -12275,7 +12347,7 @@ export const Actions = {
       const overrides = affiliateCode
         ? await loadAffiliateOverrides(ctx, affiliateCode)
         : new Map<string, AffiliateOverride>();
-      const applied = applyOverride(sellable, overrides.get(prod.slug));
+      const applied = applyOverride(sellable, activeOverride(overrides.get(prod.slug)));
       return {
         product: {
           slug: prod.slug,
@@ -12389,7 +12461,7 @@ export const Actions = {
       const products = sellable
         .filter((p) => p.basePriceCents > 0)
         .map((p) => {
-          const applied = applyOverride(p, overrides.get(p.slug));
+          const applied = applyOverride(p, activeOverride(overrides.get(p.slug)));
           const isMain = p.slug === MAIN_PRODUCT_SLUG;
           return {
             slug: p.slug,
@@ -12460,6 +12532,8 @@ export const Actions = {
           categorySlug: z.string(),
           categoryName: z.string(),
           marketReferenceCents: z.number(),
+          paused: z.boolean(),
+          inShowcase: z.boolean(),
           economics: economicsShape.nullable(),
         }),
       ),
@@ -12539,6 +12613,8 @@ export const Actions = {
           categoryName:
             categories.find((c) => c.slug === categorySlug)?.namePt ?? "",
           marketReferenceCents: p.compareAtCents,
+          paused: overrides.get(p.slug)?.paused ?? false,
+          inShowcase: overrides.has(p.slug),
           economics: eco
             ? {
                 commissionPercent:
