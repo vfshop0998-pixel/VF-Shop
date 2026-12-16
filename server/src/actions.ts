@@ -27,7 +27,7 @@ import { createHash } from "node:crypto";
 import { and, desc, eq } from "drizzle-orm";
 import * as schema from "./schema";
 import { REVIEWS_143, REVIEWS_143_SENTINEL } from "./reviews143";
-import { BULK_PRODUCTS, BULK_CATALOG_VERSION, BULK_BEFORE_AFTER_FIXES, type BulkProduct } from "./bulk-products";
+import { BULK_PRODUCTS, BULK_CATALOG_VERSION, BULK_BEFORE_AFTER_FIXES, BULK_PHOTO_FIXES, DUPLICATE_PRODUCTS_TO_UNPUBLISH, type BulkProduct } from "./bulk-products";
 import {
   buildOrderEmail,
   sendMailSmtp,
@@ -7807,6 +7807,10 @@ async function ensureBulkProductsSeeded(ctx: Ctx): Promise<void> {
         slug: schema.catalogProducts.slug,
         sortOrder: schema.catalogProducts.sortOrder,
         beforeAfter: schema.catalogProducts.beforeAfter,
+        photos: schema.catalogProducts.photos,
+        title: schema.catalogProducts.title,
+        sourceUrl: schema.catalogProducts.sourceUrl,
+        active: schema.catalogProducts.active,
       })
       .from(schema.catalogProducts);
     const existingSlugs = new Set(existing.map((r) => r.slug));
@@ -7835,6 +7839,44 @@ async function ensureBulkProductsSeeded(ctx: Ctx): Promise<void> {
             .set({ beforeAfter: fix.to ? JSON.stringify(fix.to) : "" })
             .where(eq(schema.catalogProducts.slug, fix.slug));
         }
+      }
+    }
+    // Versão 3 (2026-12-16): foto de capa do pet reordenada e
+    // duplicado clonado da escova despublicado, uma única vez e sem
+    // sobrescrever edição do dono (ver bulk-products.ts).
+    if (prevVersion >= 1 && prevVersion < 3) {
+      const bySlug = new Map(existing.map((r) => [r.slug, r]));
+      for (const fix of BULK_PHOTO_FIXES) {
+        const row = bySlug.get(fix.slug);
+        if (!row) continue;
+        let current: unknown = null;
+        try {
+          current = row.photos ? JSON.parse(row.photos) : null;
+        } catch {
+          current = null;
+        }
+        if (
+          Array.isArray(current) &&
+          current.length === fix.from.length &&
+          current.every((u, i) => u === fix.from[i])
+        ) {
+          await db
+            .update(schema.catalogProducts)
+            .set({ photos: JSON.stringify(fix.to) })
+            .where(eq(schema.catalogProducts.slug, fix.slug));
+        }
+      }
+      for (const dup of DUPLICATE_PRODUCTS_TO_UNPUBLISH) {
+        const row = bySlug.get(dup.slug);
+        if (!row || row.active !== 1) continue;
+        const looksLikeDuplicate =
+          row.title.includes(dup.titleIncludes) ||
+          (row.sourceUrl || "").toLowerCase().includes("scrubro");
+        if (!looksLikeDuplicate) continue;
+        await db
+          .update(schema.catalogProducts)
+          .set({ active: 0 })
+          .where(eq(schema.catalogProducts.slug, dup.slug));
       }
     }
     let nextSort = existing.reduce((m, r) => Math.max(m, r.sortOrder), 0);

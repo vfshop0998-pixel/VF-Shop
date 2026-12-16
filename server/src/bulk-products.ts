@@ -26,7 +26,7 @@ export type BulkProduct = {
   photos: string[];
   beforeAfter: { before: string; after: string } | null;
 };
-export const BULK_CATALOG_VERSION = 2;
+export const BULK_CATALOG_VERSION = 3;
 export const BULK_PRODUCTS: BulkProduct[] = [
  {
   "beforeAfter": {
@@ -814,9 +814,9 @@ export const BULK_PRODUCTS: BulkProduct[] = [
   "category": "pet",
   "compareAt": 89.9,
   "photos": [
-   "https://bd-live-21.slatic.net/kf/Se2a0b68296c348cbb4a609cfdb1fb4e3n.jpeg",
+   "https://i.ebayimg.com/images/g/wjcAAOSwmmBjT7MS/s-l1600.jpg",
    "https://i.pinimg.com/originals/8f/ff/e4/8fffe4a9a80f75bfb074f0e30f9690c9.jpg",
-   "https://i.ebayimg.com/images/g/wjcAAOSwmmBjT7MS/s-l1600.jpg"
+   "https://bd-live-21.slatic.net/kf/Se2a0b68296c348cbb4a609cfdb1fb4e3n.jpeg"
   ],
   "price": 49.9,
   "slug": "escova-removedora-de-pelos-para-pets",
@@ -1987,5 +1987,52 @@ export const BULK_BEFORE_AFTER_FIXES: Array<{
       after: "https://images.nexusapp.co/assets/90/db/a9/512845624.jpg",
     },
     to: null,
+  },
+];
+
+// Correções da versão 3 (2026-12-16, conferência da inicial):
+// 1) A foto de capa da escova removedora de pelos (CDN bd-live/slatic,
+//    a mais pesada das três) segurava o cartão no ícone de reserva na
+//    fileira "Ofertas para você". As três fotos são reais, do produto
+//    certo e carregam (verificado por URL em 16/12); a migração só
+//    reordena a galeria para a foto mais leve/rápida (eBay) virar a
+//    capa, e apenas quando o banco ainda guarda exatamente a galeria
+//    semeada — edição do dono nunca é sobrescrita.
+export const BULK_PHOTO_FIXES: Array<{
+  slug: string;
+  from: string[];
+  to: string[];
+}> = [
+  {
+    slug: "escova-removedora-de-pelos-para-pets",
+    from: [
+      "https://bd-live-21.slatic.net/kf/Se2a0b68296c348cbb4a609cfdb1fb4e3n.jpeg",
+      "https://i.pinimg.com/originals/8f/ff/e4/8fffe4a9a80f75bfb074f0e30f9690c9.jpg",
+      "https://i.ebayimg.com/images/g/wjcAAOSwmmBjT7MS/s-l1600.jpg",
+    ],
+    to: [
+      "https://i.ebayimg.com/images/g/wjcAAOSwmmBjT7MS/s-l1600.jpg",
+      "https://i.pinimg.com/originals/8f/ff/e4/8fffe4a9a80f75bfb074f0e30f9690c9.jpg",
+      "https://bd-live-21.slatic.net/kf/Se2a0b68296c348cbb4a609cfdb1fb4e3n.jpeg",
+    ],
+  },
+];
+
+// 2) Produto clonado da Scrubro ("9-in-1 Electric Cleaning Brush",
+//    US$ 69,95 convertido para R$ 349,75, 2 avaliações nota 1,0) ficou
+//    publicado no catálogo e aparecia na inicial ao lado da escova de
+//    verdade (R$ 129,90, 175 avaliações, #/escova), confundindo o
+//    cliente. A migração despublica esse duplicado UMA vez (marcador
+//    de versão): ele continua no Admin como rascunho/despublicado,
+//    nada é apagado, e se o dono republicar depois, a decisão dele
+//    fica. A página internacional da escova (US$ 25,98) e as 175
+//    avaliações dela não são tocadas.
+export const DUPLICATE_PRODUCTS_TO_UNPUBLISH: Array<{
+  slug: string;
+  titleIncludes: string;
+}> = [
+  {
+    slug: "scrubro-9-in-1-electric-cleaning-brush",
+    titleIncludes: "Electric Cleaning Brush",
   },
 ];
