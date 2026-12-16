@@ -96,6 +96,8 @@ UPDATE affiliates SET approved = 1 WHERE active = 1 AND approved = 0;
 ALTER TABLE affiliates ADD COLUMN IF NOT EXISTS meta_pixel_id text NOT NULL DEFAULT '';
 ALTER TABLE affiliates ADD COLUMN IF NOT EXISTS google_ads_id text NOT NULL DEFAULT '';
 ALTER TABLE affiliates ADD COLUMN IF NOT EXISTS tiktok_pixel_id text NOT NULL DEFAULT '';
+ALTER TABLE affiliates ADD COLUMN IF NOT EXISTS custom_logo_url text NOT NULL DEFAULT '';
+ALTER TABLE affiliates ADD COLUMN IF NOT EXISTS custom_store_name text NOT NULL DEFAULT '';
 -- Comissão do afiliado já paga pelo dono (0 = a receber, 1 = paga).
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS commission_paid integer NOT NULL DEFAULT 0;
 

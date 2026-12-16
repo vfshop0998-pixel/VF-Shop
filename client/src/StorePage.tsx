@@ -1053,7 +1053,7 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
       <header className="border-b border-[var(--border)] bg-[var(--surface)]">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3">
           <a href="#/" aria-label={t("common.homeAria")} className="flex items-center">
-            <Logo height={46} />
+            <Logo height={46} src={copy?.logoUrl} name={copy?.storeName} />
           </a>
           {/* Cabeçalho público limpo: só logo e Rastrear. As entradas de
               Vitrine, Afiliados e Ajustes/Admin ficam SOMENTE dentro do
@@ -1367,7 +1367,7 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
             {/* Vendedor/loja: quem vende, direto ao ponto. */}
             <p className="mt-4 flex items-center gap-1.5 text-sm">
               <BadgeCheck size={16} className="shrink-0 text-[var(--accent)]" />
-              <span className="text-[var(--dim)]">{withNoTranslate(t("store.soldBy", { name: "VF Shop" }), "VF Shop")}</span>
+              <span className="text-[var(--dim)]">{withNoTranslate(t("store.soldBy", { name: copy?.storeName || "VF Shop" }), copy?.storeName || "VF Shop")}</span>
             </p>
 
             <ul className="mt-5 space-y-2 text-sm">
@@ -1475,7 +1475,7 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
         </section>
       </main>
 
-      <Footer settings={settings} />
+      <Footer settings={settings} branding={copy ? { storeName: copy.storeName, logoUrl: copy.logoUrl } : undefined} />
 
       {/* Suporte no WhatsApp: sobe quando a barra inferior aparece */}
       <WhatsAppSupport lifted={barVisible} />

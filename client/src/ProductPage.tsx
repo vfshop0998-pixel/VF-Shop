@@ -375,7 +375,7 @@ export function ProductPage({
       <header className="border-b border-[var(--border)] bg-[var(--surface)]">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3">
           <a href="#/" aria-label={tr("common.homeAria")} className="flex items-center">
-            <Logo height={46} />
+            <Logo height={46} src={product?.logoUrl} name={product?.storeName} />
           </a>
           <nav className="flex items-center gap-1.5">
             <button
@@ -756,7 +756,7 @@ export function ProductPage({
                 {/* Vendedor/loja: quem vende, direto ao ponto. */}
                 <p className="mt-4 flex items-center gap-1.5 text-sm">
                   <BadgeCheck size={16} className="shrink-0 text-[var(--accent)]" />
-                  <span className="text-[var(--dim)]">{withNoTranslate(tr("store.soldBy", { name: "VF Shop" }), "VF Shop")}</span>
+                  <span className="text-[var(--dim)]">{withNoTranslate(tr("store.soldBy", { name: product?.storeName || "VF Shop" }), product?.storeName || "VF Shop")}</span>
                 </p>
 
                 <ul className="mt-5 space-y-2 text-sm">
@@ -915,7 +915,7 @@ export function ProductPage({
         )}
       </main>
 
-      <Footer settings={settings} />
+      <Footer settings={settings} branding={product ? { storeName: product.storeName, logoUrl: product.logoUrl } : undefined} />
 
       {/* Suporte no WhatsApp: sobe quando a barra inferior aparece */}
       <WhatsAppSupport lifted={barVisible} />

@@ -888,7 +888,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
       <header className="border-b border-[var(--border)] bg-[var(--surface)]">
         <div className="mx-auto flex max-w-3xl flex-col items-center px-4 pb-4 pt-3">
           <button type="button" onClick={() => requestExit("#/")} aria-label={tr("common.backToStoreAria")}>
-            <Logo height={48} />
+            <Logo height={48} src={catalogProduct?.logoUrl} name={catalogProduct?.storeName} />
           </button>
           <ol className="mt-3 flex w-full items-center" aria-label={tr("checkout.stepsAria")}>
             {steps.map((label, i) => {

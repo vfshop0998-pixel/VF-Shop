@@ -1029,6 +1029,22 @@ export const FIELDS = {
       "maxLength": 30
     }
   },
+  "saveAffiliateBranding": {
+    "code": {
+      "name": "code",
+      "minLength": 2,
+      "required": true,
+      "maxLength": 40
+    },
+    "customLogoUrl": {
+      "name": "customLogoUrl",
+      "maxLength": 2000
+    },
+    "customStoreName": {
+      "name": "customStoreName",
+      "maxLength": 60
+    }
+  },
   "importAffiliateProduct": {
     "code": {
       "name": "code",

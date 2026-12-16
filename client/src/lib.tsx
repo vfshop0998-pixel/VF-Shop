@@ -589,7 +589,13 @@ export function Stars({ value, size = 16 }: { value: number; size?: number }) {
   );
 }
 
-export function Logo({ height = 44 }: { height?: number }) {
+export function Logo({ height = 44, src, name }: { height?: number; src?: string; name?: string }) {
+  if (src) {
+    return <img src={resolveMedia(src)} alt={name || "Loja"} style={{ height, maxWidth: 220 }} className="w-auto object-contain" />;
+  }
+  if (name && name !== "VF Shop") {
+    return <span translate="no" className="notranslate font-display font-black text-[var(--accent)]" style={{ fontSize: Math.round(height * 0.52), lineHeight: 1.1 }}>{name}</span>;
+  }
   return (
     <img
       src={logoImg}
@@ -1594,7 +1600,7 @@ export function InstallAppButton({
   );
 }
 
-export function Footer({ settings }: { settings?: Settings } = {}) {
+export function Footer({ settings, branding }: { settings?: Settings; branding?: { storeName: string; logoUrl: string } } = {}) {
   const { t } = useLocale();
   const cnpj = settings?.footerCnpj?.trim() ?? "";
   const address = settings?.footerAddress?.trim() ?? "";
@@ -1603,8 +1609,11 @@ export function Footer({ settings }: { settings?: Settings } = {}) {
       className="mt-10 px-4 pb-10 pt-8 text-center text-white"
       style={{ background: "linear-gradient(180deg, #0b7ab8 0%, #07507e 78%, #064a75 100%)" }}
     >
+      {branding && (branding.logoUrl || branding.storeName !== "VF Shop") ? (
+        <div className="mb-4 flex justify-center rounded-2xl bg-white px-4 py-3"><Logo height={44} src={branding.logoUrl} name={branding.storeName} /></div>
+      ) : null}
       <p className="mx-auto max-w-xl text-sm leading-relaxed text-white/92">
-        © {t("footer.institutional")} | 2026 - {t("footer.rights").replace(/^© 2026 VF Shop\.?\s*/i, "")}
+        © {branding && branding.storeName !== "VF Shop" ? branding.storeName : t("footer.institutional")} | 2026 - {t("footer.rights").replace(/^© 2026 VF Shop\.?\s*/i, "")}
         {cnpj ? <> | CNPJ: {cnpj}</> : null}
         {address ? (
           <>

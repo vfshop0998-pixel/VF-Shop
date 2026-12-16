@@ -44,6 +44,7 @@ import { InstallAppButton, Logo, fmtBRL, resolveMedia } from "./lib";
 import { useLocale } from "./i18n";
 import { validateAdPixels, type AdPixels } from "./pixels";
 import {
+  SingleImageControl,
   VisualEditor,
   emptyVisualData,
   type VisualCaps,
@@ -596,6 +597,43 @@ function AffiliateProductEditor({
  * carregado. Os eventos do link dele (PageView e Purchase) vão para os
  * pixels dele; os de outros afiliados nunca se misturam.
  */
+/** Logomarca própria do afiliado: só nas páginas do link dele. */
+function AffiliateBrandingForm({ code, initialLogo, initialName }: { code: string; initialLogo: string; initialName: string }) {
+  const queryClient = useQueryClient();
+  const [logo, setLogo] = useState(initialLogo);
+  const [name, setName] = useState(initialName);
+  const [msg, setMsg] = useState("");
+  const save = useMutation({
+    mutationFn: () => api.saveAffiliateBranding({ code, customLogoUrl: logo.trim(), customStoreName: name.trim() }),
+    onSuccess: () => { setMsg("Salvo! Sua logomarca já aparece nas páginas do seu link."); void queryClient.invalidateQueries({ queryKey: ["affiliate-panel"] }); },
+    onError: (e) => setMsg(e instanceof Error ? e.message : "Erro ao salvar."),
+  });
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-center rounded-2xl border border-[var(--border)] bg-white px-4 py-4">
+        <Logo height={52} src={logo} name={name.trim() || "VF Shop"} />
+      </div>
+      <SingleImageControl upload={{ kind: "affiliate", code }} value={logo} onChange={setLogo} idPrefix="aff-logo" label="Sua logomarca" />
+      <div>
+        <label htmlFor="aff-store-name" className={affLabelCls}>Nome da sua loja (opcional)</label>
+        <input id="aff-store-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} placeholder="VF Shop" className={affInputCls} />
+        <p className="mt-1 text-xs text-[var(--dim)]">Aparece no cabeçalho, no rodapé e no “Vendido por” das páginas do seu link. Vazio = VF Shop.</p>
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="button" disabled={save.isPending} onClick={() => save.mutate()} className="font-display flex min-h-11 items-center gap-2 rounded-full bg-[var(--accent)] px-5 font-extrabold text-white disabled:opacity-50">
+          <Save size={16} /> {save.isPending ? "Salvando…" : "Salvar logomarca"}
+        </button>
+        {(logo || name) && (
+          <button type="button" onClick={() => { setLogo(""); setName(""); }} className="min-h-11 px-2 text-sm font-bold text-[var(--accent)] underline underline-offset-2">
+            Voltar para a logo VF Shop
+          </button>
+        )}
+      </div>
+      {msg && <p className="text-sm font-semibold text-emerald-700">{msg}</p>}
+    </div>
+  );
+}
+
 function AffiliatePixelsForm({
   code,
   initial,
@@ -1484,7 +1522,8 @@ type MaisScreen =
   | "importar"
   | "pixels"
   | "assistente"
-  | "financeiro";
+  | "financeiro"
+  | "logomarca";
 type Period = "hoje" | "ontem" | "mes" | "30d";
 
 const PERIODS: { id: Period; label: string }[] = [
@@ -2717,6 +2756,11 @@ export function AffiliatePage({ initialCode }: { initialCode: string }) {
                   action: () => setMaisScreen("importar"),
                 },
                 {
+                  icon: Store,
+                  label: "Minha logomarca",
+                  action: () => setMaisScreen("logomarca"),
+                },
+                {
                   icon: Target,
                   label: "Meus pixels",
                   action: () => setMaisScreen("pixels"),
@@ -2819,6 +2863,15 @@ export function AffiliatePage({ initialCode }: { initialCode: string }) {
                       commissionPercent={aff.commissionPercent}
                       feePercent={aff.feePercent}
                     />
+                  </div>
+                </div>
+              )}
+              {maisScreen === "logomarca" && (
+                <div className="rounded-3xl bg-[var(--surface)] p-5 shadow-sm">
+                  <h1 className="font-display text-xl font-black">Minha logomarca</h1>
+                  <p className="mt-1 text-sm text-[var(--dim)]">Coloque a sua logomarca no lugar da VF Shop nas páginas do seu link. A loja oficial e os outros afiliados não mudam.</p>
+                  <div className="mt-4">
+                    <AffiliateBrandingForm code={aff.code} initialLogo={aff.customLogoUrl} initialName={aff.customStoreName} />
                   </div>
                 </div>
               )}

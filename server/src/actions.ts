@@ -10514,6 +10514,8 @@ export const Actions = {
           // Pixels próprios do afiliado (Meta, Google Ads, TikTok) que
           // ele cola no painel dele; só valem no link dele.
           pixels: adPixelsSchema,
+          customLogoUrl: z.string(),
+          customStoreName: z.string(),
         })
         .nullable(),
       totals: z.object({
@@ -10865,6 +10867,8 @@ export const Actions = {
             googleAdsId: aff.googleAdsId,
             tiktokPixelId: aff.tiktokPixelId,
           },
+          customLogoUrl: aff.customLogoUrl ?? "",
+          customStoreName: aff.customStoreName ?? "",
         },
         totals: {
           salesCount: sales.length,
@@ -11049,6 +11053,22 @@ export const Actions = {
         .set(pixels)
         .where(eq(schema.affiliates.id, aff.id));
       return { ok: true };
+    },
+  }),
+
+  saveAffiliateBranding: defineAction({
+    description: "Salva a logomarca e o nome da loja do afiliado (só nas páginas do link dele; vazio volta para VF Shop). Só afiliado aprovado e ativo, com o código dele.",
+    request: z.object({ code: z.string().trim().min(2).max(40), customLogoUrl: z.string().trim().max(2000).default(""), customStoreName: z.string().trim().max(60).default("") }),
+    response: okResponse,
+    async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
+      const db = ctx.db<typeof schema>();
+      const code = args.code.trim().toUpperCase();
+      const rows = await db.select().from(schema.affiliates).where(eq(schema.affiliates.code, code)).limit(1);
+      const aff = rows[0];
+      if (!aff || aff.approved !== 1 || aff.active !== 1) throw new Error("Afiliado não encontrado, ainda não aprovado ou pausado.");
+      await db.update(schema.affiliates).set({ customLogoUrl: args.customLogoUrl.trim(), customStoreName: args.customStoreName.trim() }).where(eq(schema.affiliates.id, aff.id));
+      ctx.invalidateQueries();
+      return { ok: true as const };
     },
   }),
 
@@ -12692,6 +12712,8 @@ export const Actions = {
           commissionType: z.string(),
           commissionValue: z.number(),
           clearedFields: z.array(z.string()),
+          storeName: z.string(),
+          logoUrl: z.string(),
         })
         .nullable(),
     }),
@@ -12700,6 +12722,7 @@ export const Actions = {
       const db = ctx.db<typeof schema>();
       let affiliateCode = "";
       let commissionPercent = s.defaultCommissionPercent;
+      let branding = { storeName: "VF Shop", logoUrl: "" };
       if (args.refCode.trim()) {
         const aff = await db
           .select()
@@ -12711,6 +12734,7 @@ export const Actions = {
         if (aff[0] && aff[0].active === 1 && aff[0].approved === 1) {
           affiliateCode = aff[0].code;
           commissionPercent = aff[0].commissionPercent;
+          branding = { storeName: (aff[0].customStoreName ?? "").trim() || "VF Shop", logoUrl: (aff[0].customLogoUrl ?? "").trim() };
         }
       }
       // Produto importado PELO AFILIADO: só existe no link dele — sem
@@ -12771,6 +12795,8 @@ export const Actions = {
               commissionType: "percent",
               commissionValue: 0,
               clearedFields: [],
+              storeName: branding.storeName,
+              logoUrl: branding.logoUrl,
             },
           };
         }
@@ -12800,6 +12826,8 @@ export const Actions = {
           priceUsdCents: applied.priceUsdCents !== mainSellable.priceUsdCents ? applied.priceUsdCents : applied.customPriceCents != null && applied.customPriceCents > 0 ? 0 : mainSellable.priceUsdCents,
           compareAtUsdCents: applied.compareAtUsdCents, commissionType: "percent", commissionValue: 0,
           clearedFields: activeOverride(overrides.get(MAIN_PRODUCT_SLUG)) ? applied.clearedFields : [],
+          storeName: overrides.get(MAIN_PRODUCT_SLUG)?.paused ? "VF Shop" : branding.storeName,
+          logoUrl: overrides.get(MAIN_PRODUCT_SLUG)?.paused ? "" : branding.logoUrl,
         } };
       }
       const rows = await db
@@ -12863,6 +12891,8 @@ export const Actions = {
           commissionType: sellable.commissionType,
           commissionValue: sellable.commissionValue,
           clearedFields: activeOverride(overrides.get(prod.slug)) ? applied.clearedFields : [],
+          storeName: overrides.get(prod.slug)?.paused ? "VF Shop" : branding.storeName,
+          logoUrl: overrides.get(prod.slug)?.paused ? "" : branding.logoUrl,
         },
       };
     },

@@ -74,6 +74,9 @@ export const affiliates = pgTable("affiliates", {
   metaPixelId: text("meta_pixel_id").notNull().default(""),
   googleAdsId: text("google_ads_id").notNull().default(""),
   tiktokPixelId: text("tiktok_pixel_id").notNull().default(""),
+  // Logomarca própria do afiliado: só aparece nas páginas do link dele.
+  customLogoUrl: text("custom_logo_url").notNull().default(""),
+  customStoreName: text("custom_store_name").notNull().default(""),
   createdAt: timestamp("created_at", { mode: "date", withTimezone: true })
     .notNull()
     .defaultNow(),

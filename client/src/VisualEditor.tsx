@@ -416,7 +416,7 @@ function ImageAddControls({
 }
 
 /** Trocar uma imagem única: prévia + upload/link + remover. */
-function SingleImageControl({
+export function SingleImageControl({
   upload,
   value,
   onChange,
