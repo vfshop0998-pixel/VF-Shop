@@ -92,6 +92,9 @@ export const affiliates = pgTable("affiliates", {
   payoutBankType: text("payout_bank_type").notNull().default(""),
   payoutBankHolder: text("payout_bank_holder").notNull().default(""),
   payoutBankDocument: text("payout_bank_document").notNull().default(""),
+  // Clientes do afiliado (remarketing/venda assistida): 1 = pode ver
+  // contato de cliente que consentiu; dono desliga por afiliado.
+  customerAccess: integer("customer_access").notNull().default(1),
   createdAt: timestamp("created_at", { mode: "date", withTimezone: true })
     .notNull()
     .defaultNow(),
@@ -396,6 +399,10 @@ export const couponLeads = pgTable("coupon_leads", {
   name: text("name").notNull(),
   email: text("email").notNull(),
   whatsapp: text("whatsapp").notNull().default(""),
+  // Lead veio pelo link de um afiliado (?ref=) e consentiu contato
+  // comercial da loja/afiliado. Sem consentimento, contato mascarado.
+  affiliateCode: text("affiliate_code").notNull().default(""),
+  contactConsent: integer("contact_consent").notNull().default(0),
   createdAt: timestamp("created_at", { mode: "date", withTimezone: true })
     .notNull()
     .defaultNow(),
@@ -440,6 +447,8 @@ export const orders = pgTable("orders", {
   paymentMethod: text("payment_method").notNull(),
   paymentStatus: text("payment_status").notNull().default("aguardando"),
   affiliateCode: text("affiliate_code").notNull().default(""),
+  // Cliente consentiu contato da loja/afiliado sobre pedido/oferta.
+  contactConsent: integer("contact_consent").notNull().default(0),
   // Comissão do afiliado já paga pelo dono (0 = a receber, 1 = paga):
   // o dono marca no Admin, em Afiliados → vendas do afiliado, e o
   // afiliado acompanha no painel dele (a receber × já paga).
@@ -500,4 +509,29 @@ export const productClicks = pgTable("product_clicks", {
   lastClickAt: timestamp("last_click_at", { mode: "date", withTimezone: true })
     .notNull()
     .defaultNow(),
+});
+
+// Registro de acesso do afiliado a dados de cliente (LGPD): quem viu,
+// qual pedido/lead (sem telefone no registro) e o que fez.
+export const affiliateCustomerAccessLog = pgTable("affiliate_customer_access_log", {
+  id: serial("id").primaryKey(),
+  affiliateCode: text("affiliate_code").notNull(),
+  customerRef: text("customer_ref").notNull().default(""),
+  action: text("action").notNull().default("view"),
+  createdAt: timestamp("created_at", { mode: "date", withTimezone: true }).notNull().defaultNow(),
+});
+
+// Link de checkout assistido: token aleatório guardado só como hash,
+// expira em 72h e não carrega dado pessoal na URL. O cliente conclui
+// e paga ele mesmo no checkout oficial.
+export const assistedCheckoutLinks = pgTable("assisted_checkout_links", {
+  id: serial("id").primaryKey(),
+  tokenHash: text("token_hash").notNull().unique(),
+  affiliateCode: text("affiliate_code").notNull(),
+  orderCode: text("order_code").notNull().default(""),
+  productSlug: text("product_slug").notNull().default("escova"),
+  quantity: integer("quantity").notNull().default(1),
+  couponCode: text("coupon_code").notNull().default(""),
+  expiresAt: timestamp("expires_at", { mode: "date", withTimezone: true }).notNull(),
+  createdAt: timestamp("created_at", { mode: "date", withTimezone: true }).notNull().defaultNow(),
 });

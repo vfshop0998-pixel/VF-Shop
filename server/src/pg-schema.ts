@@ -381,6 +381,29 @@ CREATE TABLE IF NOT EXISTS product_clicks (
   clicks integer NOT NULL DEFAULT 0,
   last_click_at timestamptz NOT NULL DEFAULT now()
 );
+-- Clientes do afiliado com consentimento + checkout assistido (2026-12-16)
+ALTER TABLE affiliates ADD COLUMN IF NOT EXISTS customer_access integer NOT NULL DEFAULT 1;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS contact_consent integer NOT NULL DEFAULT 0;
+ALTER TABLE coupon_leads ADD COLUMN IF NOT EXISTS affiliate_code text NOT NULL DEFAULT '';
+ALTER TABLE coupon_leads ADD COLUMN IF NOT EXISTS contact_consent integer NOT NULL DEFAULT 0;
+CREATE TABLE IF NOT EXISTS affiliate_customer_access_log (
+  id serial PRIMARY KEY,
+  affiliate_code text NOT NULL,
+  customer_ref text NOT NULL DEFAULT '',
+  action text NOT NULL DEFAULT 'view',
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS assisted_checkout_links (
+  id serial PRIMARY KEY,
+  token_hash text NOT NULL UNIQUE,
+  affiliate_code text NOT NULL,
+  order_code text NOT NULL DEFAULT '',
+  product_slug text NOT NULL DEFAULT 'escova',
+  quantity integer NOT NULL DEFAULT 1,
+  coupon_code text NOT NULL DEFAULT '',
+  expires_at timestamptz NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
 `;
 
 export const PG_TABLES = [
@@ -397,4 +420,7 @@ export const PG_TABLES = [
   "push_config",
   "push_subscriptions",
   "product_clicks",
+  "affiliate_customer_access_log",
+  "assisted_checkout_links",
 ] as const;
+

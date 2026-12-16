@@ -1294,6 +1294,36 @@ function SettingsForm({ pin, initial }: { pin: string; initial: AdminSettings })
       </section>
 
       <section className={sectionCls}>
+        <h2 className={h2Cls}>Clientes do afiliado (remarketing)</h2>
+        <p className="mt-1 text-sm text-[var(--dim)]">
+          O afiliado vê só pedidos/leads do link dele. WhatsApp completo
+          só de cliente que autorizou contato no checkout/cadastro; sem
+          autorização fica mascarado. Nunca CPF, endereço completo ou
+          cartão. Acesso registrado na aba Afiliados.
+        </p>
+        <label className="mt-3 flex min-h-11 cursor-pointer items-center gap-2.5 text-sm font-semibold">
+          <input type="checkbox" checked={s.affiliateCustomerAccessEnabled !== false}
+            onChange={(e) => set("affiliateCustomerAccessEnabled", e.target.checked)}
+            className="h-5 w-5 accent-[#0b7ab8]" />
+          Liberar clientes para afiliados (geral)
+        </label>
+        <div className="mt-3 grid gap-3">
+          <div>
+            <label htmlFor="aff-cust-msg-pending" className={labelCls}>Mensagem WhatsApp — pagamento pendente</label>
+            <textarea id="aff-cust-msg-pending" rows={3} value={s.affiliateCustomerMsgPending ?? ""}
+              onChange={(e) => set("affiliateCustomerMsgPending", e.target.value)} className={inputCls} />
+          </div>
+          <div>
+            <label htmlFor="aff-cust-msg-lead" className={labelCls}>Mensagem WhatsApp — cadastro com cupom</label>
+            <textarea id="aff-cust-msg-lead" rows={3} value={s.affiliateCustomerMsgLead ?? ""}
+              onChange={(e) => set("affiliateCustomerMsgLead", e.target.value)} className={inputCls} />
+          </div>
+          <p className="text-xs text-[var(--dim)]">Variáveis: {"{nome}"}, {"{codigo}"}, {"{produto}"}, {"{valor}"} e {"{link}"} (link seguro de 72h).</p>
+        </div>
+        <p className="mt-3 text-sm text-[var(--dim)]">Depois de mexer, toque em salvar as configurações.</p>
+      </section>
+
+      <section className={sectionCls}>
         <h2 className={h2Cls}>Categorias da loja (nichos)</h2>
         <p className="mt-1 text-sm text-[var(--dim)]">
           A loja grande mostra estas categorias na página inicial. Produto
@@ -3389,6 +3419,15 @@ function AffiliatesPanel({ pin }: { pin: string }) {
     },
     onError: (e) => setMsg(e instanceof Error ? e.message : "Erro ao salvar afiliado."),
   });
+  const toggleCustomers = useMutation({
+    mutationFn: (a: AffiliateAdmin) =>
+      api.setAffiliateCustomerAccess({ pin, id: a.id, enabled: !a.customerAccess }),
+    onSuccess: () => {
+      setMsg("Acesso a clientes atualizado para o afiliado.");
+      void queryClient.invalidateQueries({ queryKey: ["admin-affiliates"] });
+    },
+    onError: (e) => setMsg(e instanceof Error ? e.message : "Erro ao atualizar acesso."),
+  });
   const del = useMutation({
     mutationFn: (id: number) => api.deleteAffiliate({ pin, id }),
     onSuccess: () => {
@@ -3618,12 +3657,32 @@ function AffiliatesPanel({ pin }: { pin: string }) {
                   tráfego pago. Painel do afiliado: endereço da loja + <strong>#/afiliado/{a.code}</strong>.
                 </p>
               )}
+              {!a.pending && (
+                <button
+                  type="button"
+                  disabled={toggleCustomers.isPending}
+                  onClick={() => toggleCustomers.mutate(a)}
+                  className="mt-2 min-h-10 rounded-full border-2 border-[var(--accent)] px-3.5 text-sm font-bold text-[var(--accent)] disabled:opacity-50"
+                >
+                  Clientes do afiliado: {a.customerAccess ? "ligado (toque para desligar)" : "desligado (toque para ligar)"}
+                </button>
+              )}
               {!a.pending && a.salesCount > 0 && (
                 <AffiliateSalesAdmin pin={pin} affiliate={a} />
               )}
             </article>
           ))}
         </div>
+        {(list.data?.customerAccessLog?.length ?? 0) > 0 && (
+          <div className="mt-5">
+            <h3 className="font-display font-extrabold">Acessos recentes a clientes</h3>
+            <ul className="mt-2 space-y-1 text-sm text-[var(--dim)]">
+              {list.data?.customerAccessLog.map((l, i) => (
+                <li key={i}>{new Date(l.createdAt).toLocaleString("pt-BR")} · afiliado {l.affiliateCode} · {l.action === "assisted_link" ? `gerou link assistido (${l.customerRef})` : "viu lista de clientes"}</li>
+              ))}
+            </ul>
+          </div>
+        )}
       </section>
     </div>
   );

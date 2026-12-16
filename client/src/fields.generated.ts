@@ -182,6 +182,9 @@ export const FIELDS = {
     "customerIp": {
       "name": "customerIp",
       "maxLength": 60
+    },
+    "contactConsent": {
+      "name": "contactConsent"
     }
   },
   "lookupOrder": {
@@ -744,6 +747,17 @@ export const FIELDS = {
       "whatsappWelcomeMessage": {
         "name": "whatsappWelcomeMessage",
         "maxLength": 500
+      },
+      "affiliateCustomerAccessEnabled": {
+        "name": "affiliateCustomerAccessEnabled"
+      },
+      "affiliateCustomerMsgPending": {
+        "name": "affiliateCustomerMsgPending",
+        "maxLength": 600
+      },
+      "affiliateCustomerMsgLead": {
+        "name": "affiliateCustomerMsgLead",
+        "maxLength": 600
       },
       "mpPublicKey": {
         "name": "mpPublicKey",
@@ -1986,6 +2000,57 @@ export const FIELDS = {
       "required": true
     }
   },
+  "getAffiliateCustomers": {
+    "code": {
+      "name": "code",
+      "minLength": 2,
+      "required": true,
+      "maxLength": 40
+    }
+  },
+  "createAssistedCheckoutLink": {
+    "code": {
+      "name": "code",
+      "minLength": 2,
+      "required": true,
+      "maxLength": 40
+    },
+    "kind": {
+      "name": "kind"
+    },
+    "ref": {
+      "name": "ref",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 60
+    }
+  },
+  "resolveAssistedCheckoutLink": {
+    "token": {
+      "name": "token",
+      "minLength": 10,
+      "required": true,
+      "maxLength": 80
+    }
+  },
+  "setAffiliateCustomerAccess": {
+    "pin": {
+      "name": "pin",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 40
+    },
+    "id": {
+      "name": "id",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "enabled": {
+      "name": "enabled"
+    }
+  },
   "registerCouponLead": {
     "name": {
       "name": "name",
@@ -2002,6 +2067,13 @@ export const FIELDS = {
     "whatsapp": {
       "name": "whatsapp",
       "maxLength": 30
+    },
+    "affiliateCode": {
+      "name": "affiliateCode",
+      "maxLength": 40
+    },
+    "contactConsent": {
+      "name": "contactConsent"
     }
   },
   "setAffiliateCommission": {

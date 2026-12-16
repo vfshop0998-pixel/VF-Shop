@@ -4,6 +4,7 @@ import { api } from "./api";
 import { StorePage } from "./StorePage";
 import { CategoryPage, HomePage } from "./HomePage";
 import { CheckoutPage } from "./CheckoutPage";
+import { AssistedPage } from "./AssistedPage";
 import { LookupPage, OrderPage } from "./Tracking";
 import { AdminPage } from "./AdminPage";
 import { AffiliatePage } from "./AffiliatePage";
@@ -169,6 +170,9 @@ export function App() {
         route.slice("#/produto/".length),
       ).split(/[?&]/)[0] ?? "";
       content = <ProductPage slug={slug} settings={settings} />;
+    } else if (route.startsWith("#/assistido/")) {
+      const token = decodeURIComponent(route.slice("#/assistido/".length)).split(/[?&]/)[0] ?? "";
+      content = <AssistedPage token={token} />;
     } else if (route.startsWith("#/checkout")) {
       content = <CheckoutPage settings={settings} />;
     } else if (route.startsWith("#/rastrear")) {

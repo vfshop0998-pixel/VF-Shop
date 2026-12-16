@@ -2134,6 +2134,125 @@ function AffiliateFinancePanel({ aff }: { aff: NonNullable<PanelData["affiliate"
   );
 }
 
+
+/** Clientes do afiliado: só pedidos/leads do link dele. WhatsApp
+ * completo só com consentimento do cliente; sem consentimento fica
+ * mascarado. Link assistido expira em 72h e o cliente paga ele mesmo. */
+function AffiliateCustomers({ code }: { code: string }) {
+  const [msg, setMsg] = useState("");
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const q = useQuery({
+    queryKey: ["affiliate-customers", code],
+    queryFn: () => api.getAffiliateCustomers({ code }),
+  });
+  const customers = q.data?.customers ?? [];
+  const fill = (tpl: string, c: (typeof customers)[number], link: string) =>
+    tpl
+      .replaceAll("{nome}", c.name.split(" ")[0] || c.name)
+      .replaceAll("{codigo}", c.ref)
+      .replaceAll("{produto}", c.productTitle)
+      .replaceAll("{valor}", c.totalCents ? fmtBRL(c.totalCents) : "")
+      .replaceAll("{link}", link);
+  const assisted = async (c: (typeof customers)[number]) => {
+    try {
+      const r = await api.createAssistedCheckoutLink({ code, kind: c.kind, ref: c.ref });
+      const link = `${window.location.origin}/${r.path}`;
+      const tpl = c.kind === "pedido" ? (q.data?.messagePending ?? "") : (q.data?.messageLead ?? "");
+      const text = drafts[c.ref] ?? fill(tpl, c, link);
+      const finalText = text.includes(link) ? text : `${text}\n${link}`;
+      await copyText(finalText);
+      setMsg(`Link assistido de ${c.name} criado (vale 72h) e mensagem copiada. Toque em Chamar no WhatsApp e cole, ou envie a mensagem copiada.`);
+      return { link, finalText };
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : "Não consegui gerar o link.");
+      return null;
+    }
+  };
+  return (
+    <section aria-label="Clientes do afiliado" className="mt-6 rounded-3xl bg-[var(--surface)] p-4 shadow-sm">
+      <h2 className="font-display text-xl font-black">Meus clientes</h2>
+      <p className="mt-1 text-sm text-[var(--dim)]">
+        Só quem comprou ou se cadastrou pelo seu link. WhatsApp aparece
+        só de quem autorizou contato; sem autorização fica mascarado.
+        Nunca peça cartão, CPF completo ou senha: o cliente finaliza e
+        paga ele mesmo pelo link seguro.
+      </p>
+      {msg && <p className="mt-2 rounded-xl bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800">{msg}</p>}
+      {q.isPending ? (
+        <p className="py-4 text-sm text-[var(--dim)]">Carregando clientes…</p>
+      ) : !q.data?.enabled ? (
+        <p className="mt-3 rounded-xl bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800">
+          Recurso de clientes desligado no momento. Fale com a VF Shop para liberar.
+        </p>
+      ) : customers.length === 0 ? (
+        <p className="py-4 text-sm text-[var(--dim)]">
+          Nenhum cliente ainda. Quando alguém comprar ou se cadastrar pelo seu link, aparece aqui.
+        </p>
+      ) : (
+        <ul className="mt-3 space-y-3">
+          {customers.map((c) => {
+            const tpl = c.kind === "pedido" ? (q.data?.messagePending ?? "") : (q.data?.messageLead ?? "");
+            const draft = drafts[c.ref] ?? fill(tpl, c, "{link}");
+            return (
+              <li key={`${c.kind}-${c.ref}`} className="rounded-2xl border border-[var(--border)] p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-bold">{c.name}</p>
+                  <span className="rounded-full bg-[var(--space-surface-alt)] px-2.5 py-1 text-xs font-extrabold">
+                    {c.kind === "pedido" ? c.ref : "Cadastro com cupom"}
+                  </span>
+                </div>
+                <p className="mt-0.5 text-sm text-[var(--dim)]">
+                  {c.productTitle}{c.totalCents ? ` · ${fmtBRL(c.totalCents)}` : ""}
+                  {c.city ? ` · ${c.neighborhood ? `${c.neighborhood}, ` : ""}${c.city}/${c.uf}` : ""}
+                  {c.kind === "pedido" ? ` · ${c.paymentStatus === "aprovado" ? "pago" : "aguardando pagamento"}` : ""}
+                </p>
+                <p className="mt-1 text-sm font-semibold">
+                  WhatsApp: {c.whatsapp ? c.whatsapp : `${c.whatsappMasked} (sem autorização de contato)`}
+                </p>
+                {c.whatsapp && (
+                  <>
+                    <label className="mt-2 block text-xs font-bold text-[var(--dim)]">
+                      Mensagem pronta (pode editar; o link seguro entra ao gerar)
+                      <textarea
+                        value={draft}
+                        onChange={(e) => setDrafts((d) => ({ ...d, [c.ref]: e.target.value }))}
+                        rows={4}
+                        className="mt-1 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm font-normal text-[var(--text)] outline-none focus:border-[var(--accent)]"
+                      />
+                    </label>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const r = await assisted(c);
+                          if (r) {
+                            const phone = c.whatsapp.startsWith("55") ? c.whatsapp : `55${c.whatsapp}`;
+                            window.open(`https://wa.me/${phone}?text=${encodeURIComponent(r.finalText)}`, "_blank");
+                          }
+                        }}
+                        className="flex min-h-11 items-center rounded-full bg-emerald-600 px-4 text-sm font-extrabold text-white"
+                      >
+                        Chamar no WhatsApp
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void assisted(c)}
+                        className="flex min-h-11 items-center rounded-full border-2 border-[var(--accent)] px-4 text-sm font-extrabold text-[var(--accent)]"
+                      >
+                        Enviar link para finalizar
+                      </button>
+                    </div>
+                  </>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 export function AffiliatePage({ initialCode }: { initialCode: string }) {
   const { t, dateTime } = useLocale();
   const queryClient = useQueryClient();
@@ -2805,6 +2924,10 @@ export function AffiliatePage({ initialCode }: { initialCode: string }) {
               </ul>
             )}
           </section>
+        )}
+
+        {aff && data && !detail && tab === "pedidos" && (
+          <AffiliateCustomers code={aff.code} />
         )}
 
         {aff && data && !detail && tab === "vitrine" && (

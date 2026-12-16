@@ -229,6 +229,7 @@ export function WelcomePopup({
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [whatsapp, setWhatsapp] = useState("");
+  const [contactConsent, setContactConsent] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState(false);
   const [couponCode, setCouponCode] = useState(SIGNUP_COUPON_CODE);
@@ -262,7 +263,11 @@ export function WelcomePopup({
 
   const register = useMutation({
     mutationFn: () =>
-      api.registerCouponLead({ name: name.trim(), email: email.trim(), whatsapp: whatsapp.trim() }),
+      api.registerCouponLead({
+        name: name.trim(), email: email.trim(), whatsapp: whatsapp.trim(),
+        affiliateCode: (() => { try { return localStorage.getItem("vf-ref") ?? ""; } catch { return ""; } })(),
+        contactConsent,
+      }),
     onSuccess: (r) => {
       trackLead(pixels);
       markWelcomePopup("registered");
@@ -363,6 +368,10 @@ export function WelcomePopup({
               />
             </label>
           </div>
+          <label className="mt-3 flex cursor-pointer items-start gap-2 text-xs leading-snug text-[var(--dim)]">
+            <input type="checkbox" checked={contactConsent} onChange={(e) => setContactConsent(e.target.checked)} className="mt-0.5 h-4 w-4 shrink-0 accent-[#0b7ab8]" />
+            <span>Quero receber ofertas e ajuda para finalizar pelo WhatsApp/e-mail da VF Shop e do afiliado que me indicou. Opcional.</span>
+          </label>
           {error && (
             <p role="alert" className="mt-3 rounded-xl bg-red-50 px-3 py-2 text-sm font-semibold text-red-700">
               {error}

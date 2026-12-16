@@ -438,6 +438,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
   const [email, setEmail] = useState("");
   const [cpf, setCpf] = useState("");
   const [phone, setPhone] = useState("");
+  const [contactConsent, setContactConsent] = useState(false);
   // Step 2
   const [cep, setCep] = useState("");
   const [street, setStreet] = useState("");
@@ -738,6 +739,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
         // cartão) — [] quando não há cartão no Brasil.
         cardPayments,
         customerIp,
+        contactConsent,
       }),
     onSuccess: (r) => {
       sessionStorage.removeItem("vf-qty");
@@ -1329,6 +1331,10 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
                 </div>
               </div>
             </div>
+            <label className="mt-4 flex cursor-pointer items-start gap-2.5 rounded-xl bg-[var(--space-surface-alt)] p-3 text-sm">
+              <input type="checkbox" checked={contactConsent} onChange={(e) => setContactConsent(e.target.checked)} className="mt-0.5 h-5 w-5 shrink-0 accent-[#0b7ab8]" />
+              <span>Quero receber contato da VF Shop{refCode ? " e do afiliado que me indicou" : ""} sobre meu pedido e ofertas pelo WhatsApp/e-mail. Opcional: desmarcado, a compra continua igual e ninguém recebe meu WhatsApp para marketing.</span>
+            </label>
             <div className="mt-6 flex gap-2.5">
               <button
                 type="button"

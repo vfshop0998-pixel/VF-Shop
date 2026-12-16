@@ -443,6 +443,12 @@ const settingsSchema = z.object({
   // mensagem de boas-vindas do botão de suporte é pública.
   whatsappTemplates: z.array(whatsappTemplate).max(30).default(DEFAULT_WHATSAPP_TEMPLATES),
   whatsappWelcomeMessage: z.string().max(500).default(DEFAULT_WHATSAPP_WELCOME),
+  // Clientes do afiliado: interruptor geral do dono + modelos de
+  // mensagem de WhatsApp do afiliado (editáveis no Admin). Não vão
+  // para o cliente público.
+  affiliateCustomerAccessEnabled: z.boolean().default(true),
+  affiliateCustomerMsgPending: z.string().max(600).default("Olá, {nome}! Aqui é da VF Shop. Vi que seu pedido {codigo} de {produto} ({valor}) ficou aguardando pagamento. Quer ajuda para finalizar? É só abrir este link seguro e concluir no seu celular: {link} Se já pagou, desconsidere. Para não receber mais mensagens, responda SAIR."),
+  affiliateCustomerMsgLead: z.string().max(600).default("Olá, {nome}! Aqui é da VF Shop. Você se cadastrou e ganhou cupom. Quer ajuda para escolher e finalizar sua compra? Abra este link seguro e conclua no seu celular: {link} Para não receber mais mensagens, responda SAIR."),
 });
 
 type StoreSettings = z.infer<typeof settingsSchema> & {
@@ -652,6 +658,9 @@ const DEFAULT_SETTINGS: StoreSettings = {
   cjReviewsLastAutoImportAt: 0,
   whatsappTemplates: DEFAULT_WHATSAPP_TEMPLATES.map((t) => ({ ...t })),
   whatsappWelcomeMessage: DEFAULT_WHATSAPP_WELCOME,
+  affiliateCustomerAccessEnabled: true,
+  affiliateCustomerMsgPending: "Olá, {nome}! Aqui é da VF Shop. Vi que seu pedido {codigo} de {produto} ({valor}) ficou aguardando pagamento. Quer ajuda para finalizar? É só abrir este link seguro e concluir no seu celular: {link} Se já pagou, desconsidere. Para não receber mais mensagens, responda SAIR.",
+  affiliateCustomerMsgLead: "Olá, {nome}! Aqui é da VF Shop. Você se cadastrou e ganhou cupom. Quer ajuda para escolher e finalizar sua compra? Abra este link seguro e conclua no seu celular: {link} Para não receber mais mensagens, responda SAIR.",
   adminPin: "1234",
   mpPublicKey: "",
   mpAccessToken: "",
@@ -1967,7 +1976,7 @@ async function createPayment(
 // Response shapes
 // ---------------------------------------------------------------------------
 
-const publicSettings = settingsSchema.omit({ whatsappTemplates: true }).extend({
+const publicSettings = settingsSchema.omit({ whatsappTemplates: true, affiliateCustomerAccessEnabled: true, affiliateCustomerMsgPending: true, affiliateCustomerMsgLead: true }).extend({
   mpConfigured: z.boolean(),
   paypalConfigured: z.boolean(),
   brGateway: z.enum(["mercadopago", "appmax"]),
@@ -2314,6 +2323,7 @@ const affiliateAdminShape = z.object({
   // foi aprovado pelo Flavio no Admin. Pendente aparece como "Pendente"
   // na lista; ativo/pausado são os já aprovados.
   pending: z.boolean(),
+  customerAccess: z.boolean(),
   salesCount: z.number(),
   revenueCents: z.number(),
   commissionCents: z.number(),
@@ -8764,6 +8774,9 @@ export const Actions = {
         emailSmtpUser: _emailUser,
         emailSmtpPass: _emailPass,
         whatsappTemplates: _whatsappTemplates,
+        affiliateCustomerAccessEnabled: _affCustEnabled,
+        affiliateCustomerMsgPending: _affCustMsgP,
+        affiliateCustomerMsgLead: _affCustMsgL,
         appmaxEnabled: _amEnabled,
         appmaxClientId: _amClientId,
         appmaxClientSecret: _amSecret,
@@ -8783,7 +8796,7 @@ export const Actions = {
       void _emailPort;
       void _emailUser;
       void _emailPass;
-      void _whatsappTemplates;
+      void _whatsappTemplates; void _affCustEnabled; void _affCustMsgP; void _affCustMsgL;
       void _amEnabled; void _amClientId; void _amSecret; void _amWebhook;
       // Personalização do afiliado (oferta/ledzinho/botões dele):
       // só com ref válido de afiliado aprovado; sem edição dele,
@@ -8986,6 +8999,9 @@ export const Actions = {
       currency: z.enum(["BRL", "USD", "EUR"]).default("BRL"),
       // IP do cliente coletado pelo Appmax JS (obrigatório na Appmax).
       customerIp: z.string().trim().max(60).default(""),
+      // Consentimento opcional de contato comercial (loja/afiliado)
+      // sobre pedido/oferta. Não trava a compra se desmarcado.
+      contactConsent: z.boolean().default(false),
     }),
     response: z.object({ order: orderShape }),
     async handler(ctx, args) {
@@ -9606,6 +9622,7 @@ export const Actions = {
           paymentStatus,
           paymentInfo,
           affiliateCode: affiliateUsed,
+          contactConsent: args.contactConsent ? 1 : 0,
           market,
           locale: orderLocale,
           currency: orderCurrency,
@@ -12991,7 +13008,13 @@ export const Actions = {
     description:
       "Lists all affiliates with clicks, sales, revenue and commission totals for the Admin panel (PIN required).",
     request: z.object({ pin: z.string().min(1).max(40) }),
-    response: z.object({ affiliates: z.array(affiliateAdminShape), defaultCommissionPercent: z.number() }),
+    response: z.object({
+      affiliates: z.array(affiliateAdminShape),
+      defaultCommissionPercent: z.number(),
+      customerAccessLog: z.array(z.object({
+        affiliateCode: z.string(), customerRef: z.string(), action: z.string(), createdAt: z.string(),
+      })),
+    }),
     async handler(ctx, args) {
       const s = await loadSettings(ctx);
       assertAdmin(s, args.pin);
@@ -13059,6 +13082,7 @@ export const Actions = {
           clicks: a.clicks,
           active: a.active === 1,
           pending: a.approved !== 1,
+          customerAccess: a.customerAccess === 1,
           salesCount: st.count,
           revenueCents: st.revenue,
           commissionCents: st.commission,
@@ -13067,7 +13091,16 @@ export const Actions = {
           createdAt: a.createdAt.toISOString(),
         };
       };
-      return { affiliates: affs.map(toAdmin), defaultCommissionPercent: s.defaultCommissionPercent };
+      const logRows = await db.select().from(schema.affiliateCustomerAccessLog)
+        .orderBy(desc(schema.affiliateCustomerAccessLog.id)).limit(50);
+      return {
+        affiliates: affs.map(toAdmin),
+        defaultCommissionPercent: s.defaultCommissionPercent,
+        customerAccessLog: logRows.map((l) => ({
+          affiliateCode: l.affiliateCode, customerRef: l.customerRef,
+          action: l.action, createdAt: l.createdAt.toISOString(),
+        })),
+      };
     },
   }),
 
@@ -13129,6 +13162,190 @@ export const Actions = {
     },
   }),
 
+  getAffiliateCustomers: defineAction({
+    description:
+      "Clientes do afiliado aprovado (pedidos e leads creditados ao link dele) para remarketing/venda assistida. WhatsApp completo só com consentimento do cliente e recurso ligado pelo dono; sem consentimento vai mascarado. Nunca CPF, endereço completo ou e-mail completo. Acesso registrado.",
+    request: z.object({ code: z.string().trim().min(2).max(40) }),
+    response: z.object({
+      enabled: z.boolean(),
+      messagePending: z.string(),
+      messageLead: z.string(),
+      customers: z.array(z.object({
+        kind: z.enum(["pedido", "lead"]),
+        ref: z.string(),
+        name: z.string(),
+        productTitle: z.string(),
+        productSlug: z.string(),
+        totalCents: z.number(),
+        status: z.string(),
+        paymentStatus: z.string(),
+        city: z.string(),
+        uf: z.string(),
+        neighborhood: z.string(),
+        consent: z.boolean(),
+        whatsapp: z.string(),
+        whatsappMasked: z.string(),
+        createdAt: z.string(),
+      })),
+    }),
+    async handler(ctx, args) {
+      const s = await loadSettings(ctx);
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.affiliates)
+        .where(eq(schema.affiliates.code, args.code.trim().toUpperCase())).limit(1);
+      const aff = rows[0];
+      const enabled = Boolean(aff && aff.approved === 1 && aff.active === 1 && aff.customerAccess === 1 && s.affiliateCustomerAccessEnabled);
+      if (!aff || aff.approved !== 1) {
+        return { enabled: false, messagePending: "", messageLead: "", customers: [] };
+      }
+      const maskPhone = (v: string) => {
+        const d = v.replace(/\D/g, "");
+        return d.length >= 4 ? `(••) •••••-${d.slice(-4)}` : "•••";
+      };
+      const orderRows = await db.select().from(schema.orders)
+        .where(eq(schema.orders.affiliateCode, aff.code))
+        .orderBy(desc(schema.orders.id)).limit(200);
+      const leadRows = await db.select().from(schema.couponLeads)
+        .where(eq(schema.couponLeads.affiliateCode, aff.code))
+        .orderBy(desc(schema.couponLeads.id)).limit(200);
+      const customers = [
+        ...orderRows.map((o) => ({
+          kind: "pedido" as const, ref: o.code, name: o.customerName,
+          productTitle: o.productTitle, productSlug: o.productSlug,
+          totalCents: o.totalCents, status: o.status, paymentStatus: o.paymentStatus,
+          city: o.city, uf: o.uf, neighborhood: o.neighborhood,
+          consent: o.contactConsent === 1,
+          whatsapp: enabled && o.contactConsent === 1 ? o.phone.replace(/\D/g, "") : "",
+          whatsappMasked: maskPhone(o.phone),
+          createdAt: o.createdAt.toISOString(),
+        })),
+        ...leadRows.map((l) => ({
+          kind: "lead" as const, ref: `lead-${l.id}`, name: l.name,
+          productTitle: "Cadastro com cupom", productSlug: "escova",
+          totalCents: 0, status: "lead", paymentStatus: "",
+          city: "", uf: "", neighborhood: "",
+          consent: l.contactConsent === 1,
+          whatsapp: enabled && l.contactConsent === 1 ? l.whatsapp.replace(/\D/g, "") : "",
+          whatsappMasked: maskPhone(l.whatsapp),
+          createdAt: l.createdAt.toISOString(),
+        })),
+      ].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      if (enabled && customers.some((c) => c.whatsapp)) {
+        await db.insert(schema.affiliateCustomerAccessLog).values({
+          affiliateCode: aff.code, customerRef: "lista", action: "view_customers",
+        });
+      }
+      return {
+        enabled,
+        messagePending: s.affiliateCustomerMsgPending,
+        messageLead: s.affiliateCustomerMsgLead,
+        customers,
+      };
+    },
+  }),
+
+  createAssistedCheckoutLink: defineAction({
+    description:
+      "Gera link seguro de checkout assistido (72h, sem dado pessoal na URL) para cliente do afiliado concluir e pagar ele mesmo. Só pedido/lead do próprio afiliado e com consentimento.",
+    request: z.object({
+      code: z.string().trim().min(2).max(40),
+      kind: z.enum(["pedido", "lead"]),
+      ref: z.string().trim().min(1).max(60),
+    }),
+    response: z.object({ path: z.string(), expiresAt: z.string() }),
+    async handler(ctx, args) {
+      const s = await loadSettings(ctx);
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.affiliates)
+        .where(eq(schema.affiliates.code, args.code.trim().toUpperCase())).limit(1);
+      const aff = rows[0];
+      if (!aff || aff.approved !== 1 || aff.active !== 1 || aff.customerAccess !== 1 || !s.affiliateCustomerAccessEnabled) {
+        throw new Error("Recurso de clientes desligado para este afiliado.");
+      }
+      let orderCode = "";
+      let productSlug = "escova";
+      let quantity = 1;
+      let couponCode = "";
+      if (args.kind === "pedido") {
+        const found = await db.select().from(schema.orders)
+          .where(eq(schema.orders.code, args.ref)).limit(1);
+        const o = found[0];
+        if (!o || o.affiliateCode !== aff.code) throw new Error("Pedido não encontrado para este afiliado.");
+        if (o.contactConsent !== 1) throw new Error("Cliente não consentiu contato comercial.");
+        orderCode = o.code; productSlug = o.productSlug; quantity = o.quantity; couponCode = o.couponCode;
+      } else {
+        const id = Number(args.ref.replace("lead-", ""));
+        const found = await db.select().from(schema.couponLeads)
+          .where(eq(schema.couponLeads.id, id)).limit(1);
+        const l = found[0];
+        if (!l || l.affiliateCode !== aff.code) throw new Error("Lead não encontrado para este afiliado.");
+        if (l.contactConsent !== 1) throw new Error("Cliente não consentiu contato comercial.");
+        couponCode = SIGNUP_COUPON_CODE;
+      }
+      const token = Array.from({ length: 32 }, () =>
+        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"[Math.floor(Math.random() * 62)],
+      ).join("");
+      const tokenHash = createHash("sha256").update(token).digest("hex");
+      const expiresAt = new Date(Date.now() + 72 * 60 * 60 * 1000);
+      await db.insert(schema.assistedCheckoutLinks).values({
+        tokenHash, affiliateCode: aff.code, orderCode, productSlug, quantity, couponCode, expiresAt,
+      });
+      await db.insert(schema.affiliateCustomerAccessLog).values({
+        affiliateCode: aff.code, customerRef: args.ref, action: "assisted_link",
+      });
+      return { path: `#/assistido/${token}`, expiresAt: expiresAt.toISOString() };
+    },
+  }),
+
+  resolveAssistedCheckoutLink: defineAction({
+    description:
+      "Resolve link de checkout assistido válido (sem dado pessoal): produto, quantidade, cupom e afiliado para o cliente concluir no checkout oficial.",
+    request: z.object({ token: z.string().trim().min(10).max(80) }),
+    response: z.object({
+      ok: z.boolean(),
+      orderCode: z.string(),
+      productSlug: z.string(),
+      quantity: z.number(),
+      couponCode: z.string(),
+      affiliateCode: z.string(),
+    }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const tokenHash = createHash("sha256").update(args.token).digest("hex");
+      const rows = await db.select().from(schema.assistedCheckoutLinks)
+        .where(eq(schema.assistedCheckoutLinks.tokenHash, tokenHash)).limit(1);
+      const link = rows[0];
+      if (!link || link.expiresAt.getTime() < Date.now()) {
+        return { ok: false, orderCode: "", productSlug: "escova", quantity: 1, couponCode: "", affiliateCode: "" };
+      }
+      return {
+        ok: true, orderCode: link.orderCode, productSlug: link.productSlug,
+        quantity: link.quantity, couponCode: link.couponCode, affiliateCode: link.affiliateCode,
+      };
+    },
+  }),
+
+  setAffiliateCustomerAccess: defineAction({
+    description:
+      "Liga/desliga clientes do afiliado por afiliado (PIN required). Desligado, ele não vê WhatsApp nem gera link assistido.",
+    request: z.object({
+      pin: z.string().min(1).max(40),
+      id: z.number().int().positive(),
+      enabled: z.boolean(),
+    }),
+    response: z.object({ ok: z.literal(true) }),
+    async handler(ctx, args) {
+      const s = await loadSettings(ctx);
+      assertAdmin(s, args.pin);
+      const db = ctx.db<typeof schema>();
+      await db.update(schema.affiliates)
+        .set({ customerAccess: args.enabled ? 1 : 0 })
+        .where(eq(schema.affiliates.id, args.id));
+      ctx.invalidateQueries();
+      return { ok: true as const };
+    },
+  }),
+
   registerCouponLead: defineAction({
     description:
       "Pré-cadastro do popup de boas-vindas ('Cadastre-se e ganhe cupom', sem PIN): salva o lead (nome, WhatsApp e e-mail) na tabela coupon_leads e devolve o cupom de cadastro VF15 (porcentagem do Admin, 15% padrão), válido na primeira compra. E-mail já cadastrado atualiza o cadastro em vez de duplicar.",
@@ -13136,6 +13353,8 @@ export const Actions = {
       name: z.string().trim().min(2).max(100),
       email: z.string().trim().max(160).email(),
       whatsapp: z.string().trim().max(30).default(""),
+      affiliateCode: z.string().trim().max(40).default(""),
+      contactConsent: z.boolean().default(false),
     }),
     response: z.object({
       ok: z.literal(true),
@@ -13156,6 +13375,14 @@ export const Actions = {
           "Informe um WhatsApp válido com DDD (10 ou 11 dígitos).",
         );
       }
+      // Lead só é creditado a afiliado aprovado; código inválido vira
+      // lead da loja, sem expor contato a ninguém.
+      let leadAffiliate = "";
+      if (args.affiliateCode.trim()) {
+        const affRows = await db.select().from(schema.affiliates)
+          .where(eq(schema.affiliates.code, args.affiliateCode.trim().toUpperCase())).limit(1);
+        if (affRows[0] && affRows[0].approved === 1 && affRows[0].active === 1) leadAffiliate = affRows[0].code;
+      }
       const existing = await db.select().from(schema.couponLeads);
       const found = existing.find(
         (l) => l.email.trim().toLowerCase() === email,
@@ -13163,13 +13390,15 @@ export const Actions = {
       if (found) {
         await db
           .update(schema.couponLeads)
-          .set({ name: args.name.trim(), whatsapp: digits })
+          .set({ name: args.name.trim(), whatsapp: digits, affiliateCode: leadAffiliate || found.affiliateCode, contactConsent: args.contactConsent ? 1 : found.contactConsent })
           .where(eq(schema.couponLeads.id, found.id));
       } else {
         await db.insert(schema.couponLeads).values({
           name: args.name.trim(),
           email,
           whatsapp: digits,
+          affiliateCode: leadAffiliate,
+          contactConsent: args.contactConsent ? 1 : 0,
         });
       }
       ctx.invalidateQueries();
