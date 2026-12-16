@@ -40,8 +40,8 @@ import engineAfterImg from "./assets/engine-after.jpg";
 import demoGif from "./assets/demo.gif";
 
 /** Product demo video supplied by the owner (26s, scrubber in action). */
-export const PRODUCT_VIDEO = "/media-en/product-video-pt-v2.mp4";
-export const PRODUCT_VIDEO_POSTER = "/media-en/product-video-pt-v2-poster.jpg";
+export const PRODUCT_VIDEO = "/media-en/product-video-pt-v3.mp4";
+export const PRODUCT_VIDEO_POSTER = "/media-en/product-video-pt-v3-poster.jpg";
 import review1 from "./assets/review-1.webp";
 import review2 from "./assets/review-2.webp";
 import review3 from "./assets/review-3.webp";
