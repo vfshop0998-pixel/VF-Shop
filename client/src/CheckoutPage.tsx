@@ -558,6 +558,16 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
   const pixSavings = totalBeforePix - finalTotal;
   const totalSaved = tierDiscount + discount + pixSavings;
   const totalSavedPct = subtotal > 0 ? Math.round((totalSaved / subtotal) * 100) : 0;
+  // Economia real deste pedido para o aviso de saída: preço "de" do
+  // produto x quantidade menos o que o cliente paga pelo produto
+  // (já com desconto por quantidade, cupom e Pix), nunca número
+  // inventado. Frete grátis entra como selo, sem valor chutado.
+  const productPaid = finalTotal - shipCents - bumpCents;
+  const exitSavings = Math.max(
+    0,
+    totalSaved,
+    settings.compareAtCents * qty - productPaid,
+  );
 
   const applyCoupon = useMutation({
     mutationFn: (code: string) =>
@@ -797,6 +807,78 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
     }
   };
 
+  // Aviso de saída do checkout (estilo Mercado Livre, marca VF Shop):
+  // ao tentar voltar/sair, mostra a economia real do pedido, uma vez
+  // por sessão de compra. Não aparece com pagamento já iniciado nem
+  // depois do pedido confirmado, e o interruptor fica no Admin.
+  const [exitOpen, setExitOpen] = useState(false);
+  const pendingExitRef = useRef<string | null>(null);
+  const paymentBusy = createOrder.isPending || cardBusy;
+  const paymentBusyRef = useRef(false);
+  paymentBusyRef.current = paymentBusy;
+  const exitEnabled = settings.checkoutExitOfferEnabled !== false;
+  const exitSavingsRef = useRef(0);
+  exitSavingsRef.current = exitSavings;
+  const exitShown = () => {
+    try {
+      return sessionStorage.getItem("vf-exit-offer-shown") === "1";
+    } catch {
+      return false;
+    }
+  };
+  const markExitShown = () => {
+    try {
+      sessionStorage.setItem("vf-exit-offer-shown", "1");
+    } catch {
+      /* storage unavailable */
+    }
+  };
+  const requestExit = (hash: string) => {
+    if (!exitEnabled || paymentBusy || exitShown() || exitSavings <= 0) {
+      go(hash);
+      return;
+    }
+    markExitShown();
+    pendingExitRef.current = hash;
+    setExitOpen(true);
+  };
+  const confirmExit = () => {
+    const target = pendingExitRef.current;
+    pendingExitRef.current = null;
+    setExitOpen(false);
+    if (target === "__back__") {
+      // Volta de verdade para a página anterior ao checkout.
+      window.history.go(-2);
+    } else {
+      go(target ?? "#/");
+    }
+  };
+  // Botão voltar do navegador: uma entrada-guarda no histórico segura
+  // a primeira tentativa de sair e abre o aviso; "Continuar a compra"
+  // mantém tudo preenchido, "Sair e perder benefícios" sai de verdade.
+  useEffect(() => {
+    if (!exitEnabled) return;
+    window.history.pushState({ vfCheckoutGuard: true }, "", window.location.href);
+    const onPop = () => {
+      if (paymentBusyRef.current) return;
+      if (exitShown() || exitSavingsRef.current <= 0) {
+        window.history.go(-1);
+        return;
+      }
+      markExitShown();
+      pendingExitRef.current = "__back__";
+      window.history.pushState(
+        { vfCheckoutGuard: true },
+        "",
+        window.location.href,
+      );
+      setExitOpen(true);
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [exitEnabled]);
+
   return (
     <div className="min-h-screen">
       {/* Ledzinho + oferta com cronômetro, igual a todas as páginas de venda */}
@@ -805,7 +887,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
       {/* Logo + steps */}
       <header className="border-b border-[var(--border)] bg-[var(--surface)]">
         <div className="mx-auto flex max-w-3xl flex-col items-center px-4 pb-4 pt-3">
-          <button type="button" onClick={() => go("#/")} aria-label={tr("common.backToStoreAria")}>
+          <button type="button" onClick={() => requestExit("#/")} aria-label={tr("common.backToStoreAria")}>
             <Logo height={48} />
           </button>
           <ol className="mt-3 flex w-full items-center" aria-label={tr("checkout.stepsAria")}>
@@ -1132,7 +1214,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
             <div className="mt-6 flex gap-2.5">
               <button
                 type="button"
-                onClick={() => go("#/")}
+                onClick={() => requestExit("#/")}
                 className="font-display flex min-h-13 items-center justify-center rounded-full border-2 border-[var(--border)] px-5 py-3 font-extrabold"
               >
                 {tr("common.backToStore")}
@@ -1540,7 +1622,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
 
         <button
           type="button"
-          onClick={() => go("#/")}
+          onClick={() => requestExit("#/")}
           className="mx-auto mt-6 flex min-h-11 items-center gap-2 px-4 text-sm font-semibold text-[var(--accent)]"
         >
           <RotateCcw size={15} /> {tr("common.backToStore")}
@@ -1695,6 +1777,50 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
                   {tr("checkout.reviewFix")}
                 </button>
               </div>
+            </div>
+          </div>
+        )}
+        {/* Aviso de saída: tela escurecida, cofrinho, economia real */}
+        {exitOpen && (
+          <div
+            className="fixed inset-0 z-[60] flex flex-col items-center justify-center bg-black/70 px-5 py-8 text-center"
+            role="dialog"
+            aria-modal="true"
+            aria-label={tr("checkout.exitTitle", { v: money(exitSavings) })}
+          >
+            <p className="font-display max-w-md text-3xl font-black leading-tight text-white">
+              {tr("checkout.exitTitle", { v: money(exitSavings) })}
+            </p>
+            <div className="relative mt-8 flex h-36 w-36 items-center justify-center rounded-full bg-pink-100 shadow-[0_18px_50px_rgba(0,0,0,0.45)]">
+              <PiggyBank size={96} strokeWidth={1.4} className="text-pink-400" />
+              <span className="absolute -top-2 right-4 flex h-9 w-9 items-center justify-center rounded-full bg-amber-400 font-display text-base font-black text-amber-900 shadow">
+                $
+              </span>
+            </div>
+            <p className="mt-7 rounded-full bg-[#00a650] px-5 py-2 font-display text-lg font-black text-white">
+              {tr("checkout.exitSaveBadge", { v: money(exitSavings) })}
+            </p>
+            {shipCents === 0 && (
+              <p className="mt-2.5 text-base font-bold text-white">
+                {tr("checkout.exitFreeShipping")}
+              </p>
+            )}
+            <div className="mt-9 flex w-full max-w-md flex-col gap-3">
+              <button
+                type="button"
+                autoFocus
+                onClick={() => setExitOpen(false)}
+                className="font-display min-h-14 w-full rounded-xl bg-[#3483fa] px-5 text-lg font-black text-white shadow-md active:scale-[0.99]"
+              >
+                {tr("checkout.exitContinue")}
+              </button>
+              <button
+                type="button"
+                onClick={confirmExit}
+                className="font-display min-h-14 w-full rounded-xl bg-white px-5 text-lg font-extrabold text-[#3483fa] active:scale-[0.99]"
+              >
+                {tr("checkout.exitLeave")}
+              </button>
             </div>
           </div>
         )}

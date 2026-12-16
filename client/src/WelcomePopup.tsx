@@ -3,6 +3,7 @@ import { useMutation } from "@tanstack/react-query";
 import { Check, Copy, Gift, X } from "lucide-react";
 import { api } from "./api";
 import { useLocale } from "./i18n";
+import { isStandaloneApp } from "./pwa";
 import {
   clearCookieConsent,
   getCookieConsent,
@@ -16,16 +17,19 @@ import {
 // ---------------------------------------------------------------------------
 // Popup de boas-vindas + banner de cookies da VF Shop.
 //
-// - Popup: aparece na primeira visita à loja (só na página inicial e nas
-//   páginas de produto), com o card "Cadastre-se e ganhe um cupom de
-//   desconto" — mas só quando o dono liga o interruptor "Mostrar popup
-//   de cadastro com cupom de desconto" no Admin (por padrão desligado;
-//   ver settings.showWelcomePopup, aplicado em App.tsx).
-//   no servidor (registerCouponLead) e o visitante ganha o cupom VFSHOP10
-//   — o mesmo cupom que já existe e é protegido, nenhum cupom novo é
-//   criado. O cadastro dispara Lead/CompleteRegistration nos pixels.
-//   Quem já se cadastrou ou já fechou o card não vê de novo por 30 dias
-//   (localStorage `vf-welcome-popup`).
+// - Popup: pré-cadastro na loja (nome, WhatsApp e e-mail) ganha o
+//   cupom VF15 (15% padrão, editável no Admin), válido na primeira
+//   compra. Aparece uma vez por visitante (só na página inicial e nas
+//   páginas de produto), fácil de fechar, acima da barra Comprar Agora
+//   do celular, e nunca para quem já se cadastrou/fechou nem dentro do
+//   aplicativo instalado. Interruptor no Admin
+//   (settings.showWelcomePopup), ligado por padrão. O lead é salvo no
+//   servidor (registerCouponLead) e dispara Lead nos pixels.
+// - Aplicativo: instalar a VF Shop ganha o cupom VFAPP20 (20% padrão,
+//   editável no Admin), também só na primeira compra e sem acumular
+//   com o VF15 (um cupom por pedido). O cartão do cupom aparece ao
+//   instalar pelo botão do rodapé e, no iPhone/instalação pelo menu,
+//   na primeira abertura pelo ícone (AppInstallCoupon).
 // - Cookies (LGPD): o banner pergunta antes de qualquer pixel carregar.
 //   Os pixels (Meta, Google Ads, TikTok) só carregam e só disparam
 //   eventos depois do aceite — a trava está em pixels.ts (initAdPixels
@@ -34,20 +38,25 @@ import {
 //   ("Preferências de cookies"), que reabre o banner.
 // ---------------------------------------------------------------------------
 
-const WELCOME_KEY = "vf-welcome-popup";
+const WELCOME_KEY = "vf-welcome-popup-v2";
 const COUPON_KEY = "vf-coupon-apply";
-const WELCOME_DAYS = 30;
-const WELCOME_MS = WELCOME_DAYS * 24 * 60 * 60 * 1000;
-const COUPON_CODE = "VFSHOP10";
+const APP_COUPON_SEEN_KEY = "vf-app-coupon-seen";
+export const SIGNUP_COUPON_CODE = "VF15";
+export const APP_COUPON_CODE = "VFAPP20";
 
-/** "Aplicar no checkout": o checkout lê esta chave ao abrir e aplica o cupom. */
-export function applyWelcomeCoupon(): string {
+/** Guarda o cupom para o checkout aplicar sozinho ao abrir. */
+export function queueCoupon(code: string): string {
   try {
-    localStorage.setItem(COUPON_KEY, COUPON_CODE);
+    localStorage.setItem(COUPON_KEY, code);
   } catch {
     /* storage unavailable — o cupom continua copiável */
   }
   return "#/checkout";
+}
+
+/** "Aplicar no checkout": o checkout lê esta chave ao abrir e aplica o cupom. */
+export function applyWelcomeCoupon(): string {
+  return queueCoupon(SIGNUP_COUPON_CODE);
 }
 
 /** Chave que o checkout lê ao abrir para aplicar o cupom do popup. */
@@ -61,13 +70,12 @@ export function takeWelcomeCoupon(): string | null {
   }
 }
 
-export function shouldShowWelcomePopup(now = Date.now()): boolean {
+export function shouldShowWelcomePopup(): boolean {
+  // Uma vez por visitante: quem já fechou ou já se cadastrou não vê
+  // de novo. Dentro do aplicativo instalado também não aparece.
+  if (isStandaloneApp()) return false;
   try {
-    const raw = localStorage.getItem(WELCOME_KEY);
-    if (!raw) return true;
-    const parsed = JSON.parse(raw) as { state?: string; at?: number };
-    if (typeof parsed.at !== "number") return true;
-    return now - parsed.at > WELCOME_MS;
+    return !localStorage.getItem(WELCOME_KEY);
   } catch {
     return true;
   }
@@ -84,46 +92,23 @@ export function markWelcomePopup(state: "closed" | "registered"): void {
   }
 }
 
-export function WelcomePopup({ pixels }: { pixels: AdPixels | AdPixels[] }) {
+/** Cartão do cupom ganho: código grande, copiar e aplicar no checkout. */
+export function CouponReveal({
+  code,
+  dark = false,
+}: {
+  code: string;
+  dark?: boolean;
+}) {
   const { t } = useLocale();
-  const [visible, setVisible] = useState(false);
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [whatsapp, setWhatsapp] = useState("");
-  const [error, setError] = useState("");
-  const [done, setDone] = useState(false);
   const [copied, setCopied] = useState(false);
-
-  // Aparece pouco depois de entrar na loja, só se nunca fechou/cadastrou.
-  useEffect(() => {
-    if (!shouldShowWelcomePopup()) return;
-    const timer = setTimeout(() => setVisible(true), 900);
-    return () => clearTimeout(timer);
-  }, []);
-
-  const register = useMutation({
-    mutationFn: () =>
-      api.registerCouponLead({ name: name.trim(), email: email.trim(), whatsapp: whatsapp.trim() }),
-    onSuccess: () => {
-      trackLead(pixels);
-      markWelcomePopup("registered");
-      setDone(true);
-    },
-    onError: (e) => setError(e instanceof Error ? e.message : t("welcome.error")),
-  });
-
-  const close = () => {
-    markWelcomePopup("closed");
-    setVisible(false);
-  };
-
   const copyCoupon = async () => {
     try {
-      await navigator.clipboard.writeText(COUPON_CODE);
+      await navigator.clipboard.writeText(code);
     } catch {
       try {
         const ta = document.createElement("textarea");
-        ta.value = COUPON_CODE;
+        ta.value = code;
         document.body.appendChild(ta);
         ta.select();
         document.execCommand("copy");
@@ -135,6 +120,154 @@ export function WelcomePopup({ pixels }: { pixels: AdPixels | AdPixels[] }) {
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
+  return (
+    <div>
+      <div
+        className={`flex items-center justify-between gap-2 rounded-xl border border-dashed px-4 py-3 ${dark ? "border-white/50 bg-white/10" : "border-[var(--accent)] bg-[var(--accent)]/5"}`}
+      >
+        <span className="text-left">
+          <span
+            className={`block text-xs font-semibold ${dark ? "text-white/75" : "text-[var(--dim)]"}`}
+          >
+            {t("welcome.couponLabel")}
+          </span>
+          <span
+            translate="no"
+            className={`notranslate font-display text-xl font-black tracking-wider ${dark ? "text-white" : ""}`}
+          >
+            {code}
+          </span>
+        </span>
+        <button
+          type="button"
+          onClick={() => void copyCoupon()}
+          className="flex min-h-10 shrink-0 items-center gap-1.5 rounded-full bg-[var(--accent)] px-4 text-sm font-bold text-white"
+        >
+          {copied ? <Check size={15} /> : <Copy size={15} />}
+          {copied ? t("welcome.copied") : t("welcome.copy")}
+        </button>
+      </div>
+      <button
+        type="button"
+        onClick={() => {
+          window.location.hash = queueCoupon(code);
+        }}
+        className="font-display mt-3 min-h-11 w-full rounded-full bg-emerald-600 px-5 font-bold text-white"
+      >
+        {t("welcome.applyCheckout")}
+      </button>
+    </div>
+  );
+}
+
+/**
+ * Cupom do aplicativo na primeira abertura pelo ícone (cobre iPhone e
+ * instalação pelo menu do navegador, onde não há evento de instalação
+ * para ouvir). Aparece uma vez, fácil de fechar, acima da barra
+ * Comprar Agora do celular.
+ */
+export function AppInstallCoupon({ percent }: { percent: number }) {
+  const { t } = useLocale();
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    if (!isStandaloneApp()) return;
+    try {
+      if (localStorage.getItem(APP_COUPON_SEEN_KEY)) return;
+    } catch {
+      /* storage unavailable */
+    }
+    const timer = setTimeout(() => setVisible(true), 900);
+    return () => clearTimeout(timer);
+  }, []);
+  if (!visible) return null;
+  const close = () => {
+    try {
+      localStorage.setItem(APP_COUPON_SEEN_KEY, "1");
+    } catch {
+      /* storage unavailable */
+    }
+    setVisible(false);
+  };
+  return (
+    <div
+      role="dialog"
+      aria-label={t("app.couponTitle", { p: percent })}
+      className="fixed inset-x-4 bottom-24 z-50 mx-auto w-auto max-w-[340px] rounded-2xl bg-[var(--surface)] p-5 shadow-[0_12px_40px_rgba(0,0,0,0.28)] ring-1 ring-black/10 sm:inset-x-auto sm:bottom-4 sm:left-4 sm:mx-0 sm:w-[calc(100vw-2rem)]"
+    >
+      <button
+        type="button"
+        onClick={close}
+        aria-label={t("welcome.close")}
+        className="absolute right-3 top-3 flex h-7 w-7 items-center justify-center rounded-full bg-black/5 text-[var(--dim)]"
+      >
+        <X size={15} />
+      </button>
+      <p className="flex items-center gap-2 pr-6 font-display text-lg font-black leading-tight">
+        <Gift size={20} className="shrink-0 text-[var(--accent)]" />
+        {t("app.couponTitle", { p: percent })}
+      </p>
+      <p className="mb-4 mt-1.5 text-sm leading-snug text-[var(--dim)]">
+        {t("app.couponText")}
+      </p>
+      <CouponReveal code={APP_COUPON_CODE} />
+    </div>
+  );
+}
+
+export function WelcomePopup({
+  pixels,
+  percent = 15,
+}: {
+  pixels: AdPixels | AdPixels[];
+  percent?: number;
+}) {
+  const { t } = useLocale();
+  const [visible, setVisible] = useState(false);
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [whatsapp, setWhatsapp] = useState("");
+  const [error, setError] = useState("");
+  const [done, setDone] = useState(false);
+  const [couponCode, setCouponCode] = useState(SIGNUP_COUPON_CODE);
+  const [couponPercent, setCouponPercent] = useState(percent);
+
+  // Aparece pouco depois de entrar na loja, só se nunca fechou/
+  // cadastrou e depois que o banner de cookies foi respondido (para
+  // um não cobrir o outro no celular).
+  useEffect(() => {
+    if (!shouldShowWelcomePopup()) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const check = () => {
+      if (getCookieConsent() === null) {
+        timer = setTimeout(check, 600);
+        return;
+      }
+      timer = setTimeout(() => setVisible(true), 900);
+    };
+    check();
+    return () => {
+      if (timer) clearTimeout(timer);
+    };
+  }, []);
+
+  const register = useMutation({
+    mutationFn: () =>
+      api.registerCouponLead({ name: name.trim(), email: email.trim(), whatsapp: whatsapp.trim() }),
+    onSuccess: (r) => {
+      trackLead(pixels);
+      markWelcomePopup("registered");
+      if (r?.couponCode) setCouponCode(r.couponCode);
+      if (typeof r?.percent === "number") setCouponPercent(r.percent);
+      setDone(true);
+    },
+    onError: (e) => setError(e instanceof Error ? e.message : t("welcome.error")),
+  });
+
+  const close = () => {
+    markWelcomePopup("closed");
+    setVisible(false);
+  };
+
 
   if (!visible) return null;
 
@@ -142,7 +275,7 @@ export function WelcomePopup({ pixels }: { pixels: AdPixels | AdPixels[] }) {
     <div
       role="dialog"
       aria-label={t("welcome.title")}
-      className="fixed bottom-4 left-4 z-50 w-[calc(100vw-2rem)] max-w-[340px] rounded-2xl bg-[var(--surface)] p-5 shadow-[0_12px_40px_rgba(0,0,0,0.28)] ring-1 ring-black/10"
+      className="fixed inset-x-4 bottom-24 z-50 mx-auto w-auto max-w-[340px] rounded-2xl bg-[var(--surface)] p-5 shadow-[0_12px_40px_rgba(0,0,0,0.28)] ring-1 ring-black/10 sm:inset-x-auto sm:bottom-4 sm:left-4 sm:mx-0 sm:w-[calc(100vw-2rem)]"
     >
       <button
         type="button"
@@ -165,6 +298,11 @@ export function WelcomePopup({ pixels }: { pixels: AdPixels | AdPixels[] }) {
               setError(t("welcome.emailInvalid"));
               return;
             }
+            const waDigits = whatsapp.replace(/\D/g, "").replace(/^55(?=\d{10,11}$)/, "");
+            if (waDigits.length < 10 || waDigits.length > 11) {
+              setError(t("welcome.whatsappRequired"));
+              return;
+            }
             register.mutate();
           }}
         >
@@ -173,7 +311,7 @@ export function WelcomePopup({ pixels }: { pixels: AdPixels | AdPixels[] }) {
             {t("welcome.title")}
           </p>
           <p className="mt-1.5 text-sm leading-snug text-[var(--dim)]">
-            {t("welcome.text")}
+            {t("welcome.text", { p: percent, code: SIGNUP_COUPON_CODE })}
           </p>
           <div className="mt-4 space-y-2.5">
             <label className="block">
@@ -234,35 +372,11 @@ export function WelcomePopup({ pixels }: { pixels: AdPixels | AdPixels[] }) {
             {t("welcome.successTitle")}
           </p>
           <p className="mt-1.5 text-sm leading-snug text-[var(--dim)]">
-            {t("welcome.successText")}
+            {t("welcome.successText", { p: couponPercent })}
           </p>
-          <div className="mt-4 flex items-center justify-between gap-2 rounded-xl border border-dashed border-[var(--accent)] bg-[var(--accent)]/5 px-4 py-3">
-            <span className="text-left">
-              <span className="block text-xs font-semibold text-[var(--dim)]">
-                {t("welcome.couponLabel")}
-              </span>
-              <span translate="no" className="notranslate font-display text-xl font-black tracking-wider">
-                {COUPON_CODE}
-              </span>
-            </span>
-            <button
-              type="button"
-              onClick={() => void copyCoupon()}
-              className="flex min-h-10 shrink-0 items-center gap-1.5 rounded-full bg-[var(--accent)] px-4 text-sm font-bold text-white"
-            >
-              {copied ? <Check size={15} /> : <Copy size={15} />}
-              {copied ? t("welcome.copied") : t("welcome.copy")}
-            </button>
+          <div className="mt-4">
+            <CouponReveal code={couponCode} />
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              window.location.hash = applyWelcomeCoupon();
-            }}
-            className="font-display mt-3 min-h-11 w-full rounded-full bg-emerald-600 px-5 font-bold text-white"
-          >
-            {t("welcome.applyCheckout")}
-          </button>
         </div>
       )}
     </div>

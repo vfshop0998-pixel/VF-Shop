@@ -523,6 +523,26 @@ export const FIELDS = {
       "showWelcomePopup": {
         "name": "showWelcomePopup"
       },
+      "signupCouponPercent": {
+        "name": "signupCouponPercent",
+        "type": "number",
+        "step": 1,
+        "min": 1,
+        "max": 90
+      },
+      "appCouponEnabled": {
+        "name": "appCouponEnabled"
+      },
+      "appCouponPercent": {
+        "name": "appCouponPercent",
+        "type": "number",
+        "step": 1,
+        "min": 1,
+        "max": 90
+      },
+      "checkoutExitOfferEnabled": {
+        "name": "checkoutExitOfferEnabled"
+      },
       "usdRate": {
         "name": "usdRate",
         "type": "number",

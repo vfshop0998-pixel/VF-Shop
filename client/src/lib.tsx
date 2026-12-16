@@ -9,6 +9,7 @@ import {
   promptInstall,
 } from "./pwa";
 import { api, type ApiResponse } from "./api";
+import { APP_COUPON_CODE, CouponReveal } from "./WelcomePopup";
 import logoImg from "./assets/logo.jpg";
 import heroImg from "./assets/product-hero.jpg";
 import vsImg from "./assets/vs-clean.jpg";
@@ -1517,16 +1518,31 @@ export function DeliveryEstimate({ settings }: { settings: Settings }) {
  *  No Android/Chrome abre a instalação de verdade; no iPhone mostra o
  *  passo a passo curto. Some quando já está aberto pelo ícone. Nada de
  *  popup cobrindo a compra — mora no rodapé. */
-export function InstallAppButton() {
+export function InstallAppButton({
+  settings,
+}: {
+  settings?: Settings;
+} = {}) {
   const { t } = useLocale();
   const [, setTick] = useState(0);
   const [showSteps, setShowSteps] = useState(false);
+  const [installed, setInstalled] = useState(false);
   useEffect(() => onInstallAvailabilityChange(() => setTick((n) => n + 1)), []);
+  // Instalou (pelo botão ou pelo menu): o cupom do aplicativo aparece
+  // aqui mesmo, com copiar e aplicar no checkout.
+  useEffect(() => {
+    const onInstalled = () => setInstalled(true);
+    window.addEventListener("appinstalled", onInstalled);
+    return () => window.removeEventListener("appinstalled", onInstalled);
+  }, []);
   if (isStandaloneApp()) return null;
+  const couponEnabled = settings?.appCouponEnabled !== false;
+  const couponPercent = settings?.appCouponPercent ?? 20;
   const onClick = async () => {
     if (canInstallWithPrompt()) {
       const accepted = await promptInstall();
-      if (!accepted) setShowSteps(true);
+      if (accepted) setInstalled(true);
+      else setShowSteps(true);
       return;
     }
     setShowSteps((v) => !v);
@@ -1541,6 +1557,19 @@ export function InstallAppButton() {
         <Download size={16} className="text-white/80" /> {t("app.install")}
       </button>
       <p className="text-xs leading-relaxed text-white/70">{t("app.installHint")}</p>
+      {couponEnabled && !installed ? (
+        <p className="text-xs font-bold leading-relaxed text-emerald-300">
+          {t("app.couponHint", { p: couponPercent, code: APP_COUPON_CODE })}
+        </p>
+      ) : null}
+      {couponEnabled && installed ? (
+        <div className="w-full text-left">
+          <p className="mb-2 text-center text-sm font-black text-white">
+            {t("app.couponTitle", { p: couponPercent })}
+          </p>
+          <CouponReveal code={APP_COUPON_CODE} dark />
+        </div>
+      ) : null}
       {showSteps ? (
         <p className="rounded-lg border border-white/30 bg-white/10 px-4 py-2.5 text-xs leading-relaxed text-white/90">
           {isIOS() ? t("app.iosSteps") : t("app.androidSteps")}
@@ -1587,7 +1616,7 @@ export function Footer({ settings }: { settings?: Settings } = {}) {
           <Lock size={18} className="text-white/80" /> {t("footer.ssl")}
         </span>
       </div>
-      <InstallAppButton />
+      <InstallAppButton settings={settings} />
       <button
         type="button"
         onClick={() =>

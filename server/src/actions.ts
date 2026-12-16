@@ -318,7 +318,21 @@ const settingsSchema = z.object({
   // desligado por padrão a pedido do dono — o card "Cadastre-se e ganhe
   // um cupom de desconto" só aparece para o cliente quando ele liga o
   // interruptor no Admin. Os leads já cadastrados não são apagados.
-  showWelcomePopup: z.boolean().default(false),
+  showWelcomePopup: z.boolean().default(true),
+  // Esquema de cupons (2026-12-15, pedido do dono): pré-cadastro na
+  // loja ganha VF15 (15% padrão) e instalar o aplicativo ganha
+  // VFAPP20 (20% padrão). Interruptores e porcentagens editáveis no
+  // Admin (Configurações > Cupons de cadastro e aplicativo), ligados
+  // por padrão. Os cupons são reais na lista de cupons da loja,
+  // valem só na primeira compra e não acumulam um com o outro
+  // (o checkout aceita um cupom por pedido).
+  signupCouponPercent: z.number().int().min(1).max(90).default(15),
+  appCouponEnabled: z.boolean().default(true),
+  appCouponPercent: z.number().int().min(1).max(90).default(20),
+  // Aviso de saída do checkout (estilo Mercado Livre): ao tentar
+  // voltar/sair, mostra a economia real do pedido. Ligado por
+  // padrão; interruptor no Admin.
+  checkoutExitOfferEnabled: z.boolean().default(true),
   // BRL per 1 USD, used to display prices in USD (EN-US storefront) and to
   // charge PayPal orders. Editable in Admin.
   usdRate: z.number().min(0.5).max(100),
@@ -423,6 +437,20 @@ const DEFAULT_SETTINGS: StoreSettings = {
       productSlug: "",
       affiliateCode: "",
     },
+    {
+      code: "VF15",
+      percent: 15,
+      active: true,
+      productSlug: "",
+      affiliateCode: "",
+    },
+    {
+      code: "VFAPP20",
+      percent: 20,
+      active: true,
+      productSlug: "",
+      affiliateCode: "",
+    },
   ],
   adPixels: { ...DEFAULT_AD_PIXELS },
   orderBump: { ...DEFAULT_ORDER_BUMP },
@@ -453,7 +481,11 @@ const DEFAULT_SETTINGS: StoreSettings = {
   footerShowGoogleSafe: true,
   footerShowNorton: true,
   showStoryBubble: true,
-  showWelcomePopup: false,
+  showWelcomePopup: true,
+  signupCouponPercent: 15,
+  appCouponEnabled: true,
+  appCouponPercent: 20,
+  checkoutExitOfferEnabled: true,
   usdRate: 5.0,
   feePercent: 5,
   paypalEnvMigrated: false,
@@ -482,6 +514,45 @@ const DEFAULT_SETTINGS: StoreSettings = {
   },
   defaultCommissionPercent: 10,
 };
+
+// Cupons do esquema cadastro/aplicativo: sempre presentes na lista de
+// cupons da loja, com a porcentagem e o liga/desliga vindos dos campos
+// do Admin. VF15 = pré-cadastro no popup; VFAPP20 = instalar o app.
+export const SIGNUP_COUPON_CODE = "VF15";
+export const APP_COUPON_CODE = "VFAPP20";
+type CouponRow = StoreSettings["coupons"][number];
+function ensurePromoCoupons(s: StoreSettings): CouponRow[] {
+  const wanted: Array<{ code: string; percent: number; active: boolean }> = [
+    {
+      code: SIGNUP_COUPON_CODE,
+      percent: s.signupCouponPercent,
+      active: s.showWelcomePopup,
+    },
+    {
+      code: APP_COUPON_CODE,
+      percent: s.appCouponPercent,
+      active: s.appCouponEnabled,
+    },
+  ];
+  const out = [...s.coupons];
+  for (const w of wanted) {
+    const i = out.findIndex((c) => c.code.trim().toUpperCase() === w.code);
+    const row: CouponRow = {
+      code: w.code,
+      percent: w.percent,
+      active: w.active,
+      productSlug: "",
+      affiliateCode: "",
+    };
+    if (i >= 0) out[i] = row;
+    else out.push(row);
+  }
+  return out;
+}
+function isFirstPurchaseCoupon(code: string): boolean {
+  const c = code.trim().toUpperCase();
+  return c === SIGNUP_COUPON_CODE || c === APP_COUPON_CODE;
+}
 
 async function loadSettings(ctx: Ctx): Promise<StoreSettings> {
   const db = ctx.db<typeof schema>();
@@ -584,6 +655,46 @@ async function loadSettings(ctx: Ctx): Promise<StoreSettings> {
       if (opt.id === "padrao" && opt.eta === "5 a 8 dias úteis") {
         opt.eta = "3 a 8 dias úteis";
       }
+    }
+    // Esquema de cupons cadastro/aplicativo (2026-12-15): configuração
+    // antiga, sem os campos novos, reativa o popup de cadastro uma
+    // única vez (o dono pediu o esquema de volta, ligado por padrão)
+    // e ganha VF15/VFAPP20 na lista de cupons. Depois disso, o
+    // liga/desliga e as porcentagens do Admin mandam.
+    const promoFirstTime =
+      (parsed as { signupCouponPercent?: number }).signupCouponPercent ===
+      undefined;
+    if (promoFirstTime) {
+      merged.showWelcomePopup = true;
+      merged.signupCouponPercent = DEFAULT_SETTINGS.signupCouponPercent;
+      merged.appCouponEnabled = true;
+      merged.appCouponPercent = DEFAULT_SETTINGS.appCouponPercent;
+      merged.checkoutExitOfferEnabled = true;
+    }
+    if (
+      typeof merged.signupCouponPercent !== "number" ||
+      merged.signupCouponPercent < 1 ||
+      merged.signupCouponPercent > 90
+    ) {
+      merged.signupCouponPercent = DEFAULT_SETTINGS.signupCouponPercent;
+    }
+    if (
+      typeof merged.appCouponPercent !== "number" ||
+      merged.appCouponPercent < 1 ||
+      merged.appCouponPercent > 90
+    ) {
+      merged.appCouponPercent = DEFAULT_SETTINGS.appCouponPercent;
+    }
+    merged.appCouponEnabled = merged.appCouponEnabled !== false;
+    merged.checkoutExitOfferEnabled =
+      merged.checkoutExitOfferEnabled !== false;
+    const couponsBefore = JSON.stringify(merged.coupons);
+    merged.coupons = ensurePromoCoupons(merged);
+    if (promoFirstTime || JSON.stringify(merged.coupons) !== couponsBefore) {
+      await db
+        .update(schema.settings)
+        .set({ data: JSON.stringify(merged) })
+        .where(eq(schema.settings.id, 1));
     }
     return merged;
   } catch {
@@ -8252,6 +8363,33 @@ export const Actions = {
           ) {
             throw new Error("Este cupom é de outro afiliado.");
           }
+          // VF15/VFAPP20 valem só na primeira compra: se o e-mail já
+          // tem pedido na loja (pago ou aguardando pagamento), o cupom
+          // não entra de novo — e um não acumula com o outro, porque o
+          // pedido aceita um único cupom.
+          if (isFirstPurchaseCoupon(c.code)) {
+            const db = ctx.db<typeof schema>();
+            const prior = await db
+              .select({
+                id: schema.orders.id,
+                email: schema.orders.email,
+                paymentStatus: schema.orders.paymentStatus,
+              })
+              .from(schema.orders);
+            const email = args.email.trim().toLowerCase();
+            const hasPrior = prior.some(
+              (o) =>
+                o.email.trim().toLowerCase() === email &&
+                o.paymentStatus !== "cancelado" &&
+                o.paymentStatus !== "recusado" &&
+                o.paymentStatus !== "erro",
+            );
+            if (hasPrior) {
+              throw new Error(
+                "Este cupom vale só na primeira compra e este e-mail já tem pedido na loja. Remova o cupom para continuar.",
+              );
+            }
+          }
           discount += Math.round(((subtotal - tierDiscount) * c.percent) / 100);
           couponUsed = c.code.toUpperCase();
         }
@@ -8936,6 +9074,15 @@ export const Actions = {
           affiliateCode: "",
         });
       }
+      // VF15/VFAPP20 acompanham os interruptores e as porcentagens do
+      // Admin: salvar as configurações sincroniza os dois cupons.
+      const syncedCoupons = ensurePromoCoupons({
+        ...s,
+        ...args.settings,
+        coupons,
+      } as StoreSettings);
+      coupons.length = 0;
+      coupons.push(...syncedCoupons);
       const keepSecret = (incoming: string, current: string) =>
         incoming.trim() === "" ? current : incoming.trim();
       const next: StoreSettings = {
@@ -11513,20 +11660,29 @@ export const Actions = {
 
   registerCouponLead: defineAction({
     description:
-      "Cadastro do popup de boas-vindas ('Cadastre-se e ganhe um cupom', sem PIN): salva o lead (nome, e-mail, WhatsApp opcional) na tabela coupon_leads. O cupom é sempre o VFSHOP10, que já existe e é protegido — nenhum cupom novo é criado. E-mail já cadastrado atualiza o cadastro em vez de duplicar.",
+      "Pré-cadastro do popup de boas-vindas ('Cadastre-se e ganhe cupom', sem PIN): salva o lead (nome, WhatsApp e e-mail) na tabela coupon_leads e devolve o cupom de cadastro VF15 (porcentagem do Admin, 15% padrão), válido na primeira compra. E-mail já cadastrado atualiza o cadastro em vez de duplicar.",
     request: z.object({
       name: z.string().trim().min(2).max(100),
       email: z.string().trim().max(160).email(),
       whatsapp: z.string().trim().max(30).default(""),
     }),
-    response: z.object({ ok: z.literal(true), couponCode: z.string() }),
+    response: z.object({
+      ok: z.literal(true),
+      couponCode: z.string(),
+      percent: z.number(),
+    }),
     async handler(ctx, args) {
+      const s = await loadSettings(ctx);
+      if (!s.showWelcomePopup) {
+        throw new Error("O cadastro com cupom está desativado no momento.");
+      }
       const db = ctx.db<typeof schema>();
       const email = args.email.trim().toLowerCase();
-      const digits = args.whatsapp.replace(/\D/g, "");
-      if (digits && (digits.length < 10 || digits.length > 11)) {
+      let digits = args.whatsapp.replace(/\D/g, "");
+      if (digits.startsWith("55") && digits.length > 11) digits = digits.slice(2);
+      if (digits.length < 10 || digits.length > 11) {
         throw new Error(
-          "Informe um WhatsApp válido com DDD (10 ou 11 dígitos) ou deixe em branco.",
+          "Informe um WhatsApp válido com DDD (10 ou 11 dígitos).",
         );
       }
       const existing = await db.select().from(schema.couponLeads);
@@ -11546,7 +11702,11 @@ export const Actions = {
         });
       }
       ctx.invalidateQueries();
-      return { ok: true as const, couponCode: "VFSHOP10" };
+      return {
+        ok: true as const,
+        couponCode: SIGNUP_COUPON_CODE,
+        percent: s.signupCouponPercent,
+      };
     },
   }),
 

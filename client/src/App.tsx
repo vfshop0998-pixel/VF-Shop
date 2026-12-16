@@ -12,7 +12,7 @@ import { VitrinePage } from "./VitrinePage";
 import { ProductPage } from "./ProductPage";
 import { LocaleProvider, translateAuto } from "./i18n";
 import { trackPageView, type AdPixels } from "./pixels";
-import { CookieBanner, WelcomePopup } from "./WelcomePopup";
+import { AppInstallCoupon, CookieBanner, WelcomePopup } from "./WelcomePopup";
 
 /**
  * Affiliate attribution: a sales link looks like `#/?ref=CODE`. When a
@@ -174,7 +174,16 @@ export function App() {
         <>
           {store.data.settings.showWelcomePopup &&
             (route === "#/" || route.startsWith("#/escova") || route.startsWith("#/produto/")) && (
-              <WelcomePopup pixels={allPixels} />
+              <WelcomePopup
+                pixels={allPixels}
+                percent={store.data.settings.signupCouponPercent ?? 15}
+              />
+            )}
+          {store.data.settings.appCouponEnabled !== false &&
+            (route === "#/" || route.startsWith("#/escova") || route.startsWith("#/produto/")) && (
+              <AppInstallCoupon
+                percent={store.data.settings.appCouponPercent ?? 20}
+              />
             )}
           <CookieBanner pixels={allPixels} />
         </>

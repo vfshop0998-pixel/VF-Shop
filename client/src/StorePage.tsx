@@ -868,9 +868,6 @@ export function StorePage({ settings, reviews }: { settings: Settings; reviews: 
   const [bagOpen, setBagOpen] = useState(false);
   const [inBag, setInBag] = useState(false);
 
-  const discount = settings.compareAtCents > settings.priceCents
-    ? Math.round((1 - settings.priceCents / settings.compareAtCents) * 100)
-    : 0;
   const pixPrice = settings.pixDiscountPercent > 0
     ? Math.round(settings.priceCents * (1 - settings.pixDiscountPercent / 100))
     : settings.priceCents;
@@ -883,6 +880,14 @@ export function StorePage({ settings, reviews }: { settings: Settings; reviews: 
   const pixTotal = settings.pixDiscountPercent > 0
     ? Math.round(qtyTotal * (1 - settings.pixDiscountPercent / 100))
     : qtyTotal;
+  // Preço grande acompanha o kit: 2/3 unidades mostram o preço por
+  // unidade do kit, % OFF recalculado, Pix e parcelas sobre o total
+  // do kit — o mesmo valor da sacola e do checkout.
+  const displayUnit = qty > 1 ? effUnit : settings.priceCents;
+  const displayDiscount =
+    settings.compareAtCents > displayUnit
+      ? Math.round((1 - displayUnit / settings.compareAtCents) * 100)
+      : 0;
   const activeTier = tiers.reduce(
     (acc, t) => (qty >= t.minQty && t.minQty >= acc.minQty ? t : acc),
     tiers[0] ?? { minQty: 1, percent: 0 },
@@ -1029,9 +1034,9 @@ export function StorePage({ settings, reviews }: { settings: Settings; reviews: 
                   className="aspect-square w-full object-cover md:rounded-t-2xl"
                 />
               )}
-              {discount > 0 && (
+              {displayDiscount > 0 && (
                 <span className="absolute right-3 top-3 rounded-full bg-[#00a650] px-3 py-1 font-display text-sm font-black text-white">
-                  -{discount}%
+                  -{displayDiscount}%
                 </span>
               )}
               <button
@@ -1104,24 +1109,32 @@ export function StorePage({ settings, reviews }: { settings: Settings; reviews: 
                 riscado pequeno, preço atual grande com o selo % OFF em
                 verde ao lado, Pix e parcelas logo abaixo, sem caixa. */}
             <div className="mt-3">
-              {settings.compareAtCents > settings.priceCents && (
+              {settings.compareAtCents > displayUnit && (
                 <p className="text-xs text-[var(--dim)]">
                   {t("store.fromPrice")} <s>{money(settings.compareAtCents)}</s>
+                  {qty > 1 ? t("store.perUnitSuffix") : ""}
                 </p>
               )}
               <p className="flex flex-wrap items-center gap-2">
                 <span className="font-display text-[32px] font-black leading-none text-[var(--text)]">
-                  {money(settings.priceCents)}
+                  {money(displayUnit)}
+                  {qty > 1 && (
+                    <span className="text-base font-bold text-[var(--dim)]">
+                      {t("store.perUnitSuffix")}
+                    </span>
+                  )}
                 </span>
-                {discount > 0 && (
+                {displayDiscount > 0 && (
                   <span className="rounded bg-[#00a650] px-1.5 py-0.5 text-xs font-bold text-white">
-                    {discount}% OFF
+                    {displayDiscount}% OFF
                   </span>
                 )}
               </p>
               {!isIntl && (
                 <p className="mt-1 text-sm">
-                  {t("store.orPixA")} <strong>{money(pixPrice)}</strong> {t("store.orPixB")}
+                  {t("store.orPixA")}{" "}
+                  <strong>{money(qty > 1 ? pixTotal : pixPrice)}</strong>{" "}
+                  {qty > 1 ? t("store.orPixKitB", { qty }) : t("store.orPixB")}
                   {settings.pixDiscountPercent > 0 && (
                     <span className="font-semibold text-emerald-600"> ({settings.pixDiscountPercent}% OFF)</span>
                   )}
@@ -1129,7 +1142,13 @@ export function StorePage({ settings, reviews }: { settings: Settings; reviews: 
               )}
               {!isIntl && (
                 <p className="text-sm text-[var(--dim)]">
-                  {t("store.installments", { v: money(Math.round(settings.priceCents / 12)) })}
+                  {qty > 1
+                    ? t("store.installmentsKit", {
+                        v: money(Math.round(qtyTotal / 12)),
+                      })
+                    : t("store.installments", {
+                        v: money(Math.round(settings.priceCents / 12)),
+                      })}
                 </p>
               )}
               {isIntl && (
@@ -1137,7 +1156,7 @@ export function StorePage({ settings, reviews }: { settings: Settings; reviews: 
                   {t("product.paypalNote")}
                 </p>
               )}
-              {tierPct > 0 && (
+              {qty > 1 && (
                 <p className="mt-2 border-t border-[var(--border)] pt-2 text-sm">
                   {t("store.takingQty", { qty })}:{" "}
                   <strong className="text-emerald-600">{t("store.perUnit", { v: money(effUnit) })}</strong>{" "}

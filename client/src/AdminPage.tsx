@@ -1734,6 +1734,25 @@ function SettingsForm({ pin, initial }: { pin: string; initial: AdminSettings })
               {t("admin.welcomeToggle")}
             </label>
             <p className="text-xs text-[var(--dim)]">{t("admin.welcomeToggleNote")}</p>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label htmlFor="s-signupcoupon" className={labelCls}>{t("admin.signupCouponPercent")}</label>
+                <input {...FIELDS.updateSettings.settings.signupCouponPercent} id="s-signupcoupon" type="number" min={1} max={90} value={s.signupCouponPercent ?? 15} onChange={(e) => set("signupCouponPercent", Math.min(90, Math.max(1, Math.round(Number(e.target.value) || 15))))} className={`${inputCls} max-w-[160px]`} />
+              </div>
+              <div>
+                <label htmlFor="s-appcoupon" className={labelCls}>{t("admin.appCouponPercent")}</label>
+                <input {...FIELDS.updateSettings.settings.appCouponPercent} id="s-appcoupon" type="number" min={1} max={90} value={s.appCouponPercent ?? 20} onChange={(e) => set("appCouponPercent", Math.min(90, Math.max(1, Math.round(Number(e.target.value) || 20))))} className={`${inputCls} max-w-[160px]`} />
+              </div>
+            </div>
+            <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm font-semibold">
+              <input type="checkbox" checked={s.appCouponEnabled !== false} onChange={(e) => set("appCouponEnabled", e.target.checked)} className="h-5 w-5 accent-[#0b7ab8]" />
+              {t("admin.appCouponToggle")}
+            </label>
+            <p className="text-xs text-[var(--dim)]">{t("admin.promoCouponNote")}</p>
+            <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm font-semibold">
+              <input type="checkbox" checked={s.checkoutExitOfferEnabled !== false} onChange={(e) => set("checkoutExitOfferEnabled", e.target.checked)} className="h-5 w-5 accent-[#0b7ab8]" />
+              {t("admin.exitOfferToggle")}
+            </label>
           </div>
         </div>
       </section>
