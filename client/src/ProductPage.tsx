@@ -754,7 +754,7 @@ export function ProductPage({
                     {tr("store.beforeAfterTitleA")} <span className="text-[var(--accent)]">{tr("store.beforeAfterTitleB")}</span>
                   </h2>
                   <p className="mb-4 mt-1 text-center text-sm text-[var(--dim)]">
-                    {tr("store.beforeAfterSub")}
+                    {tr("product.beforeAfterSub")}
                   </p>
                   <BeforeAfterSlider
                     before={resolveMedia(product.beforeAfter!.before)}

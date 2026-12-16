@@ -27,7 +27,7 @@ import { createHash } from "node:crypto";
 import { and, desc, eq } from "drizzle-orm";
 import * as schema from "./schema";
 import { REVIEWS_143, REVIEWS_143_SENTINEL } from "./reviews143";
-import { BULK_PRODUCTS, BULK_CATALOG_VERSION, type BulkProduct } from "./bulk-products";
+import { BULK_PRODUCTS, BULK_CATALOG_VERSION, BULK_BEFORE_AFTER_FIXES, type BulkProduct } from "./bulk-products";
 import {
   buildOrderEmail,
   sendMailSmtp,
@@ -7624,15 +7624,47 @@ async function ensureBulkProductsSeeded(ctx: Ctx): Promise<void> {
   }
   bulkSeeding = (async () => {
     const s = await loadSettings(ctx);
-    if ((s.bulkCatalogSeedVersion ?? 0) >= BULK_CATALOG_VERSION) return;
+    const prevVersion = s.bulkCatalogSeedVersion ?? 0;
+    if (prevVersion >= BULK_CATALOG_VERSION) return;
     const db = ctx.db<typeof schema>();
     const existing = await db
-      .select({ slug: schema.catalogProducts.slug, sortOrder: schema.catalogProducts.sortOrder })
+      .select({
+        slug: schema.catalogProducts.slug,
+        sortOrder: schema.catalogProducts.sortOrder,
+        beforeAfter: schema.catalogProducts.beforeAfter,
+      })
       .from(schema.catalogProducts);
     const existingSlugs = new Set(existing.map((r) => r.slug));
+    // Versão 2: corrige pares antes/depois errados já semeados, só
+    // quando o banco ainda guarda exatamente o par da semeadura
+    // inicial — edição do dono nunca é sobrescrita e produto
+    // apagado (ausente) não volta.
+    if (prevVersion >= 1) {
+      const bySlug = new Map(existing.map((r) => [r.slug, r]));
+      for (const fix of BULK_BEFORE_AFTER_FIXES) {
+        const row = bySlug.get(fix.slug);
+        if (!row) continue;
+        let current: { before?: string; after?: string } | null = null;
+        try {
+          current = row.beforeAfter ? JSON.parse(row.beforeAfter) : null;
+        } catch {
+          current = null;
+        }
+        if (
+          current &&
+          current.before === fix.from.before &&
+          current.after === fix.from.after
+        ) {
+          await db
+            .update(schema.catalogProducts)
+            .set({ beforeAfter: fix.to ? JSON.stringify(fix.to) : "" })
+            .where(eq(schema.catalogProducts.slug, fix.slug));
+        }
+      }
+    }
     let nextSort = existing.reduce((m, r) => Math.max(m, r.sortOrder), 0);
     const usdRate = s.usdRate > 0 ? s.usdRate : 5;
-    for (const p of BULK_PRODUCTS) {
+    for (const p of prevVersion >= 1 ? [] : BULK_PRODUCTS) {
       if (existingSlugs.has(p.slug)) continue;
       const priceCents = Math.round(p.price * 100);
       const compareAtCents = Math.round(p.compareAt * 100);
@@ -12314,6 +12346,7 @@ export const Actions = {
           titleEn: z.string(),
           subtitle: z.string(),
           photo: z.string(),
+          photos: z.array(z.string()),
           priceCents: z.number(),
           compareAtCents: z.number(),
           priceUsdCents: z.number(),
@@ -12363,7 +12396,15 @@ export const Actions = {
             title: applied.title,
             titleEn: applied.titleEn,
             subtitle: applied.subtitle,
-            photo: applied.photos[0] ?? "",
+            // Escova sem fotos salvas usa a foto principal do pacote,
+            // nunca cartão em branco na página inicial.
+            photo: applied.photos[0] ?? (isMain ? "asset:hero" : ""),
+            photos: (applied.photos.length
+              ? applied.photos
+              : isMain
+                ? ["asset:hero"]
+                : []
+            ).slice(0, 3),
             priceCents: applied.salePriceCents,
             compareAtCents: applied.compareAtCents,
             priceUsdCents: applied.priceUsdCents,

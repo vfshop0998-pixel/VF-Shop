@@ -26,11 +26,11 @@ export type BulkProduct = {
   photos: string[];
   beforeAfter: { before: string; after: string } | null;
 };
-export const BULK_CATALOG_VERSION = 1;
+export const BULK_CATALOG_VERSION = 2;
 export const BULK_PRODUCTS: BulkProduct[] = [
  {
   "beforeAfter": {
-   "after": "https://down-br.img.susercontent.com/file/sg-11134201-7rfgu-m3qqv4u0cck6e9",
+   "after": "https://media.bio.site/sites/d202f2e0-ad14-4594-aa50-d3e69ea77c28/drafts/LNXn5KM2z2eAzHg8ApXqH6.webp",
    "before": "https://reinata.com.br/site/views/_data/product/polpa-de-alho-1646056232.jpg"
   },
   "category": "utensilios-de-cozinha",
@@ -1952,9 +1952,40 @@ export const BULK_PRODUCTS: BulkProduct[] = [
    "https://www.imixcenter.com.br/wp-content/uploads/2023/11/eletro10-2.jpg",
    "https://cdn.leroymerlin.com.br/products/dispenser_de_sabao_liquido_espuma_sensor_automatico_sabonete_1567190737_8981_original.jpg"
   ],
-  "beforeAfter": {
-   "before": "https://m.media-amazon.com/images/I/31PkpiXS-GL._SL500_.jpg",
-   "after": "https://images.nexusapp.co/assets/90/db/a9/512845624.jpg"
-  }
+  "beforeAfter": null
  }
+];
+
+// Correção da versão 2 (2026-12-15): pares antes/depois errados da
+// semeadura inicial. A migração só troca o campo quando o banco ainda
+// guarda exatamente o par semeado (`from`); se o dono já editou o
+// antes/depois no editor, a edição dele fica. `to: null` remove a
+// seção (sem antes/depois é melhor que antes/depois errado).
+export const BULK_BEFORE_AFTER_FIXES: Array<{
+  slug: string;
+  from: { before: string; after: string };
+  to: { before: string; after: string } | null;
+}> = [
+  {
+    // O "depois" era um picador manual de cordinha, não o mini
+    // processador elétrico; passa a ser a foto do próprio produto.
+    slug: "mini-processador-de-alimentos-eletrico-recarregavel-usb",
+    from: {
+      before: "https://reinata.com.br/site/views/_data/product/polpa-de-alho-1646056232.jpg",
+      after: "https://down-br.img.susercontent.com/file/sg-11134201-7rfgu-m3qqv4u0cck6e9",
+    },
+    to: {
+      before: "https://reinata.com.br/site/views/_data/product/polpa-de-alho-1646056232.jpg",
+      after: "https://media.bio.site/sites/d202f2e0-ad14-4594-aa50-d3e69ea77c28/drafts/LNXn5KM2z2eAzHg8ApXqH6.webp",
+    },
+  },
+  {
+    // O "antes" já era um dispenser automático: par sem sentido.
+    slug: "dispenser-automatico-sabonete-liquido-sensor",
+    from: {
+      before: "https://m.media-amazon.com/images/I/31PkpiXS-GL._SL500_.jpg",
+      after: "https://images.nexusapp.co/assets/90/db/a9/512845624.jpg",
+    },
+    to: null,
+  },
 ];

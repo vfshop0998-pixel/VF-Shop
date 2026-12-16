@@ -98,6 +98,13 @@ function ProductCard({
     p.slug === "escova"
       ? `#/escova${refSuffix()}`
       : `#/produto/${p.slug}${refSuffix()}`;
+  // Foto do cartão com reserva: enquanto carrega, mostra fundo com
+  // ícone (nunca cartão em branco); se uma foto falhar, tenta a
+  // próxima da galeria e, no fim, fica o ícone elegante.
+  const cardPhotos = (p.photos?.length ? p.photos : [p.photo]).filter(Boolean);
+  const [photoIdx, setPhotoIdx] = useState(0);
+  const [photoLoaded, setPhotoLoaded] = useState(false);
+  const cardPhoto = cardPhotos[photoIdx] ?? "";
   return (
     <article className="flex min-w-0 flex-col overflow-hidden rounded-2xl bg-[var(--surface)] shadow-sm ring-1 ring-[var(--border)]">
       <button
@@ -106,18 +113,27 @@ function ProductCard({
         className="block min-w-0 text-left"
         aria-label={title}
       >
-        <span className="relative block">
-          {p.photo ? (
+        <span className="relative block aspect-square w-full overflow-hidden bg-[var(--space-surface-alt)]">
+          <span className="absolute inset-0 flex items-center justify-center text-[var(--dim)]">
+            <Store size={34} />
+          </span>
+          {cardPhoto && (
             <img
-              src={resolveMedia(p.photo)}
+              key={cardPhoto}
+              src={resolveMedia(cardPhoto)}
               alt={title}
               loading="lazy"
-              className="aspect-square w-full object-cover"
+              decoding="async"
+              referrerPolicy="no-referrer"
+              onLoad={() => setPhotoLoaded(true)}
+              onError={() => {
+                setPhotoLoaded(false);
+                setPhotoIdx((i) => i + 1);
+              }}
+              className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-300 ${
+                photoLoaded ? "opacity-100" : "opacity-0"
+              }`}
             />
-          ) : (
-            <span className="flex aspect-square w-full items-center justify-center bg-[var(--space-surface-alt)] text-[var(--dim)]">
-              <Store size={34} />
-            </span>
           )}
           {discount > 0 && (
             <span className="font-display absolute left-2 top-2 rounded bg-[#00a650] px-1.5 py-0.5 text-xs font-black text-white">
