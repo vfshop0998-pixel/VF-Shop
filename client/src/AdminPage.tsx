@@ -839,6 +839,13 @@ function SettingsForm({ pin, initial }: { pin: string; initial: AdminSettings })
         message: e instanceof Error ? e.message : "Erro ao testar a conexão.",
       }),
   });
+  type AppmaxTest = ApiResponse<typeof api, "testAppmaxConnection">;
+  const [appmaxTest, setAppmaxTest] = useState<AppmaxTest | null>(null);
+  const appmaxTestMut = useMutation({
+    mutationFn: () => api.testAppmaxConnection({ pin }),
+    onSuccess: (r) => setAppmaxTest(r),
+    onError: (e) => setAppmaxTest({ status: "error", capabilities: [], message: e instanceof Error ? e.message : "Erro ao testar a Appmax." }),
+  });
   // Teste do e-mail de pedidos (Admin → Configurações → E-mail de
   // pedidos): envia um e-mail de teste para o próprio remetente.
   type EmailTest = ApiResponse<typeof api, "testOrderEmail">;
@@ -1928,6 +1935,77 @@ function SettingsForm({ pin, initial }: { pin: string; initial: AdminSettings })
                 </p>
               </div>
             )}
+          </div>
+
+          <div className="rounded-2xl border-2 border-[var(--border)] p-4">
+            <h3 className="font-display text-base font-extrabold">Appmax — gateway principal do Brasil</h3>
+            <p className="mt-1 text-xs leading-relaxed text-[var(--dim)]">
+              Com a Appmax como principal e as credenciais salvas, Pix, boleto e cartão do Brasil passam por ela (fatura do cartão com o nome da loja). Sem credencial completa, o checkout continua no Mercado Pago, sem erro para o cliente. No Pix, o recebedor tende a aparecer como Appmax — "VF Shop" sozinho no Pix só com CNPJ com nome fantasia. Pagamento dividido continua funcionando (duas cobranças Appmax). Internacional continua PayPal.
+            </p>
+            <div className="mt-3 space-y-4">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="s-brgateway" className={labelCls}>Gateway principal do Brasil</label>
+                  <select id="s-brgateway" value={s.brGateway} onChange={(e) => set("brGateway", e.target.value as "mercadopago" | "appmax")} className={inputCls}>
+                    <option value="appmax">Appmax (principal)</option>
+                    <option value="mercadopago">Mercado Pago (reserva)</option>
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="s-amenv" className={labelCls}>Ambiente da Appmax</label>
+                  <select id="s-amenv" value={s.appmaxEnv} onChange={(e) => set("appmaxEnv", e.target.value as "sandbox" | "production")} className={inputCls}>
+                    <option value="production">Produção (cobrança real)</option>
+                    <option value="sandbox">Sandbox (teste, sem cobrança real)</option>
+                  </select>
+                </div>
+              </div>
+              <label className="flex items-center gap-3 text-sm font-semibold">
+                <input type="checkbox" checked={s.appmaxEnabled} onChange={(e) => set("appmaxEnabled", e.target.checked)} className="h-5 w-5 accent-[#0b7ab8]" />
+                Ligar a Appmax
+              </label>
+              <div>
+                <label htmlFor="s-amclient" className={labelCls}>Client ID da Appmax</label>
+                <input id="s-amclient" value={s.appmaxClientId} onChange={(e) => set("appmaxClientId", e.target.value)} placeholder="Painel Appmax > API > Credenciais" className={inputCls} />
+              </div>
+              <div>
+                <label htmlFor="s-amsecret" className={labelCls}>Client Secret da Appmax</label>
+                <input id="s-amsecret" type="password" value={s.appmaxClientSecret} onChange={(e) => set("appmaxClientSecret", e.target.value)} placeholder="Deixe vazio para manter o atual (ele só aparece uma vez ao gerar)" className={inputCls} />
+              </div>
+              <div>
+                <label htmlFor="s-amext" className={labelCls}>External ID da Appmax (tokenização do cartão no navegador)</label>
+                <input id="s-amext" value={s.appmaxExternalId} onChange={(e) => set("appmaxExternalId", e.target.value)} placeholder="External ID do card da loja na tela API" className={inputCls} />
+              </div>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="s-amstore" className={labelCls}>Nome da loja na fatura/checkout</label>
+                  <input id="s-amstore" value={s.appmaxStoreName} onChange={(e) => set("appmaxStoreName", e.target.value)} placeholder="VF Shop" className={inputCls} />
+                </div>
+                <div>
+                  <label htmlFor="s-ammaxinst" className={labelCls}>Parcelas máximas no cartão</label>
+                  <select id="s-ammaxinst" value={s.appmaxMaxInstallments} onChange={(e) => set("appmaxMaxInstallments", Number(e.target.value))} className={inputCls}>
+                    {Array.from({ length: 12 }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n}x</option>)}
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label htmlFor="s-amwebhook" className={labelCls}>URL de webhook (cadastre na Appmax: API &gt; Webhooks, eventos de Pedidos e Pagamentos)</label>
+                <input id="s-amwebhook" readOnly value={s.appmaxWebhookToken ? `${window.location.origin}/webhooks/appmax/${s.appmaxWebhookToken}` : "Salve com a Appmax ligada para gerar a URL"} className={inputCls} />
+                <p className="mt-1 text-xs text-[var(--dim)]">Não compartilhe esta URL. A confirmação de Pix/boleto/cartão chega por ela e a loja reconsulta a Appmax antes de aprovar o pedido.</p>
+              </div>
+              <div>
+                <button type="button" disabled={appmaxTestMut.isPending} onClick={() => appmaxTestMut.mutate()} className="flex min-h-11 items-center gap-2 rounded-full border border-[var(--accent)] px-5 text-sm font-bold text-[var(--accent)] disabled:opacity-60">
+                  <KeyRound size={16} />
+                  {appmaxTestMut.isPending ? "Testando…" : "Testar conexão com a Appmax"}
+                </button>
+                <p className="mt-1 text-xs text-[var(--dim)]">Salve as credenciais antes de testar. O teste não cria cobrança.</p>
+                {appmaxTest && (
+                  <div role="status" className={`mt-3 rounded-xl px-4 py-3 text-sm ${appmaxTest.status === "ok" ? "bg-emerald-50 font-semibold text-emerald-800" : appmaxTest.status === "empty" ? "bg-slate-100 font-semibold text-slate-700" : "bg-red-50 font-semibold text-red-800"}`}>
+                    <p className="leading-relaxed">{appmaxTest.message}</p>
+                    {appmaxTest.capabilities.length > 0 && <p className="mt-1 text-xs font-normal opacity-80">{appmaxTest.capabilities.map((c) => `${c.id}: ${c.status}`).join(" · ")}</p>}
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
           <div>
             <label htmlFor="s-newpin" className={labelCls}>Novo PIN do Admin (opcional)</label>

@@ -136,6 +136,10 @@ export const FIELDS = {
         "name": "paymentMethodId",
         "minLength": 2,
         "maxLength": 30
+      },
+      "holderName": {
+        "name": "holderName",
+        "maxLength": 80
       }
     },
     "affiliateCode": {
@@ -163,6 +167,10 @@ export const FIELDS = {
     },
     "market": {
       "name": "market"
+    },
+    "customerIp": {
+      "name": "customerIp",
+      "maxLength": 60
     }
   },
   "lookupOrder": {
@@ -190,6 +198,14 @@ export const FIELDS = {
     }
   },
   "testMercadoPagoConnection": {
+    "pin": {
+      "name": "pin",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 40
+    }
+  },
+  "testAppmaxConnection": {
     "pin": {
       "name": "pin",
       "minLength": 1,
@@ -702,6 +718,43 @@ export const FIELDS = {
       "emailSmtpPass": {
         "name": "emailSmtpPass",
         "maxLength": 500
+      },
+      "brGateway": {
+        "name": "brGateway"
+      },
+      "appmaxEnabled": {
+        "name": "appmaxEnabled"
+      },
+      "appmaxEnv": {
+        "name": "appmaxEnv"
+      },
+      "appmaxClientId": {
+        "name": "appmaxClientId",
+        "maxLength": 300
+      },
+      "appmaxClientSecret": {
+        "name": "appmaxClientSecret",
+        "maxLength": 500
+      },
+      "appmaxExternalId": {
+        "name": "appmaxExternalId",
+        "maxLength": 300
+      },
+      "appmaxStoreName": {
+        "name": "appmaxStoreName",
+        "maxLength": 60
+      },
+      "appmaxMaxInstallments": {
+        "name": "appmaxMaxInstallments",
+        "type": "number",
+        "step": 1,
+        "required": true,
+        "min": 1,
+        "max": 12
+      },
+      "appmaxWebhookToken": {
+        "name": "appmaxWebhookToken",
+        "maxLength": 120
       },
       "newPin": {
         "name": "newPin",

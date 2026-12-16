@@ -390,6 +390,18 @@ type StoreSettings = z.infer<typeof settingsSchema> & {
   adminPin: string;
   mpPublicKey: string;
   mpAccessToken: string;
+  // Appmax (gateway principal do Brasil quando brGateway="appmax"):
+  // credenciais do merchant geradas no painel da Appmax (tela API).
+  // clientSecret nunca vai para o cliente público nem para log.
+  brGateway: "mercadopago" | "appmax";
+  appmaxEnabled: boolean;
+  appmaxEnv: "sandbox" | "production";
+  appmaxClientId: string;
+  appmaxClientSecret: string;
+  appmaxExternalId: string;
+  appmaxStoreName: string;
+  appmaxMaxInstallments: number;
+  appmaxWebhookToken: string;
   paypalClientId: string;
   paypalSecret: string;
   paypalEnv: "sandbox" | "live";
@@ -532,6 +544,15 @@ const DEFAULT_SETTINGS: StoreSettings = {
   adminPin: "1234",
   mpPublicKey: "",
   mpAccessToken: "",
+  brGateway: "mercadopago",
+  appmaxEnabled: false,
+  appmaxEnv: "production",
+  appmaxClientId: "",
+  appmaxClientSecret: "",
+  appmaxExternalId: "",
+  appmaxStoreName: "VF Shop",
+  appmaxMaxInstallments: 12,
+  appmaxWebhookToken: "",
   paypalClientId: "",
   paypalSecret: "",
   // Produção por padrão: o seletor no Admin continua existindo, mas a
@@ -740,6 +761,11 @@ async function loadSettings(ctx: Ctx): Promise<StoreSettings> {
     merged.appCouponEnabled = merged.appCouponEnabled !== false;
     merged.checkoutExitOfferEnabled =
       merged.checkoutExitOfferEnabled !== false;
+    if (merged.brGateway !== "appmax") merged.brGateway = "mercadopago";
+    if (merged.appmaxEnv !== "sandbox") merged.appmaxEnv = "production";
+    merged.appmaxEnabled = merged.appmaxEnabled === true;
+    if (typeof merged.appmaxStoreName !== "string" || !merged.appmaxStoreName.trim()) merged.appmaxStoreName = "VF Shop";
+    if (typeof merged.appmaxMaxInstallments !== "number" || merged.appmaxMaxInstallments < 1 || merged.appmaxMaxInstallments > 12) merged.appmaxMaxInstallments = 12;
     const couponsBefore = JSON.stringify(merged.coupons);
     merged.coupons = ensurePromoCoupons(merged);
     if (promoFirstTime || JSON.stringify(merged.coupons) !== couponsBefore) {
@@ -804,6 +830,7 @@ type CardPaymentInput = {
   token: string;
   installments: number;
   paymentMethodId: string;
+  holderName?: string;
 };
 
 /** Card brands accepted by Mercado Pago /v1/payments here. */
@@ -854,6 +881,9 @@ type BuyerInfo = {
   name: string;
   email: string;
   cpf: string;
+  phone: string;
+  complement: string;
+  ip: string;
   cep: string;
   street: string;
   number: string;
@@ -1145,6 +1175,210 @@ async function createPayPalPayment(
   }
 }
 
+
+// ---------------------------------------------------------------------------
+// Appmax — gateway principal do Brasil (quando ligado no Admin).
+// Doc oficial (docs.appmax.com.br, lida em 2026-12-16): OAuth2
+// client_credentials (client_id/secret do merchant, tela API do painel),
+// POST /v1/customers -> POST /v1/orders -> POST /v1/payments/pix|boleto|
+// credit-card. Cartão tokenizado no navegador pelo Appmax JS
+// (external_id); dado cru de cartão nunca chega aqui. Webhook do painel
+// NÃO é assinado: a confirmação reconsulta GET /v1/orders/{id}.
+// Sem credencial salva, o checkout continua no Mercado Pago.
+// ---------------------------------------------------------------------------
+
+export function appmaxConfigured(s: StoreSettings): boolean {
+  return (
+    s.appmaxEnabled &&
+    s.appmaxClientId.trim().length > 0 &&
+    s.appmaxClientSecret.trim().length > 0
+  );
+}
+function appmaxUrls(s: StoreSettings) {
+  return s.appmaxEnv === "sandbox"
+    ? { api: "https://api.sandboxappmax.com.br", auth: "https://auth.sandboxappmax.com.br/oauth2/token" }
+    : { api: "https://api.appmax.com.br", auth: "https://auth.appmax.com.br/oauth2/token" };
+}
+let appmaxTokenCache: { key: string; token: string; expiresAt: number } | null = null;
+async function appmaxAccessToken(s: StoreSettings): Promise<string> {
+  const key = `${s.appmaxEnv}:${s.appmaxClientId.trim()}`;
+  if (appmaxTokenCache && appmaxTokenCache.key === key && appmaxTokenCache.expiresAt > Date.now() + 60_000) {
+    return appmaxTokenCache.token;
+  }
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 20_000);
+  try {
+    const res = await fetch(appmaxUrls(s).auth, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "client_credentials",
+        client_id: s.appmaxClientId.trim(),
+        client_secret: s.appmaxClientSecret.trim(),
+      }).toString(),
+      signal: ctrl.signal,
+    });
+    const data = asRecord(await res.json().catch(() => ({})));
+    const token = asString(data.access_token);
+    if (!res.ok || !token) throw new Error(`autenticação Appmax HTTP ${res.status}`);
+    const expiresIn = typeof data.expires_in === "number" ? data.expires_in : 3600;
+    appmaxTokenCache = { key, token, expiresAt: Date.now() + expiresIn * 1000 };
+    return token;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+async function appmaxApi(
+  s: StoreSettings,
+  method: "GET" | "POST",
+  path: string,
+  body?: unknown,
+  idempotencyKey?: string,
+): Promise<MpResponse> {
+  const token = await appmaxAccessToken(s);
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 25_000);
+  try {
+    const res = await fetch(`${appmaxUrls(s).api}${path}`, {
+      method,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey.slice(0, 255) } : {}),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: ctrl.signal,
+    });
+    const data = asRecord(await res.json().catch(() => ({})));
+    return { ok: res.ok, httpStatus: res.status, data };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+function appmaxErrorDetail(data: Record<string, unknown>, httpStatus: number): string {
+  const err = asRecord(data.error);
+  const errs = asRecord(data.errors);
+  const msg =
+    asString(err.message) ||
+    asString(data.message) ||
+    (typeof errs.message === "string" ? errs.message : "") ||
+    JSON.stringify(errs.message ?? "").slice(0, 300);
+  return msg && msg !== '""' ? msg : `HTTP ${httpStatus}`;
+}
+/** Status Appmax -> status interno. autorizado = antifraude (aguardando). */
+export function appmaxStatusToInternal(status: string): string {
+  if (["aprovado", "integrado", "pendente_integracao", "pendente_integracao_em_analise"].includes(status)) return "aprovado";
+  if (["cancelado", "recusado_por_risco", "estornado"].includes(status)) return "recusado";
+  return "aguardando";
+}
+
+async function createAppmaxPayment(
+  s: StoreSettings,
+  method: string,
+  orderCode: string,
+  totalCents: number,
+  buyer: BuyerInfo,
+  keySuffix = "",
+  card?: CardPaymentInput,
+): Promise<PaymentResult> {
+  const storeName = (s.appmaxStoreName || "VF Shop").trim();
+  const fail = (detail: string, status = "erro"): PaymentResult => ({
+    status,
+    info: JSON.stringify({
+      mode: "appmax", method, copyPaste: "", payUrl: "",
+      note: status === "recusado"
+        ? `Cartão recusado pela Appmax (${detail}). Verifique os dados do cartão ou use outro cartão ou outra forma de pagamento.`
+        : `Não foi possível gerar a cobrança na Appmax${detail ? ` (${detail})` : ""}. Seu pedido foi registrado, mas o pagamento ficou pendente — fale com a loja para concluir o pagamento.`,
+    }),
+  });
+  try {
+    const nameParts = buyer.name.trim().split(/\s+/).filter(Boolean);
+    const cust = await appmaxApi(s, "POST", "/v1/customers", {
+      first_name: nameParts[0] ?? "Cliente",
+      last_name: nameParts.slice(1).join(" ") || "-",
+      email: buyer.email,
+      phone: buyer.phone.replace(/\D/g, ""),
+      ip: buyer.ip || (s.appmaxEnv === "sandbox" ? "127.0.0.1" : ""),
+      document_number: buyer.cpf.replace(/\D/g, ""),
+      address: {
+        postcode: buyer.cep.replace(/\D/g, ""),
+        street: buyer.street,
+        number: buyer.number,
+        complement: buyer.complement,
+        district: buyer.neighborhood,
+        city: buyer.city,
+        state: buyer.uf.toUpperCase(),
+      },
+    });
+    const customerId = asRecord(asRecord(cust.data.data).customer).id;
+    if (!cust.ok || typeof customerId !== "number") return fail(appmaxErrorDetail(cust.data, cust.httpStatus));
+    const ord = await appmaxApi(s, "POST", "/v1/orders", {
+      customer_id: customerId,
+      products: [{
+        sku: `${orderCode}${keySuffix}`.slice(0, 60),
+        name: `Pedido ${orderCode} — ${storeName}`.slice(0, 120),
+        quantity: 1,
+        unit_value: totalCents,
+        type: "physical",
+      }],
+      shipping_value: 0,
+      discount_value: 0,
+      metadata: { vf_order_code: orderCode, vf_part: keySuffix || "unico" },
+    }, `vf-${orderCode}${keySuffix}-order`);
+    const appmaxOrderId = asRecord(asRecord(ord.data.data).order).id;
+    if (!ord.ok || typeof appmaxOrderId !== "number") return fail(appmaxErrorDetail(ord.data, ord.httpStatus));
+    const base = { mode: "appmax", method, paymentId: String(appmaxOrderId), appmaxOrderId };
+    if (method === "pix") {
+      const pay = await appmaxApi(s, "POST", "/v1/payments/pix", {
+        order_id: appmaxOrderId,
+        payment_data: { pix: { document_number: buyer.cpf.replace(/\D/g, "") } },
+        metadata: { vf_order_code: orderCode },
+      }, `vf-${orderCode}${keySuffix}-pix`);
+      const payment = asRecord(asRecord(pay.data.data).payment);
+      if (!pay.ok || !asString(payment.pix_emv)) return fail(appmaxErrorDetail(pay.data, pay.httpStatus));
+      return { status: "aguardando", info: JSON.stringify({ ...base, copyPaste: asString(payment.pix_emv), qrCodeBase64: asString(payment.pix_qrcode), payUrl: "", pixExpirationDate: asString(payment.pix_expiration_date), note: "Pague com o QR Code ou com o código Pix copia e cola abaixo. A confirmação é automática." }) };
+    }
+    if (method === "boleto") {
+      const pay = await appmaxApi(s, "POST", "/v1/payments/boleto", {
+        order_id: appmaxOrderId,
+        payment_data: { boleto: { document_number: buyer.cpf.replace(/\D/g, "") } },
+        metadata: { vf_order_code: orderCode },
+      }, `vf-${orderCode}${keySuffix}-boleto`);
+      const boleto = asRecord(asRecord(pay.data.data).boleto);
+      if (!pay.ok || !asString(boleto.pdf_url)) return fail(appmaxErrorDetail(pay.data, pay.httpStatus));
+      return { status: "aguardando", info: JSON.stringify({ ...base, copyPaste: asString(boleto.digitable_line), payUrl: asString(boleto.pdf_url), dueDate: asString(boleto.due_date), note: "Boleto gerado. Toque no botão abaixo para abrir o boleto e pagar em qualquer banco ou lotérica. Compensação em 1 a 3 dias úteis." }) };
+    }
+    // Cartão: token do Appmax JS (navegador). Sem token não há cobrança
+    // — nunca cair para outro gateway no meio do pedido.
+    if (!card?.token) return fail("cartão não tokenizado — confira o External ID da Appmax no Admin");
+    const installments = Math.min(s.appmaxMaxInstallments || 12, 12, Math.max(1, Math.floor(card.installments || 1)));
+    const pay = await appmaxApi(s, "POST", "/v1/payments/credit-card", {
+      order_id: appmaxOrderId,
+      customer_id: customerId,
+      payment_data: { credit_card: {
+        token: card.token,
+        holder_document_number: buyer.cpf.replace(/\D/g, ""),
+        holder_name: (card.holderName || buyer.name).trim(),
+        installments,
+        soft_descriptor: storeName.toUpperCase().replace(/[^A-Z0-9 ]/g, "").slice(0, 22) || "VF SHOP",
+      } },
+      metadata: { vf_order_code: orderCode },
+    }, `vf-${orderCode}${keySuffix}-card`);
+    if (!pay.ok) {
+      const detail = appmaxErrorDetail(pay.data, pay.httpStatus);
+      const refused = /not authorized|recus|declin|negad/i.test(detail);
+      return fail(detail, refused ? "recusado" : "erro");
+    }
+    const orderStatus = asString(asRecord(asRecord(pay.data.data).order).status);
+    const status = appmaxStatusToInternal(orderStatus);
+    const instLabel = installments > 1 ? ` em ${installments}x de ${formatBRL(totalCents / 100 / installments)}` : " à vista";
+    return { status, info: JSON.stringify({ ...base, copyPaste: "", payUrl: "", installments, appmaxStatus: orderStatus, note: status === "aprovado" ? `Pagamento aprovado no cartão${instLabel}.` : `Pagamento com cartão${instLabel} em análise — a confirmação é automática.` }) };
+  } catch (e) {
+    return fail(e instanceof Error ? e.message : "sem resposta da Appmax");
+  }
+}
+
 async function createPayment(
   s: StoreSettings,
   method: string,
@@ -1156,6 +1390,11 @@ async function createPayment(
 ): Promise<PaymentResult> {
   if (method === "paypal") {
     return createPayPalPayment(s, orderCode, totalCents, keySuffix);
+  }
+  // Appmax principal do Brasil (Admin): Pix/boleto/cartão por ela.
+  // Sem credencial completa, segue no Mercado Pago como hoje.
+  if (s.brGateway === "appmax" && appmaxConfigured(s)) {
+    return createAppmaxPayment(s, method, orderCode, totalCents, buyer, keySuffix, card);
   }
   const idemKey = `${orderCode}${keySuffix}`;
   const token = normalizeMpToken(s.mpAccessToken);
@@ -1402,6 +1641,12 @@ async function createPayment(
 const publicSettings = settingsSchema.omit({ whatsappTemplates: true }).extend({
   mpConfigured: z.boolean(),
   paypalConfigured: z.boolean(),
+  brGateway: z.enum(["mercadopago", "appmax"]),
+  appmaxConfigured: z.boolean(),
+  appmaxExternalId: z.string(),
+  appmaxEnv: z.enum(["sandbox", "production"]),
+  appmaxMaxInstallments: z.number(),
+  appmaxStoreName: z.string(),
   // Public Key do Mercado Pago: é a chave DO FRONTEND, feita para ficar
   // pública — o navegador usa ela para tokenizar o cartão (MercadoPago.js)
   // no checkout próprio da loja. O Access Token (secreto) nunca vem aqui.
@@ -7966,6 +8211,10 @@ export const Actions = {
         emailSmtpUser: _emailUser,
         emailSmtpPass: _emailPass,
         whatsappTemplates: _whatsappTemplates,
+        appmaxEnabled: _amEnabled,
+        appmaxClientId: _amClientId,
+        appmaxClientSecret: _amSecret,
+        appmaxWebhookToken: _amWebhook,
         ...pub
       } = s;
       void _pin;
@@ -7982,12 +8231,14 @@ export const Actions = {
       void _emailUser;
       void _emailPass;
       void _whatsappTemplates;
+      void _amEnabled; void _amClientId; void _amSecret; void _amWebhook;
       return {
         settings: {
           ...pub,
           mpConfigured: s.mpAccessToken.trim().length > 0,
           paypalConfigured:
             s.paypalClientId.trim().length > 0 && s.paypalSecret.trim().length > 0,
+          appmaxConfigured: appmaxConfigured(s),
         },
         reviews: rows.map((r) => ({
           id: r.id,
@@ -8103,6 +8354,7 @@ export const Actions = {
             token: z.string().trim().min(10).max(120),
             installments: z.number().int().min(1).max(12),
             paymentMethodId: z.string().trim().min(2).max(30),
+            holderName: z.string().trim().max(80).default(""),
           }),
         )
         .max(2)
@@ -8135,6 +8387,8 @@ export const Actions = {
       // boleto, cartão) ou "intl" (fora do Brasil — PayPal e cartão
       // pelo PayPal, em US$). Não se misturam meios nem moedas.
       market: z.enum(["br", "intl"]).default("br"),
+      // IP do cliente coletado pelo Appmax JS (obrigatório na Appmax).
+      customerIp: z.string().trim().max(60).default(""),
     }),
     response: z.object({ order: orderShape }),
     async handler(ctx, args) {
@@ -8497,6 +8751,9 @@ export const Actions = {
         name: args.customerName,
         email: args.email,
         cpf: args.cpf,
+        phone: args.phone,
+        complement: args.complement,
+        ip: args.customerIp,
         cep: args.cep,
         street: args.street,
         number: args.number,
@@ -8893,6 +9150,15 @@ export const Actions = {
         emailSmtpPort: z.number(),
         emailSmtpUser: z.string(),
         emailSmtpPass: z.string(),
+        brGateway: z.enum(["mercadopago", "appmax"]),
+        appmaxEnabled: z.boolean(),
+        appmaxEnv: z.enum(["sandbox", "production"]),
+        appmaxClientId: z.string(),
+        appmaxClientSecret: z.string(),
+        appmaxExternalId: z.string(),
+        appmaxStoreName: z.string(),
+        appmaxMaxInstallments: z.number(),
+        appmaxWebhookToken: z.string(),
       }),
     }),
     async handler(ctx, args) {
@@ -8903,7 +9169,7 @@ export const Actions = {
       // A senha do SMTP nunca é devolvida ao Admin depois de salva: o
       // campo volta vazio e "Deixe vazio para manter a senha atual" —
       // ao salvar vazio, o updateSettings mantém a senha antiga.
-      return { settings: { ...rest, emailSmtpPass: "", mpTokenKind: classifyMpToken(s.mpAccessToken).kind } };
+      return { settings: { ...rest, emailSmtpPass: "", appmaxClientSecret: "", mpTokenKind: classifyMpToken(s.mpAccessToken).kind } };
     },
   }),
 
@@ -9030,6 +9296,37 @@ export const Actions = {
     },
   }),
 
+
+  testAppmaxConnection: defineAction({
+    description:
+      "Diagnóstico da Appmax no Admin (PIN required): autentica com client_id/secret salvos e consulta GET /v1/capabilities. Não cria cobrança e nunca expõe o secret.",
+    request: z.object({ pin: z.string().min(1).max(40) }),
+    response: z.object({
+      status: z.enum(["empty", "ok", "invalid", "error"]),
+      message: z.string(),
+      capabilities: z.array(z.object({ id: z.string(), status: z.string() })),
+    }),
+    async handler(ctx, args) {
+      const s = await loadSettings(ctx);
+      assertAdmin(s, args.pin);
+      if (!s.appmaxClientId.trim() || !s.appmaxClientSecret.trim()) {
+        return { status: "empty" as const, capabilities: [], message: "Falta salvar o Client ID e o Client Secret da Appmax no Admin (painel da Appmax > API > Credenciais). O Secret só aparece uma vez ao gerar — copie na hora." };
+      }
+      try {
+        const r = await appmaxApi(s, "GET", "/v1/capabilities");
+        if (!r.ok) {
+          return { status: r.httpStatus === 401 || r.httpStatus === 403 ? ("invalid" as const) : ("error" as const), capabilities: [], message: `A Appmax recusou a consulta (${appmaxErrorDetail(r.data, r.httpStatus)}). Confira Client ID/Secret, o ambiente (sandbox x produção) e se a tela API está liberada na sua conta.` };
+        }
+        const capsRaw = asRecord(r.data.data).capabilities;
+        const capabilities = (Array.isArray(capsRaw) ? capsRaw : []).map((c) => ({ id: asString(asRecord(c).id), status: asString(asRecord(c).status) }));
+        const inactive = capabilities.filter((c) => c.status && c.status !== "active").map((c) => c.id);
+        return { status: "ok" as const, capabilities, message: `Conexão com a Appmax OK (${s.appmaxEnv === "sandbox" ? "sandbox" : "produção"}).${inactive.length ? ` Capacidades inativas: ${inactive.join(", ")} — confira a aprovação da conta na Appmax.` : " Pix, boleto e cartão ativos."} Agora faça um pedido de teste pequeno de cada método.` };
+      } catch (e) {
+        return { status: "error" as const, capabilities: [], message: `Sem resposta da Appmax (${e instanceof Error ? e.message : "erro"}). Confira as credenciais e tente de novo.` };
+      }
+    },
+  }),
+
   testOrderEmail: defineAction({
     description:
       "Envia um e-mail de teste com os dados de um pedido de exemplo para o próprio remetente configurado (PIN required). Serve para o dono conferir se o SMTP do e-mail de suporte está certo antes de ligar o envio automático — sem criar pedido e sem mandar e-mail para nenhum cliente.",
@@ -9132,6 +9429,15 @@ export const Actions = {
         emailSmtpPort: z.number().int().min(1).max(65535),
         emailSmtpUser: z.string().max(200),
         emailSmtpPass: z.string().max(500),
+        brGateway: z.enum(["mercadopago", "appmax"]),
+        appmaxEnabled: z.boolean(),
+        appmaxEnv: z.enum(["sandbox", "production"]),
+        appmaxClientId: z.string().max(300),
+        appmaxClientSecret: z.string().max(500),
+        appmaxExternalId: z.string().max(300),
+        appmaxStoreName: z.string().max(60),
+        appmaxMaxInstallments: z.number().int().min(1).max(12),
+        appmaxWebhookToken: z.string().max(120),
         newPin: z.string().max(40).default(""),
       }),
     }),
@@ -9185,6 +9491,19 @@ export const Actions = {
         emailSmtpPort: args.settings.emailSmtpPort,
         emailSmtpUser: args.settings.emailSmtpUser.trim(),
         emailSmtpPass: keepSecret(args.settings.emailSmtpPass, s.emailSmtpPass),
+        brGateway: args.settings.brGateway,
+        appmaxEnabled: args.settings.appmaxEnabled,
+        appmaxEnv: args.settings.appmaxEnv,
+        appmaxClientId: args.settings.appmaxClientId.trim(),
+        appmaxClientSecret: keepSecret(args.settings.appmaxClientSecret, s.appmaxClientSecret),
+        appmaxExternalId: args.settings.appmaxExternalId.trim(),
+        appmaxStoreName: args.settings.appmaxStoreName.trim() || "VF Shop",
+        appmaxMaxInstallments: args.settings.appmaxMaxInstallments,
+        appmaxWebhookToken:
+          keepSecret(args.settings.appmaxWebhookToken, s.appmaxWebhookToken) ||
+          (args.settings.appmaxEnabled
+            ? Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2)
+            : ""),
         suppliers: {
           aliexpress: {
             ...args.settings.suppliers.aliexpress,
@@ -13557,3 +13876,94 @@ export const Actions = {
     },
   }),
 } satisfies ActionsModule;
+
+// ---------------------------------------------------------------------------
+// Webhook da Appmax (POST /webhooks/appmax/<token>, ver server.ts).
+// A Appmax NÃO assina as entregas (doc oficial): a proteção é o token
+// secreto no caminho + RECONSULTAR o pedido na API antes de aprovar.
+// Idempotente: evento repetido de pedido já aprovado não faz nada.
+// ---------------------------------------------------------------------------
+export async function handleAppmaxWebhook(
+  ctx: Ctx,
+  token: string,
+  body: unknown,
+): Promise<{ ok: boolean; message: string }> {
+  const s = await loadSettings(ctx);
+  if (!appmaxConfigured(s)) return { ok: false, message: "appmax nao configurada" };
+  if (s.appmaxWebhookToken && token !== s.appmaxWebhookToken) {
+    return { ok: false, message: "token invalido" };
+  }
+  const payload = asRecord(body);
+  const data = asRecord(payload.data);
+  const appmaxOrderId = typeof data.id === "number" ? data.id : Number(data.id);
+  if (!appmaxOrderId || Number.isNaN(appmaxOrderId)) {
+    return { ok: true, message: "sem id de pedido; ignorado" };
+  }
+  // Reconsulta oficial: nunca aprovar só pelo corpo do webhook.
+  const check = await appmaxApi(s, "GET", `/v1/orders/${appmaxOrderId}`);
+  if (!check.ok) {
+    // 404 = evento de teste do painel / id inexistente: responde 2xx.
+    // Outro erro: nao-2xx para a Appmax tentar de novo depois.
+    return check.httpStatus === 404
+      ? { ok: true, message: "pedido nao existe na Appmax; ignorado" }
+      : { ok: false, message: "reconsulta falhou" };
+  }
+  const remoteStatus = asString(asRecord(asRecord(check.data.data).order).status);
+  const internal = appmaxStatusToInternal(remoteStatus);
+  const db = ctx.db<typeof schema>();
+  const rows = await db.select().from(schema.orders).orderBy(desc(schema.orders.id)).limit(500);
+  const findInInfo = (info: unknown): boolean => {
+    if (typeof info !== "object" || info === null) return false;
+    const r = info as Record<string, unknown>;
+    if (r.appmaxOrderId === appmaxOrderId) return true;
+    if (Array.isArray(r.parts)) return r.parts.some((part) => findInInfo(asRecord(part).info));
+    return false;
+  };
+  const row = rows.find((r) => {
+    try { return findInInfo(JSON.parse(r.paymentInfo)); } catch { return false; }
+  });
+  if (!row) return { ok: true, message: "pedido nao encontrado; ignorado" };
+  if (internal !== "aprovado") return { ok: true, message: `status ${remoteStatus}; sem aprovacao` };
+  if (row.paymentStatus === "aprovado") return { ok: true, message: "ja aprovado" };
+  // Dividido: aprova a parte; pedido só fica aprovado com todas pagas.
+  let paymentInfo = row.paymentInfo;
+  let allPaid = true;
+  try {
+    const parsed = JSON.parse(row.paymentInfo) as Record<string, unknown>;
+    if (parsed.split === true && Array.isArray(parsed.parts)) {
+      for (const part of parsed.parts as Array<Record<string, unknown>>) {
+        const info = asRecord(part.info);
+        if (info.appmaxOrderId === appmaxOrderId) part.status = "aprovado";
+      }
+      allPaid = (parsed.parts as Array<Record<string, unknown>>).every((part) => part.status === "aprovado");
+      paymentInfo = JSON.stringify(parsed);
+    }
+  } catch { /* mantém info original */ }
+  const now = new Date();
+  let stages: Record<string, string> = {};
+  try { stages = JSON.parse(row.stageTimestamps || "{}") as Record<string, string>; } catch { stages = {}; }
+  if (allPaid && !stages.confirmado) stages.confirmado = now.toISOString();
+  await db.update(schema.orders).set({
+    paymentInfo,
+    paymentStatus: allPaid ? "aprovado" : row.paymentStatus,
+    status: allPaid && row.status === "pendente" ? "confirmado" : row.status,
+    stageTimestamps: JSON.stringify(stages),
+  }).where(eq(schema.orders.id, row.id));
+  if (allPaid) {
+    const updated = { ...row, paymentInfo, paymentStatus: "aprovado", status: row.status === "pendente" ? "confirmado" : row.status, stageTimestamps: JSON.stringify(stages) };
+    void notifySalePush(ctx, salePushPayload("paid", toOrder(updated as OrderRow)));
+    void sendOrderEmail(s, {
+      code: row.code, customerName: row.customerName, email: row.email,
+      productTitle: row.productTitle, quantity: row.quantity,
+      subtotalCents: row.subtotalCents, discountCents: row.discountCents,
+      shippingCents: row.shippingCents, shippingName: row.shippingName,
+      orderBumpCents: row.orderBumpCents, orderBumpTitle: row.orderBumpTitle,
+      totalCents: row.totalCents, couponCode: row.couponCode,
+      paymentMethod: row.paymentMethod, paymentStatus: "aprovado",
+      parts: null, single: { copyPaste: "", payUrl: "", qrCodeBase64: "" },
+      market: "br", usdRate: s.usdRate, locale: "pt",
+    });
+  }
+  ctx.invalidateQueries();
+  return { ok: true, message: allPaid ? "pedido aprovado" : "parte aprovada" };
+}

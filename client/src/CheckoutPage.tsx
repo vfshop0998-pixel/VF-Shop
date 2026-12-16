@@ -163,11 +163,15 @@ function CardFormFields({
   onChange,
   chargeCents,
   idPrefix,
+  appmaxForm = false,
+  maxInstallments = 12,
 }: {
   form: CardForm;
   onChange: (f: CardForm) => void;
   chargeCents: number;
   idPrefix: string;
+  appmaxForm?: boolean;
+  maxInstallments?: number;
 }) {
   const { t: tr, money } = useLocale();
   const digits = form.number.replace(/\D/g, "");
@@ -178,8 +182,22 @@ function CardFormFields({
   const cvvError = cvvDigits.length >= 3 && !/^\d{3,4}$/.test(cvvDigits);
   const nameError = form.name.trim().length > 0 && form.name.trim().length < 3;
   const errCls = "mt-1 text-xs font-semibold text-red-600";
+  const Wrapper = appmaxForm ? "form" : "div";
+  const [expMonth = "", expYear = ""] = form.expiry.split("/");
   return (
-    <div className="mt-3 rounded-xl border-2 border-[var(--border)] p-4">
+    <Wrapper
+      {...(appmaxForm ? { "data-appmax-checkout": true, method: "POST", onSubmit: (e: React.FormEvent) => e.preventDefault() } : {})}
+      className="mt-3 rounded-xl border-2 border-[var(--border)] p-4"
+    >
+      {appmaxForm && (
+        <>
+          <input type="hidden" name="card-number" value={digits} readOnly />
+          <input type="hidden" name="card-holder-name" value={form.name} readOnly />
+          <input type="hidden" name="exp-month" value={expMonth} readOnly />
+          <input type="hidden" name="exp-year" value={expYear} readOnly />
+          <input type="hidden" name="cvv" value={cvvDigits} readOnly />
+        </>
+      )}
       <p className="font-display flex items-center gap-2 text-sm font-extrabold">
         <CreditCard size={17} className="text-[var(--accent)]" />
         {tr("checkout.cardTitle")}
@@ -285,7 +303,7 @@ function CardFormFields({
             onChange={(e) => onChange({ ...form, installments: Number(e.target.value) })}
             className={inputCls}
           >
-            {Array.from({ length: 12 }, (_, i) => i + 1).map((n) => (
+            {Array.from({ length: Math.min(12, Math.max(1, maxInstallments)) }, (_, i) => i + 1).map((n) => (
               <option key={n} value={n}>
                 {installmentLabel(money, tr, chargeCents, n)}
               </option>
@@ -297,7 +315,7 @@ function CardFormFields({
         <Lock size={13} className="mt-0.5 shrink-0 text-emerald-600" />
         {tr("checkout.cardSecureNote")}
       </p>
-    </div>
+    </Wrapper>
   );
 }
 
@@ -447,6 +465,45 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
   // não pode ser tokenizado — o cliente vê um aviso, em vez do
   // formulário, e o cartão fica indisponível até o dono salvar a chave.
   const hasMpPublicKey = (settings.mpPublicKey ?? "").trim().length > 0;
+  // Appmax principal do Brasil: cartão tokenizado pelo Appmax JS
+  // (external_id), IP coletado pelo mesmo script. Sem external_id o
+  // cartão fica indisponível (Pix/boleto seguem normais).
+  const appmaxActive = !isIntl && settings.brGateway === "appmax" && settings.appmaxConfigured;
+  const appmaxCardReady = appmaxActive && (settings.appmaxExternalId ?? "").trim().length > 0;
+  const hasCardTokenization = appmaxActive ? appmaxCardReady : hasMpPublicKey;
+  const [customerIp, setCustomerIp] = useState("");
+  const appmaxTokenWaiters = useRef<Array<{ resolve: (t: string) => void; reject: (e: Error) => void }>>([]);
+  useEffect(() => {
+    if (!appmaxActive) return;
+    const src = settings.appmaxEnv === "sandbox"
+      ? "https://scripts.sandboxappmax.com.br/appmax.min.js"
+      : "https://scripts.appmax.com.br/appmax.min.js";
+    const init = () => {
+      const w = window as unknown as { AppmaxScripts?: { init: (o: Record<string, unknown>) => void } };
+      try {
+        w.AppmaxScripts?.init({
+          externalId: (settings.appmaxExternalId ?? "").trim(),
+          onIp: ({ ip }: { ip: string }) => setCustomerIp(ip),
+          onTokenize: ({ token }: { token: string }) => {
+            const waiter = appmaxTokenWaiters.current.shift();
+            waiter?.resolve(token);
+          },
+          onError: () => {
+            const waiter = appmaxTokenWaiters.current.shift();
+            waiter?.reject(new Error("appmax-tokenize"));
+          },
+        });
+      } catch { /* sem external_id o init pode lançar; cartão fica bloqueado */ }
+    };
+    const existing = document.querySelector<HTMLScriptElement>(`script[src="${src}"]`);
+    if (existing) { init(); return; }
+    const script = document.createElement("script");
+    script.src = src; script.async = true; script.onload = init;
+    document.head.appendChild(script);
+    // Re-inicializa quando os formulários de cartão montam (o SDK faz
+    // querySelector uma vez só — guia SPA da Appmax).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [appmaxActive, settings.appmaxEnv, settings.appmaxExternalId]);
   // Payment methods follow the MARKET, not the language: Brazil (PT-BR)
   // pays with Mercado Pago — Pix, credit card and boleto; the
   // international market (EN/ES, USD) pays with PayPal or credit card
@@ -488,13 +545,27 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
     split && effPart2Method === "cartao" && !isIntl,
   ];
   const cardBlocked =
-    (cardSingleNeeded || cardPartNeeded[0] || cardPartNeeded[1]) && !hasMpPublicKey;
+    (cardSingleNeeded || cardPartNeeded[0] || cardPartNeeded[1]) && !hasCardTokenization;
   const cardInvalid =
     (cardSingleNeeded && !cardFormValid(cardForm)) ||
     (cardPartNeeded[0] && !cardFormValid(partCardForms[0])) ||
     (cardPartNeeded[1] && !cardFormValid(partCardForms[1]));
 
   const ship = shippingOptions.find((o) => o.id === effShippingId) ?? shippingOptions[0];
+  useEffect(() => {
+    if (!appmaxActive) return;
+    const w = window as unknown as { AppmaxScripts?: { init: (o: Record<string, unknown>) => void } };
+    if (!w.AppmaxScripts) return;
+    try {
+      w.AppmaxScripts.init({
+        externalId: (settings.appmaxExternalId ?? "").trim(),
+        onIp: ({ ip }: { ip: string }) => setCustomerIp(ip),
+        onTokenize: ({ token }: { token: string }) => appmaxTokenWaiters.current.shift()?.resolve(token),
+        onError: () => appmaxTokenWaiters.current.shift()?.reject(new Error("appmax-tokenize")),
+      });
+    } catch { /* idem */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [appmaxActive, split, effMethod, effPart1Method, effPart2Method]);
   // Preço unitário efetivo: preço base + acréscimo das opções de
   // variação escolhidas. Desconto por quantidade próprio do produto
   // quando ele tem faixas; senão, as faixas globais da loja.
@@ -608,6 +679,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
         token: string;
         installments: number;
         paymentMethodId: string;
+        holderName: string;
       }>,
     ) =>
       api.createOrder({
@@ -649,6 +721,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
         // Checkout próprio de cartão: só os tokens (nunca os dados do
         // cartão) — [] quando não há cartão no Brasil.
         cardPayments,
+        customerIp,
       }),
     onSuccess: (r) => {
       sessionStorage.removeItem("vf-qty");
@@ -733,6 +806,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
       token: string;
       installments: number;
       paymentMethodId: string;
+      holderName: string;
     }>
   > => {
     const jobs: Array<{ partIndex: number; form: CardForm; charge: number }> = [];
@@ -746,6 +820,27 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
       jobs.push({ partIndex: 1, form: partCardForms[1], charge: part2Charge });
     }
     if (jobs.length === 0) return [];
+    if (appmaxActive) {
+      if (!appmaxCardReady) throw new Error("no-public-key");
+      const forms = Array.from(document.querySelectorAll<HTMLFormElement>("form[data-appmax-checkout]"));
+      const outA: Array<{ partIndex: number; token: string; installments: number; paymentMethodId: string; holderName: string }> = [];
+      for (let i = 0; i < jobs.length; i++) {
+        const job = jobs[i]!;
+        const formEl = forms[i];
+        if (!formEl) throw new Error("appmax-tokenize");
+        const token = await new Promise<string>((resolve, reject) => {
+          const waiter = { resolve, reject };
+          appmaxTokenWaiters.current.push(waiter);
+          setTimeout(() => {
+            const idx = appmaxTokenWaiters.current.indexOf(waiter);
+            if (idx >= 0) { appmaxTokenWaiters.current.splice(idx, 1); reject(new Error("appmax-tokenize")); }
+          }, 30000);
+          formEl.requestSubmit();
+        });
+        outA.push({ partIndex: job.partIndex, token, installments: Math.min(job.form.installments, settings.appmaxMaxInstallments || 12), paymentMethodId: detectCardBrand(job.form.number) ?? "visa", holderName: job.form.name.trim() });
+      }
+      return outA;
+    }
     const publicKey = (settings.mpPublicKey ?? "").trim();
     if (!publicKey) throw new Error("no-public-key");
     const out: Array<{
@@ -753,6 +848,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
       token: string;
       installments: number;
       paymentMethodId: string;
+      holderName: string;
     }> = [];
     for (const job of jobs) {
       const res = await tokenizeCard(publicKey, {
@@ -767,6 +863,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
         token: res.token,
         installments: job.form.installments,
         paymentMethodId: res.paymentMethodId,
+        holderName: job.form.name.trim(),
       });
     }
     return out;
@@ -926,6 +1023,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
         </div>
       </header>
 
+      {appmaxActive && <form data-appmax-customer hidden />}
       <main className="mx-auto max-w-3xl px-4 pb-10 pt-4">
         {/* Banner estático do cupom */}
         <img
@@ -1401,12 +1499,14 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
                 Mercado Pago. Sem Public Key salva, mostra o aviso de
                 configuração em vez do formulário. */}
             {cardSingleNeeded &&
-              (hasMpPublicKey ? (
+              (hasCardTokenization ? (
                 <CardFormFields
                   form={cardForm}
                   onChange={setCardForm}
                   chargeCents={total}
                   idPrefix="card"
+                  appmaxForm={appmaxActive}
+                  maxInstallments={appmaxActive ? settings.appmaxMaxInstallments : 12}
                 />
               ) : (
                 <p
@@ -1518,7 +1618,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
                     {/* Checkout próprio de cartão na parte dividida */}
                     {part.m === "cartao" &&
                       !isIntl &&
-                      (hasMpPublicKey ? (
+                      (hasCardTokenization ? (
                         <CardFormFields
                           form={partCardForms[part.n === 1 ? 0 : 1]}
                           onChange={(f) =>
@@ -1530,6 +1630,8 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
                           }
                           chargeCents={part.charge}
                           idPrefix={`card-part-${part.n}`}
+                          appmaxForm={appmaxActive}
+                          maxInstallments={appmaxActive ? settings.appmaxMaxInstallments : 12}
                         />
                       ) : (
                         <p
