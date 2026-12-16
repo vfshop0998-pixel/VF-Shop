@@ -34,11 +34,19 @@ import { CJ_SEASONAL_PRODUCTS, CJ_SEASONAL_VERSION } from "./cj-seasonal-product
 import { CJ_NEW_PRODUCTS, CJ_NEW_VERSION } from "./cj-new-products";
 import {
   buildOrderEmail,
+  orderEmailConfigured,
   sendMailSmtp,
   sendOrderEmail,
   type OrderEmailData,
   type OrderEmailPart,
 } from "./email";
+import {
+  DEFAULT_EMAIL_REMARKETING,
+  mergeRemarketingSettings,
+  renderRemarketingEmail,
+  type RemarketingFlowId,
+  type RemarketingLocale,
+} from "./remarketing";
 import {
   generateVapidKeys,
   sendWebPush,
@@ -349,6 +357,24 @@ const bannersSchema = z.object({
 type StoreBanners = z.infer<typeof bannersSchema>;
 const DEFAULT_BANNERS: StoreBanners = { enabled: true, manualTheme: "", overrides: {} };
 
+const remarketingFlowSchema = z.object({
+  enabled: z.boolean().default(true),
+  delayHours: z.number().int().min(0).max(24 * 365).default(24),
+  subjectPt: z.string().max(200).default(""), subjectEn: z.string().max(200).default(""), subjectEs: z.string().max(200).default(""),
+  bodyPt: z.string().max(4000).default(""), bodyEn: z.string().max(4000).default(""), bodyEs: z.string().max(4000).default(""),
+});
+const emailRemarketingSchema = z.object({
+  enabled: z.boolean().default(false),
+  maxPerCustomer30Days: z.number().int().min(1).max(30).default(4),
+  minDaysBetween: z.number().int().min(0).max(90).default(3),
+  batchSize: z.number().int().min(1).max(200).default(50),
+  flows: z.object({
+    pending: remarketingFlowSchema, welcome: remarketingFlowSchema,
+    couponReminder: remarketingFlowSchema, postPurchase: remarketingFlowSchema,
+    winback: remarketingFlowSchema,
+  }),
+}).default(DEFAULT_EMAIL_REMARKETING);
+
 const settingsSchema = z.object({
   productTitle: z.string().min(1).max(200),
   productSubtitle: z.string().max(300),
@@ -466,6 +492,9 @@ const settingsSchema = z.object({
   affiliateCustomerAccessEnabled: z.boolean().default(true),
   affiliateCustomerMsgPending: z.string().max(600).default("Olá, {nome}! Aqui é da VF Shop. Vi que seu pedido {codigo} de {produto} ({valor}) ficou aguardando pagamento. Quer ajuda para finalizar? É só abrir este link seguro e concluir no seu celular: {link} Se já pagou, desconsidere. Para não receber mais mensagens, responda SAIR."),
   affiliateCustomerMsgLead: z.string().max(600).default("Olá, {nome}! Aqui é da VF Shop. Você se cadastrou e ganhou cupom. Quer ajuda para escolher e finalizar sua compra? Abra este link seguro e conclua no seu celular: {link} Para não receber mais mensagens, responda SAIR."),
+  // Remarketing por e-mail (Admin > Configurações > Remarketing por
+  // e-mail): modelos PT/EN/ES e fluxos. Não vai para o cliente público.
+  emailRemarketing: emailRemarketingSchema,
 });
 
 type StoreSettings = z.infer<typeof settingsSchema> & {
@@ -680,6 +709,7 @@ const DEFAULT_SETTINGS: StoreSettings = {
   affiliateCustomerAccessEnabled: true,
   affiliateCustomerMsgPending: "Olá, {nome}! Aqui é da VF Shop. Vi que seu pedido {codigo} de {produto} ({valor}) ficou aguardando pagamento. Quer ajuda para finalizar? É só abrir este link seguro e concluir no seu celular: {link} Se já pagou, desconsidere. Para não receber mais mensagens, responda SAIR.",
   affiliateCustomerMsgLead: "Olá, {nome}! Aqui é da VF Shop. Você se cadastrou e ganhou cupom. Quer ajuda para escolher e finalizar sua compra? Abra este link seguro e conclua no seu celular: {link} Para não receber mais mensagens, responda SAIR.",
+  emailRemarketing: structuredClone(DEFAULT_EMAIL_REMARKETING),
   adminPin: "1234",
   mpPublicKey: "",
   mpAccessToken: "",
@@ -701,7 +731,7 @@ const DEFAULT_SETTINGS: StoreSettings = {
   // pedido funciona normal e nenhum e-mail é tentado. O dono liga e
   // preenche o SMTP no Admin (Configurações > E-mail de pedidos).
   emailEnabled: false,
-  emailFrom: "vfshop0998@gmail.com",
+  emailFrom: "suporte.vfshop@gmail.com",
   emailSmtpHost: "",
   emailSmtpPort: 587,
   emailSmtpUser: "",
@@ -812,6 +842,10 @@ async function loadSettings(ctx: Ctx): Promise<StoreSettings> {
     if (!Array.isArray(merged.descriptionBlocksEn) || merged.descriptionBlocksEn.length === 0) merged.descriptionBlocksEn = DEFAULT_SETTINGS.descriptionBlocksEn;
     if (!Array.isArray(merged.descriptionBlocksEs) || merged.descriptionBlocksEs.length === 0) merged.descriptionBlocksEs = DEFAULT_SETTINGS.descriptionBlocksEs;
     merged.banners = { ...DEFAULT_BANNERS, ...(parsed.banners ?? {}), overrides: parsed.banners?.overrides ?? {} };
+    merged.emailRemarketing = mergeRemarketingSettings(parsed.emailRemarketing);
+    // Remetente definido pelo dono em 2026-12-16: suporte.vfshop@gmail.com.
+    // Configuração antiga ainda no padrão anterior migra; edição dele fica.
+    if (!merged.emailFrom?.trim() || merged.emailFrom.trim().toLowerCase() === "vfshop0998@gmail.com") merged.emailFrom = "suporte.vfshop@gmail.com";
     if (!/^#[0-9a-fA-F]{6}$/.test(merged.buttons.color)) merged.buttons.color = "";
     for (const key of ["marqueePt", "marqueeEn", "marqueeEs"] as const) {
       const items = (merged.offer[key] ?? []).map((x) => String(x).trim()).filter(Boolean);
@@ -2015,7 +2049,7 @@ async function createPayment(
 // Response shapes
 // ---------------------------------------------------------------------------
 
-const publicSettings = settingsSchema.omit({ whatsappTemplates: true, affiliateCustomerAccessEnabled: true, affiliateCustomerMsgPending: true, affiliateCustomerMsgLead: true }).extend({
+const publicSettings = settingsSchema.omit({ whatsappTemplates: true, affiliateCustomerAccessEnabled: true, affiliateCustomerMsgPending: true, affiliateCustomerMsgLead: true, emailRemarketing: true }).extend({
   mpConfigured: z.boolean(),
   paypalConfigured: z.boolean(),
   brGateway: z.enum(["mercadopago", "appmax"]),
@@ -8886,6 +8920,151 @@ function maskDocument(v: string): string {
   return v ? "***" : "";
 }
 
+// ---------------------------------------------------------------------------
+// Remarketing por e-mail (Brasil + gringa)
+// ---------------------------------------------------------------------------
+// Só para quem autorizou contato (consentimento checkout/cadastro) ou
+// tem pedido legítimo relacionado (pendente/entregue). Quem descadastrou
+// nunca recebe oferta. Registro com dedupe_key única: o mesmo fluxo não
+// duplica para o mesmo pedido/lead. Falha nunca quebra pedido/checkout.
+const STORE_BASE_URL = "https://vf-shop-zmeb.onrender.com";
+function remarketingMoney(cents: number, currency: string, s: StoreSettings): string {
+  if (currency === "EUR") return `€ ${(cents / 100 / (s.usdRate || 5) * (s.eurPerUsd || 0.92)).toFixed(2).replace(".", ",")}`;
+  if (currency === "USD") return `US$ ${(cents / 100 / (s.usdRate || 5)).toFixed(2)}`;
+  return (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+}
+function remarketingLocale(v: string): RemarketingLocale {
+  return v === "en" || v === "es" ? v : "pt";
+}
+type RemarketingCandidate = {
+  flow: RemarketingFlowId; dedupeKey: string; email: string; locale: RemarketingLocale;
+  vars: { nome: string; produto: string; valor: string; cupom: string; codigo: string; link: string };
+  marketing: boolean;
+};
+export async function runEmailRemarketing(ctx: Ctx): Promise<{ sent: number; errors: number; skipped: string }> {
+  const s = await loadSettings(ctx);
+  const cfg = mergeRemarketingSettings(s.emailRemarketing);
+  if (!cfg.enabled) return { sent: 0, errors: 0, skipped: "Remarketing desligado no Admin." };
+  if (!orderEmailConfigured(s)) return { sent: 0, errors: 0, skipped: "SMTP não configurado/ligado no Admin." };
+  const db = ctx.db<typeof schema>();
+  const now = Date.now();
+  const [orders, leads, logs, unsubs] = await Promise.all([
+    db.select().from(schema.orders).orderBy(desc(schema.orders.id)).limit(1000),
+    db.select().from(schema.couponLeads).orderBy(desc(schema.couponLeads.id)).limit(1000),
+    db.select().from(schema.emailRemarketingLog).orderBy(desc(schema.emailRemarketingLog.id)).limit(5000),
+    db.select().from(schema.emailUnsubscribes),
+  ]);
+  const unsubSet = new Set(unsubs.map((u) => u.email.toLowerCase()));
+  const logByKey = new Map(logs.map((l) => [l.dedupeKey, l]));
+  const approvedEmails = new Set(orders.filter((o) => o.paymentStatus === "aprovado").map((o) => o.email.toLowerCase()));
+  const couponActive = (code: string) => s.coupons.some((c) => c.code.toUpperCase() === code && c.active);
+  const signupCoupon = couponActive("VF15") ? "VF15" : couponActive("VFSHOP10") ? "VFSHOP10" : "";
+  const candidates: RemarketingCandidate[] = [];
+  const due = (flow: RemarketingFlowId, at: Date) => cfg.flows[flow].enabled && at.getTime() + cfg.flows[flow].delayHours * 3600_000 <= now;
+
+  for (const o of orders) {
+    const email = o.email.trim().toLowerCase();
+    if (!email || unsubSet.has(email)) continue;
+    const locale = remarketingLocale(o.locale);
+    const first = o.customerName.trim().split(/\s+/)[0] ?? "";
+    if (o.paymentStatus === "aguardando" && o.createdAt.getTime() > now - 14 * 86400_000 && due("pending", o.createdAt)) {
+      candidates.push({ flow: "pending", dedupeKey: `pending:${o.code}`, email, locale, marketing: false,
+        vars: { nome: first, produto: o.productTitle, valor: remarketingMoney(o.totalCents, o.currency, s), cupom: o.couponCode || "", codigo: o.code, link: `${STORE_BASE_URL}/#/rastrear` } });
+    }
+    if (o.status === "entregue") {
+      let deliveredAt = o.createdAt;
+      try { const st = JSON.parse(o.stageTimestamps || "{}") as Record<string, string>; if (st.entregue) deliveredAt = new Date(st.entregue); } catch { /* usa createdAt */ }
+      if (due("postPurchase", deliveredAt)) {
+        candidates.push({ flow: "postPurchase", dedupeKey: `post:${o.code}`, email, locale, marketing: o.contactConsent !== 1 ? false : true,
+          vars: { nome: first, produto: o.productTitle, valor: remarketingMoney(o.totalCents, o.currency, s), cupom: "", codigo: o.code,
+            link: o.productSlug === "escova" ? `${STORE_BASE_URL}/#/escova` : `${STORE_BASE_URL}/#/produto/${o.productSlug}` } });
+      }
+    }
+  }
+  // Recuperação: último pedido aprovado antigo, só com consentimento.
+  const latestApproved = new Map<string, (typeof orders)[number]>();
+  for (const o of orders) {
+    if (o.paymentStatus !== "aprovado" || o.contactConsent !== 1) continue;
+    const email = o.email.trim().toLowerCase();
+    if (!latestApproved.has(email)) latestApproved.set(email, o);
+  }
+  for (const [email, o] of latestApproved) {
+    if (unsubSet.has(email) || !due("winback", o.createdAt)) continue;
+    candidates.push({ flow: "winback", dedupeKey: `winback:${email}:${o.code}`, email, locale: remarketingLocale(o.locale), marketing: true,
+      vars: { nome: o.customerName.trim().split(/\s+/)[0] ?? "", produto: o.productTitle, valor: "", cupom: "", codigo: o.code, link: STORE_BASE_URL } });
+  }
+  for (const l of leads) {
+    const email = l.email.trim().toLowerCase();
+    if (!email || unsubSet.has(email) || l.contactConsent !== 1 || approvedEmails.has(email)) continue;
+    const locale = remarketingLocale(l.locale);
+    const vars = { nome: l.name.trim().split(/\s+/)[0] ?? "", produto: "", valor: "", cupom: signupCoupon, codigo: "", link: STORE_BASE_URL };
+    if (signupCoupon && due("welcome", l.createdAt)) candidates.push({ flow: "welcome", dedupeKey: `welcome:lead:${l.id}`, email, locale, marketing: true, vars });
+    if (signupCoupon && due("couponReminder", l.createdAt)) candidates.push({ flow: "couponReminder", dedupeKey: `coupon:lead:${l.id}`, email, locale, marketing: true, vars });
+  }
+
+  let sent = 0; let errors = 0;
+  for (const c of candidates) {
+    if (sent + errors >= cfg.batchSize) break;
+    const existing = logByKey.get(c.dedupeKey);
+    if (existing && existing.status !== "error") continue;
+    if (c.marketing) {
+      const mine = logs.filter((l) => l.email === c.email && l.status === "sent");
+      const last30 = mine.filter((l) => l.createdAt.getTime() > now - 30 * 86400_000).length;
+      if (last30 >= cfg.maxPerCustomer30Days) continue;
+      const last = mine[0];
+      if (last && cfg.minDaysBetween > 0 && last.createdAt.getTime() > now - cfg.minDaysBetween * 86400_000) continue;
+    }
+    // Link seguro do pedido pendente (72h, sem dado pessoal na URL).
+    let vars = c.vars;
+    if (c.flow === "pending") {
+      const order = orders.find((o) => o.code === c.vars.codigo);
+      if (order) {
+        const token = Array.from({ length: 32 }, () => "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"[Math.floor(Math.random() * 62)]).join("");
+        await db.insert(schema.assistedCheckoutLinks).values({
+          tokenHash: createHash("sha256").update(token).digest("hex"),
+          affiliateCode: order.affiliateCode, orderCode: order.code, productSlug: order.productSlug,
+          quantity: order.quantity, couponCode: order.couponCode,
+          expiresAt: new Date(now + 72 * 3600_000),
+        });
+        vars = { ...vars, link: `${STORE_BASE_URL}/#/assistido/${token}` };
+      }
+    }
+    const unsubToken = Array.from({ length: 40 }, () => "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"[Math.floor(Math.random() * 62)]).join("");
+    const unsubscribeUrl = `${STORE_BASE_URL}/unsubscribe?token=${unsubToken}`;
+    if (existing) await db.delete(schema.emailRemarketingLog).where(eq(schema.emailRemarketingLog.id, existing.id));
+    const inserted = await db.insert(schema.emailRemarketingLog).values({
+      dedupeKey: c.dedupeKey, flow: c.flow, email: c.email, locale: c.locale, status: "sending",
+      tokenHash: createHash("sha256").update(unsubToken).digest("hex"),
+    }).returning();
+    const logId = inserted[0]?.id;
+    try {
+      const mail = renderRemarketingEmail(cfg.flows[c.flow], c.locale, vars, unsubscribeUrl);
+      await sendMailSmtp(
+        { host: s.emailSmtpHost.trim(), port: s.emailSmtpPort, user: s.emailSmtpUser.trim(), pass: s.emailSmtpPass, from: s.emailFrom.trim() },
+        { from: s.emailFrom.trim(), to: c.email, subject: mail.subject, text: mail.text, html: mail.html, listUnsubscribeUrl: unsubscribeUrl },
+      );
+      if (logId) await db.update(schema.emailRemarketingLog).set({ status: "sent" }).where(eq(schema.emailRemarketingLog.id, logId));
+      sent++;
+    } catch (e) {
+      errors++;
+      if (logId) await db.update(schema.emailRemarketingLog).set({ status: "error", error: e instanceof Error ? e.message.slice(0, 300) : "erro" }).where(eq(schema.emailRemarketingLog.id, logId));
+    }
+  }
+  return { sent, errors, skipped: "" };
+}
+
+export async function handleEmailUnsubscribe(ctx: Ctx, token: string): Promise<{ ok: boolean; locale: RemarketingLocale }> {
+  const db = ctx.db<typeof schema>();
+  const hash = createHash("sha256").update(token).digest("hex");
+  const rows = await db.select().from(schema.emailRemarketingLog).where(eq(schema.emailRemarketingLog.tokenHash, hash)).limit(1);
+  const row = rows[0];
+  if (!row) return { ok: false, locale: "pt" };
+  await db.insert(schema.emailUnsubscribes).values({ email: row.email })
+    .onConflictDoNothing();
+  return { ok: true, locale: remarketingLocale(row.locale) };
+}
+
+
 export const Actions = {
   getStore: defineAction({
     description: "Returns the public store settings and all customer reviews. With a valid affiliate refCode, his own offer/marquee/buttons replace the official ones (only on his link).",
@@ -8928,6 +9107,7 @@ export const Actions = {
         affiliateCustomerAccessEnabled: _affCustEnabled,
         affiliateCustomerMsgPending: _affCustMsgP,
         affiliateCustomerMsgLead: _affCustMsgL,
+        emailRemarketing: _emailRemarketing,
         appmaxEnabled: _amEnabled,
         appmaxClientId: _amClientId,
         appmaxClientSecret: _amSecret,
@@ -8947,7 +9127,7 @@ export const Actions = {
       void _emailPort;
       void _emailUser;
       void _emailPass;
-      void _whatsappTemplates; void _affCustEnabled; void _affCustMsgP; void _affCustMsgL;
+      void _whatsappTemplates; void _affCustEnabled; void _affCustMsgP; void _affCustMsgL; void _emailRemarketing;
       void _amEnabled; void _amClientId; void _amSecret; void _amWebhook;
       // Personalização do afiliado (oferta/ledzinho/botões dele):
       // só com ref válido de afiliado aprovado; sem edição dele,
@@ -10222,6 +10402,76 @@ export const Actions = {
       }
     },
   }),
+
+  adminRemarketingReport: defineAction({
+    description: "Relatório simples do remarketing por e-mail (PIN required): enviados/erros por fluxo e idioma, descadastros e últimos envios sem expor conteúdo.",
+    request: z.object({ pin: z.string().min(1).max(40) }),
+    response: z.object({
+      sent: z.number(), errors: z.number(), unsubscribes: z.number(),
+      byFlow: z.array(z.object({ flow: z.string(), sent: z.number(), errors: z.number() })),
+      byLocale: z.array(z.object({ locale: z.string(), sent: z.number() })),
+      recent: z.array(z.object({ flow: z.string(), email: z.string(), locale: z.string(), status: z.string(), error: z.string(), createdAt: z.string() })),
+    }),
+    async handler(ctx, args) {
+      const s = await loadSettings(ctx); assertAdmin(s, args.pin);
+      const db = ctx.db<typeof schema>();
+      const logs = await db.select().from(schema.emailRemarketingLog).orderBy(desc(schema.emailRemarketingLog.id)).limit(2000);
+      const unsubs = await db.select().from(schema.emailUnsubscribes);
+      const flows = ["pending", "welcome", "couponReminder", "postPurchase", "winback"];
+      return {
+        sent: logs.filter((l) => l.status === "sent").length,
+        errors: logs.filter((l) => l.status === "error").length,
+        unsubscribes: unsubs.length,
+        byFlow: flows.map((flow) => ({ flow, sent: logs.filter((l) => l.flow === flow && l.status === "sent").length, errors: logs.filter((l) => l.flow === flow && l.status === "error").length })),
+        byLocale: ["pt", "en", "es"].map((locale) => ({ locale, sent: logs.filter((l) => l.locale === locale && l.status === "sent").length })),
+        recent: logs.slice(0, 20).map((l) => ({ flow: l.flow, email: l.email, locale: l.locale, status: l.status, error: l.error, createdAt: l.createdAt.toISOString() })),
+      };
+    },
+  }),
+
+  testRemarketingEmail: defineAction({
+    description: "Envia e-mail de teste de um fluxo de remarketing para o próprio remetente (PIN required), com dados de exemplo e descadastro de exemplo.",
+    request: z.object({ pin: z.string().min(1).max(40), flow: z.enum(["pending", "welcome", "couponReminder", "postPurchase", "winback"]), locale: z.enum(["pt", "en", "es"]) }),
+    response: z.object({ ok: z.boolean(), message: z.string() }),
+    async handler(ctx, args) {
+      const s = await loadSettings(ctx); assertAdmin(s, args.pin);
+      if (!orderEmailConfigured(s)) return { ok: false as const, message: "Ligue o e-mail de pedidos, preencha remetente/SMTP/usuário/senha de aplicativo, salve e teste de novo." };
+      const cfg = mergeRemarketingSettings(s.emailRemarketing);
+      const vars = args.locale === "pt"
+        ? { nome: "Cliente", produto: s.productTitle, valor: remarketingMoney(s.priceCents, "BRL", s), cupom: "VF15", codigo: "VFTESTE123", link: STORE_BASE_URL }
+        : { nome: "Customer", produto: s.productTitleEn || s.productTitle, valor: remarketingMoney(s.priceCents, "USD", s), cupom: "VF15", codigo: "VFTEST123", link: STORE_BASE_URL };
+      const mail = renderRemarketingEmail(cfg.flows[args.flow], args.locale, vars, `${STORE_BASE_URL}/unsubscribe?token=teste`);
+      try {
+        await sendMailSmtp({ host: s.emailSmtpHost.trim(), port: s.emailSmtpPort, user: s.emailSmtpUser.trim(), pass: s.emailSmtpPass, from: s.emailFrom.trim() },
+          { from: s.emailFrom.trim(), to: s.emailFrom.trim(), subject: `[Teste] ${mail.subject}`, text: mail.text, html: mail.html });
+        return { ok: true as const, message: `E-mail de teste (${args.flow}/${args.locale}) enviado para ${s.emailFrom.trim()}. Confira entrada e spam.` };
+      } catch (e) {
+        return { ok: false as const, message: `Falha no teste: ${e instanceof Error ? e.message : "erro"} Confira SMTP/porta/usuário/senha de aplicativo.` };
+      }
+    },
+  }),
+
+  runRemarketingNow: defineAction({
+    description: "Executa os fluxos de remarketing agora (PIN required), respeitando consentimento, descadastro, limites e antidup.",
+    request: z.object({ pin: z.string().min(1).max(40) }),
+    response: z.object({ sent: z.number(), errors: z.number(), message: z.string() }),
+    async handler(ctx, args) {
+      const s = await loadSettings(ctx); assertAdmin(s, args.pin);
+      const r = await runEmailRemarketing(ctx);
+      return { sent: r.sent, errors: r.errors, message: r.skipped || `Remarketing executado: ${r.sent} enviado(s), ${r.errors} erro(s).` };
+    },
+  }),
+
+  unsubscribeEmail: defineAction({
+    description: "Descadastro de e-mails de oferta em 1 clique pelo token do e-mail. Não afeta e-mail transacional de pedido.",
+    request: z.object({ token: z.string().trim().min(10).max(80) }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args) {
+      const r = await handleEmailUnsubscribe(ctx, args.token);
+      return { ok: r.ok };
+    },
+  }),
+
 
   updateSettings: defineAction({
     description: "Saves the full store settings from the Admin panel (PIN required).",
@@ -13515,6 +13765,9 @@ export const Actions = {
       whatsapp: z.string().trim().max(30).default(""),
       affiliateCode: z.string().trim().max(40).default(""),
       contactConsent: z.boolean().default(false),
+      locale: z.enum(["pt", "en", "es"]).default("pt"),
+      market: z.enum(["br", "intl"]).default("br"),
+      currency: z.enum(["BRL", "USD", "EUR"]).default("BRL"),
     }),
     response: z.object({
       ok: z.literal(true),
@@ -13529,8 +13782,8 @@ export const Actions = {
       const db = ctx.db<typeof schema>();
       const email = args.email.trim().toLowerCase();
       let digits = args.whatsapp.replace(/\D/g, "");
-      if (digits.startsWith("55") && digits.length > 11) digits = digits.slice(2);
-      if (digits.length < 10 || digits.length > 11) {
+      if (args.market === "br" && digits.startsWith("55") && digits.length > 11) digits = digits.slice(2);
+      if (digits.length < 10 || digits.length > (args.market === "intl" ? 15 : 11)) {
         throw new Error(
           "Informe um WhatsApp válido com DDD (10 ou 11 dígitos).",
         );
@@ -13550,7 +13803,7 @@ export const Actions = {
       if (found) {
         await db
           .update(schema.couponLeads)
-          .set({ name: args.name.trim(), whatsapp: digits, affiliateCode: leadAffiliate || found.affiliateCode, contactConsent: args.contactConsent ? 1 : found.contactConsent })
+          .set({ name: args.name.trim(), whatsapp: digits, affiliateCode: leadAffiliate || found.affiliateCode, contactConsent: args.contactConsent ? 1 : found.contactConsent, locale: args.locale, market: args.market, currency: args.currency })
           .where(eq(schema.couponLeads.id, found.id));
       } else {
         await db.insert(schema.couponLeads).values({
@@ -13559,6 +13812,7 @@ export const Actions = {
           whatsapp: digits,
           affiliateCode: leadAffiliate,
           contactConsent: args.contactConsent ? 1 : 0,
+          locale: args.locale, market: args.market, currency: args.currency,
         });
       }
       ctx.invalidateQueries();

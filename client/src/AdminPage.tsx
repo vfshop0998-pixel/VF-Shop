@@ -871,6 +871,27 @@ function SettingsForm({ pin, initial }: { pin: string; initial: AdminSettings })
   const pixelErrors = validateAdPixels(s.adPixels);
   const pixelsValid =
     !pixelErrors.metaPixelId && !pixelErrors.googleAdsId && !pixelErrors.tiktokPixelId;
+  // Remarketing por e-mail: relatório, teste por fluxo/idioma e executar.
+  type RemarketingReport = ApiResponse<typeof api, "adminRemarketingReport">;
+  const [remarketingReport, setRemarketingReport] = useState<RemarketingReport | null>(null);
+  const [remarketingMsg, setRemarketingMsg] = useState("");
+  const [remarketingFlow, setRemarketingFlow] = useState<"pending" | "welcome" | "couponReminder" | "postPurchase" | "winback">("pending");
+  const [remarketingLocale, setRemarketingLocale] = useState<"pt" | "en" | "es">("pt");
+  const remarketingReportMut = useMutation({
+    mutationFn: () => api.adminRemarketingReport({ pin }),
+    onSuccess: (r) => setRemarketingReport(r),
+    onError: (e) => setRemarketingMsg(e instanceof Error ? e.message : "Erro no relatório."),
+  });
+  const remarketingTestMut = useMutation({
+    mutationFn: () => api.testRemarketingEmail({ pin, flow: remarketingFlow, locale: remarketingLocale }),
+    onSuccess: (r) => setRemarketingMsg(r.message),
+    onError: (e) => setRemarketingMsg(e instanceof Error ? e.message : "Erro no teste."),
+  });
+  const remarketingRunMut = useMutation({
+    mutationFn: () => api.runRemarketingNow({ pin }),
+    onSuccess: (r) => { setRemarketingMsg(r.message); remarketingReportMut.mutate(); },
+    onError: (e) => setRemarketingMsg(e instanceof Error ? e.message : "Erro ao executar."),
+  });
   const set = <K extends keyof AdminSettings>(k: K, v: AdminSettings[K]) =>
     setS((prev) => ({ ...prev, [k]: v }));
 
@@ -2255,7 +2276,7 @@ function SettingsForm({ pin, initial }: { pin: string; initial: AdminSettings })
           </label>
           <div>
             <label htmlFor="s-email-from" className={labelCls}>{t("admin.emailFrom")}</label>
-            <input {...FIELDS.updateSettings.settings.emailFrom} id="s-email-from" type="email" value={s.emailFrom} onChange={(e) => set("emailFrom", e.target.value)} placeholder="vfshop0998@gmail.com" className={inputCls} />
+            <input {...FIELDS.updateSettings.settings.emailFrom} id="s-email-from" type="email" value={s.emailFrom} onChange={(e) => set("emailFrom", e.target.value)} placeholder="suporte.vfshop@gmail.com" className={inputCls} />
           </div>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <div className="sm:col-span-2">
@@ -2270,7 +2291,7 @@ function SettingsForm({ pin, initial }: { pin: string; initial: AdminSettings })
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label htmlFor="s-email-user" className={labelCls}>{t("admin.emailSmtpUser")}</label>
-              <input {...FIELDS.updateSettings.settings.emailSmtpUser} id="s-email-user" type="email" value={s.emailSmtpUser} onChange={(e) => set("emailSmtpUser", e.target.value)} placeholder="vfshop0998@gmail.com" className={inputCls} />
+              <input {...FIELDS.updateSettings.settings.emailSmtpUser} id="s-email-user" type="email" value={s.emailSmtpUser} onChange={(e) => set("emailSmtpUser", e.target.value)} placeholder="suporte.vfshop@gmail.com" className={inputCls} />
             </div>
             <div>
               <label htmlFor="s-email-pass" className={labelCls}>{t("admin.emailSmtpPass")}</label>
@@ -2300,6 +2321,115 @@ function SettingsForm({ pin, initial }: { pin: string; initial: AdminSettings })
               </div>
             )}
           </div>
+        </div>
+      </section>
+
+
+      {/* Remarketing por e-mail (Brasil + gringa): fluxos com consentimento,
+          descadastro em 1 clique, modelos PT/EN/ES e relatório. */}
+      <section className={sectionCls}>
+        <h2 className={h2Cls}>Remarketing por e-mail</h2>
+        <p className="mt-1 text-sm text-[var(--dim)]">
+          Recupera pedido pendente, cadastro com cupom, pós-compra e cliente antigo — no Brasil em português com R$, Pix/boleto/cartão, e na gringa em inglês/espanhol com US$/€. Só sai para quem autorizou contato ou tem pedido relacionado, com descadastro em 1 clique e sem duplicar. Remetente padrão: suporte.vfshop@gmail.com (editável na seção E-mail de pedidos acima). Para ligar: salve o SMTP (Gmail: smtp.gmail.com, porta 587, usuário suporte.vfshop@gmail.com e senha de aplicativo da conta Google — nunca a senha normal, nunca no chat), envie o teste, ligue o interruptor abaixo e salve. Gmail tem limite diário de envio; com volume, o ideal é domínio próprio com SPF/DKIM.
+        </p>
+        <div className="mt-4 space-y-4">
+          <label className="flex items-center gap-3 text-sm font-semibold">
+            <input type="checkbox" checked={s.emailRemarketing.enabled} onChange={(e) => set("emailRemarketing", { ...s.emailRemarketing, enabled: e.target.checked })} className="h-5 w-5 accent-[#0b7ab8]" />
+            Ligar remarketing por e-mail
+          </label>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div>
+              <label className={labelCls}>Máx. por cliente em 30 dias</label>
+              <input type="number" min={1} max={30} value={s.emailRemarketing.maxPerCustomer30Days} onChange={(e) => set("emailRemarketing", { ...s.emailRemarketing, maxPerCustomer30Days: Number(e.target.value) })} className={inputCls} />
+            </div>
+            <div>
+              <label className={labelCls}>Dias mínimos entre e-mails</label>
+              <input type="number" min={0} max={90} value={s.emailRemarketing.minDaysBetween} onChange={(e) => set("emailRemarketing", { ...s.emailRemarketing, minDaysBetween: Number(e.target.value) })} className={inputCls} />
+            </div>
+            <div>
+              <label className={labelCls}>Lote por execução</label>
+              <input type="number" min={1} max={200} value={s.emailRemarketing.batchSize} onChange={(e) => set("emailRemarketing", { ...s.emailRemarketing, batchSize: Number(e.target.value) })} className={inputCls} />
+            </div>
+          </div>
+          <p className="text-xs text-[var(--dim)]">Variáveis nos modelos: {"{nome}"} {"{produto}"} {"{valor}"} {"{cupom}"} {"{codigo}"} {"{link}"}. A rotina confere a cada hora; desligado ou sem SMTP, nada é enviado.</p>
+          {([
+            ["pending", "Carrinho / pedido pendente"],
+            ["welcome", "Boas-vindas do cadastro com cupom"],
+            ["couponReminder", "Lembrete do cupom sem compra"],
+            ["postPurchase", "Pós-compra e pedido de avaliação"],
+            ["winback", "Recuperação de cliente antigo"],
+          ] as const).map(([flowId, label]) => {
+            const f = s.emailRemarketing.flows[flowId];
+            const setFlow = (patch: Partial<typeof f>) => set("emailRemarketing", { ...s.emailRemarketing, flows: { ...s.emailRemarketing.flows, [flowId]: { ...f, ...patch } } });
+            return (
+              <details key={flowId} className="rounded-xl border border-[var(--border)] p-4">
+                <summary className="cursor-pointer text-sm font-bold">{label}</summary>
+                <div className="mt-3 space-y-3">
+                  <div className="flex flex-wrap items-center gap-4">
+                    <label className="flex items-center gap-2 text-sm font-semibold">
+                      <input type="checkbox" checked={f.enabled} onChange={(e) => setFlow({ enabled: e.target.checked })} className="h-5 w-5 accent-[#0b7ab8]" /> Ligado
+                    </label>
+                    <label className="text-sm font-semibold">Esperar (horas)
+                      <input type="number" min={0} max={8760} value={f.delayHours} onChange={(e) => setFlow({ delayHours: Number(e.target.value) })} className={`${inputCls} mt-1 w-32`} />
+                    </label>
+                  </div>
+                  {(["Pt", "En", "Es"] as const).map((lng) => (
+                    <div key={lng} className="space-y-2">
+                      <label className={labelCls}>Assunto {lng === "Pt" ? "PT-BR" : lng === "En" ? "EN" : "ES"}</label>
+                      <input value={f[`subject${lng}`]} onChange={(e) => setFlow({ [`subject${lng}`]: e.target.value } as Partial<typeof f>)} className={inputCls} />
+                      <label className={labelCls}>Texto {lng === "Pt" ? "PT-BR" : lng === "En" ? "EN" : "ES"}</label>
+                      <textarea rows={5} value={f[`body${lng}`]} onChange={(e) => setFlow({ [`body${lng}`]: e.target.value } as Partial<typeof f>)} className={inputCls} />
+                    </div>
+                  ))}
+                  <div className="rounded-xl bg-slate-50 p-3 text-sm">
+                    <p className="font-bold">Prévia PT-BR: {f.subjectPt.replace("{codigo}", "VF123").replace("{cupom}", "VF15").replace("{nome}", "Cliente")}</p>
+                    <p className="mt-1 whitespace-pre-line text-[var(--dim)]">{f.bodyPt.replaceAll("{nome}", "Cliente").replaceAll("{produto}", s.productTitle).replaceAll("{valor}", "R$ 129,90").replaceAll("{cupom}", "VF15").replaceAll("{codigo}", "VF123").replaceAll("{link}", "https://vf-shop-zmeb.onrender.com")}</p>
+                  </div>
+                </div>
+              </details>
+            );
+          })}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className={labelCls}>Fluxo do e-mail de teste</label>
+              <select value={remarketingFlow} onChange={(e) => setRemarketingFlow(e.target.value as typeof remarketingFlow)} className={inputCls}>
+                <option value="pending">Pedido pendente</option>
+                <option value="welcome">Boas-vindas</option>
+                <option value="couponReminder">Lembrete do cupom</option>
+                <option value="postPurchase">Pós-compra</option>
+                <option value="winback">Cliente antigo</option>
+              </select>
+            </div>
+            <div>
+              <label className={labelCls}>Idioma do teste</label>
+              <select value={remarketingLocale} onChange={(e) => setRemarketingLocale(e.target.value as typeof remarketingLocale)} className={inputCls}>
+                <option value="pt">Português (Brasil)</option>
+                <option value="en">English</option>
+                <option value="es">Español</option>
+              </select>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-3">
+            <button type="button" disabled={remarketingTestMut.isPending} onClick={() => remarketingTestMut.mutate()} className="flex min-h-11 items-center rounded-full border border-[var(--accent)] px-5 text-sm font-bold text-[var(--accent)] disabled:opacity-60">Enviar teste para mim</button>
+            <button type="button" disabled={remarketingRunMut.isPending} onClick={() => remarketingRunMut.mutate()} className="flex min-h-11 items-center rounded-full border border-[var(--accent)] px-5 text-sm font-bold text-[var(--accent)] disabled:opacity-60">Executar fluxos agora</button>
+            <button type="button" disabled={remarketingReportMut.isPending} onClick={() => remarketingReportMut.mutate()} className="flex min-h-11 items-center rounded-full border border-[var(--accent)] px-5 text-sm font-bold text-[var(--accent)] disabled:opacity-60">Ver relatório</button>
+          </div>
+          <p className="text-xs text-[var(--dim)]">Salve as configurações antes de testar/executar. O teste vai só para o remetente configurado.</p>
+          {remarketingMsg && <div role="status" className="rounded-xl bg-slate-100 px-4 py-3 text-sm font-semibold text-slate-700">{remarketingMsg}</div>}
+          {remarketingReport && (
+            <div className="rounded-xl bg-slate-50 p-4 text-sm">
+              <p className="font-bold">Enviados: {remarketingReport.sent} · Erros: {remarketingReport.errors} · Descadastros: {remarketingReport.unsubscribes}</p>
+              <p className="mt-1">Brasil (PT): {remarketingReport.byLocale.find((x) => x.locale === "pt")?.sent ?? 0} · Gringa EN: {remarketingReport.byLocale.find((x) => x.locale === "en")?.sent ?? 0} · Gringa ES: {remarketingReport.byLocale.find((x) => x.locale === "es")?.sent ?? 0}</p>
+              <ul className="mt-2 space-y-1">
+                {remarketingReport.byFlow.map((x) => <li key={x.flow}>{x.flow}: {x.sent} enviado(s), {x.errors} erro(s)</li>)}
+              </ul>
+              {remarketingReport.recent.length > 0 && (
+                <ul className="mt-2 space-y-1 text-xs text-[var(--dim)]">
+                  {remarketingReport.recent.map((r, i) => <li key={i}>{new Date(r.createdAt).toLocaleString("pt-BR")} · {r.flow} · {r.locale} · {r.email} · {r.status}{r.error ? ` · ${r.error}` : ""}</li>)}
+                </ul>
+              )}
+            </div>
+          )}
         </div>
       </section>
 

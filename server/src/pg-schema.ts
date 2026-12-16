@@ -395,6 +395,25 @@ CREATE TABLE IF NOT EXISTS affiliate_customer_access_log (
   action text NOT NULL DEFAULT 'view',
   created_at timestamptz NOT NULL DEFAULT now()
 );
+-- Remarketing por e-mail (2026-12-16): registro antidup + descadastro.
+ALTER TABLE coupon_leads ADD COLUMN IF NOT EXISTS locale text NOT NULL DEFAULT 'pt';
+ALTER TABLE coupon_leads ADD COLUMN IF NOT EXISTS market text NOT NULL DEFAULT 'br';
+ALTER TABLE coupon_leads ADD COLUMN IF NOT EXISTS currency text NOT NULL DEFAULT 'BRL';
+CREATE TABLE IF NOT EXISTS email_remarketing_log (
+  id serial PRIMARY KEY,
+  dedupe_key text NOT NULL UNIQUE,
+  flow text NOT NULL,
+  email text NOT NULL,
+  locale text NOT NULL DEFAULT 'pt',
+  status text NOT NULL DEFAULT 'sent',
+  error text NOT NULL DEFAULT '',
+  token_hash text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS email_unsubscribes (
+  email text PRIMARY KEY,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
 CREATE TABLE IF NOT EXISTS assisted_checkout_links (
   id serial PRIMARY KEY,
   token_hash text NOT NULL UNIQUE,
@@ -424,5 +443,7 @@ export const PG_TABLES = [
   "product_clicks",
   "affiliate_customer_access_log",
   "assisted_checkout_links",
+  "email_remarketing_log",
+  "email_unsubscribes",
 ] as const;
 

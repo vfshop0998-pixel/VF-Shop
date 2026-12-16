@@ -407,9 +407,33 @@ export const couponLeads = pgTable("coupon_leads", {
   // comercial da loja/afiliado. Sem consentimento, contato mascarado.
   affiliateCode: text("affiliate_code").notNull().default(""),
   contactConsent: integer("contact_consent").notNull().default(0),
+  // Idioma/mercado do cadastro: remarketing sai no idioma do cliente.
+  locale: text("locale").notNull().default("pt"),
+  market: text("market").notNull().default("br"),
+  currency: text("currency").notNull().default("BRL"),
   createdAt: timestamp("created_at", { mode: "date", withTimezone: true })
     .notNull()
     .defaultNow(),
+});
+
+// Remarketing por e-mail: registro de cada envio (dedupe_key única =
+// nunca duplica o mesmo fluxo para o mesmo pedido/lead) e lista de
+// descadastro (quem saiu nunca mais recebe oferta; e-mail transacional
+// de pedido continua separado).
+export const emailRemarketingLog = pgTable("email_remarketing_log", {
+  id: serial("id").primaryKey(),
+  dedupeKey: text("dedupe_key").notNull().unique(),
+  flow: text("flow").notNull(),
+  email: text("email").notNull(),
+  locale: text("locale").notNull().default("pt"),
+  status: text("status").notNull().default("sent"),
+  error: text("error").notNull().default(""),
+  tokenHash: text("token_hash").notNull().default(""),
+  createdAt: timestamp("created_at", { mode: "date", withTimezone: true }).notNull().defaultNow(),
+});
+export const emailUnsubscribes = pgTable("email_unsubscribes", {
+  email: text("email").primaryKey(),
+  createdAt: timestamp("created_at", { mode: "date", withTimezone: true }).notNull().defaultNow(),
 });
 
 export const orders = pgTable("orders", {

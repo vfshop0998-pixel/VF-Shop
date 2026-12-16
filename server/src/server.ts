@@ -22,7 +22,7 @@ import { extname, join, normalize, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Pool } from "pg";
 import { z } from "zod";
-import { Actions, handleAppmaxWebhook, runCjReviewsAutoImport } from "./actions";
+import { Actions, handleAppmaxWebhook, handleEmailUnsubscribe, runCjReviewsAutoImport, runEmailRemarketing } from "./actions";
 import { PG_SCHEMA_SQL } from "./pg-schema";
 import { MEDIA_EN } from "./media-en";
 import { createCtx, readBlobMeta } from "./sdk";
@@ -222,6 +222,18 @@ const server = createServer(async (req, res) => {
       }
       return;
     }
+    if ((req.method === "GET" || req.method === "POST") && url.pathname === "/unsubscribe") {
+      const token = url.searchParams.get("token") ?? "";
+      const r = token ? await handleEmailUnsubscribe(createCtx(), token) : { ok: false, locale: "pt" as const };
+      const msg = r.locale === "en"
+        ? (r.ok ? "You have been unsubscribed from VF Shop offer emails. Order emails will still be sent." : "This unsubscribe link is invalid or expired.")
+        : r.locale === "es"
+          ? (r.ok ? "Tu baja de los e-mails de ofertas de VF Shop fue registrada. Los e-mails de pedidos seguirán llegando." : "Este enlace de baja no es válido o venció.")
+          : (r.ok ? "Seu descadastro dos e-mails de ofertas da VF Shop foi registrado. E-mails de pedido continuam sendo enviados." : "Este link de descadastro é inválido ou venceu.");
+      res.writeHead(r.ok ? 200 : 400, { "Content-Type": "text/html; charset=utf-8" });
+      res.end(`<!doctype html><html><body style="font-family:Arial,sans-serif;max-width:560px;margin:40px auto;padding:16px;color:#1e293b"><h2 style="color:#0b7ab8">VF Shop</h2><p>${msg}</p><p><a href="https://vf-shop-zmeb.onrender.com">vf-shop-zmeb.onrender.com</a></p></body></html>`);
+      return;
+    }
     if (req.method === "POST" && url.pathname === "/api/actions") {
       await handleActions(req, res);
       return;
@@ -322,4 +334,15 @@ server.listen(PORT, "0.0.0.0", () => {
     cjInterval.unref?.();
   }, 60_000);
   cjTimer.unref?.();
+  // Remarketing por e-mail: confere a cada hora; desligado ou sem SMTP
+  // no Admin, a rotina não faz nada. Antidup/limites no servidor.
+  const remarketingTimer = setTimeout(() => {
+    void runEmailRemarketing(createCtx()).catch((e) => console.error("[remarketing]", e instanceof Error ? e.message : e));
+    const remarketingInterval = setInterval(
+      () => void runEmailRemarketing(createCtx()).catch((e) => console.error("[remarketing]", e instanceof Error ? e.message : e)),
+      60 * 60 * 1000,
+    );
+    remarketingInterval.unref?.();
+  }, 5 * 60_000);
+  remarketingTimer.unref?.();
 });

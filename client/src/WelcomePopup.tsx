@@ -229,7 +229,7 @@ export function WelcomePopup({
   // Atraso editável no Admin (padrão 8s): o popup não abre de cara.
   delaySeconds?: number;
 }) {
-  const { t, isIntl } = useLocale();
+  const { t, isIntl, locale, currency, market } = useLocale();
   const [visible, setVisible] = useState(false);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -271,7 +271,7 @@ export function WelcomePopup({
       api.registerCouponLead({
         name: name.trim(), email: email.trim(), whatsapp: whatsapp.trim(),
         affiliateCode: (() => { try { return localStorage.getItem("vf-ref") ?? ""; } catch { return ""; } })(),
-        contactConsent,
+        contactConsent, locale, market, currency,
       }),
     onSuccess: (r) => {
       trackLead(pixels);

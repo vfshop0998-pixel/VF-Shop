@@ -243,6 +243,44 @@ export const FIELDS = {
       "maxLength": 40
     }
   },
+  "adminRemarketingReport": {
+    "pin": {
+      "name": "pin",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 40
+    }
+  },
+  "testRemarketingEmail": {
+    "pin": {
+      "name": "pin",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 40
+    },
+    "flow": {
+      "name": "flow"
+    },
+    "locale": {
+      "name": "locale"
+    }
+  },
+  "runRemarketingNow": {
+    "pin": {
+      "name": "pin",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 40
+    }
+  },
+  "unsubscribeEmail": {
+    "token": {
+      "name": "token",
+      "minLength": 10,
+      "required": true,
+      "maxLength": 80
+    }
+  },
   "updateSettings": {
     "pin": {
       "name": "pin",
@@ -784,6 +822,214 @@ export const FIELDS = {
       "affiliateCustomerMsgLead": {
         "name": "affiliateCustomerMsgLead",
         "maxLength": 600
+      },
+      "emailRemarketing": {
+        "enabled": {
+          "name": "enabled"
+        },
+        "maxPerCustomer30Days": {
+          "name": "maxPerCustomer30Days",
+          "type": "number",
+          "step": 1,
+          "min": 1,
+          "max": 30
+        },
+        "minDaysBetween": {
+          "name": "minDaysBetween",
+          "type": "number",
+          "step": 1,
+          "min": 0,
+          "max": 90
+        },
+        "batchSize": {
+          "name": "batchSize",
+          "type": "number",
+          "step": 1,
+          "min": 1,
+          "max": 200
+        },
+        "flows": {
+          "pending": {
+            "enabled": {
+              "name": "enabled"
+            },
+            "delayHours": {
+              "name": "delayHours",
+              "type": "number",
+              "step": 1,
+              "min": 0,
+              "max": 8760
+            },
+            "subjectPt": {
+              "name": "subjectPt",
+              "maxLength": 200
+            },
+            "subjectEn": {
+              "name": "subjectEn",
+              "maxLength": 200
+            },
+            "subjectEs": {
+              "name": "subjectEs",
+              "maxLength": 200
+            },
+            "bodyPt": {
+              "name": "bodyPt",
+              "maxLength": 4000
+            },
+            "bodyEn": {
+              "name": "bodyEn",
+              "maxLength": 4000
+            },
+            "bodyEs": {
+              "name": "bodyEs",
+              "maxLength": 4000
+            }
+          },
+          "welcome": {
+            "enabled": {
+              "name": "enabled"
+            },
+            "delayHours": {
+              "name": "delayHours",
+              "type": "number",
+              "step": 1,
+              "min": 0,
+              "max": 8760
+            },
+            "subjectPt": {
+              "name": "subjectPt",
+              "maxLength": 200
+            },
+            "subjectEn": {
+              "name": "subjectEn",
+              "maxLength": 200
+            },
+            "subjectEs": {
+              "name": "subjectEs",
+              "maxLength": 200
+            },
+            "bodyPt": {
+              "name": "bodyPt",
+              "maxLength": 4000
+            },
+            "bodyEn": {
+              "name": "bodyEn",
+              "maxLength": 4000
+            },
+            "bodyEs": {
+              "name": "bodyEs",
+              "maxLength": 4000
+            }
+          },
+          "couponReminder": {
+            "enabled": {
+              "name": "enabled"
+            },
+            "delayHours": {
+              "name": "delayHours",
+              "type": "number",
+              "step": 1,
+              "min": 0,
+              "max": 8760
+            },
+            "subjectPt": {
+              "name": "subjectPt",
+              "maxLength": 200
+            },
+            "subjectEn": {
+              "name": "subjectEn",
+              "maxLength": 200
+            },
+            "subjectEs": {
+              "name": "subjectEs",
+              "maxLength": 200
+            },
+            "bodyPt": {
+              "name": "bodyPt",
+              "maxLength": 4000
+            },
+            "bodyEn": {
+              "name": "bodyEn",
+              "maxLength": 4000
+            },
+            "bodyEs": {
+              "name": "bodyEs",
+              "maxLength": 4000
+            }
+          },
+          "postPurchase": {
+            "enabled": {
+              "name": "enabled"
+            },
+            "delayHours": {
+              "name": "delayHours",
+              "type": "number",
+              "step": 1,
+              "min": 0,
+              "max": 8760
+            },
+            "subjectPt": {
+              "name": "subjectPt",
+              "maxLength": 200
+            },
+            "subjectEn": {
+              "name": "subjectEn",
+              "maxLength": 200
+            },
+            "subjectEs": {
+              "name": "subjectEs",
+              "maxLength": 200
+            },
+            "bodyPt": {
+              "name": "bodyPt",
+              "maxLength": 4000
+            },
+            "bodyEn": {
+              "name": "bodyEn",
+              "maxLength": 4000
+            },
+            "bodyEs": {
+              "name": "bodyEs",
+              "maxLength": 4000
+            }
+          },
+          "winback": {
+            "enabled": {
+              "name": "enabled"
+            },
+            "delayHours": {
+              "name": "delayHours",
+              "type": "number",
+              "step": 1,
+              "min": 0,
+              "max": 8760
+            },
+            "subjectPt": {
+              "name": "subjectPt",
+              "maxLength": 200
+            },
+            "subjectEn": {
+              "name": "subjectEn",
+              "maxLength": 200
+            },
+            "subjectEs": {
+              "name": "subjectEs",
+              "maxLength": 200
+            },
+            "bodyPt": {
+              "name": "bodyPt",
+              "maxLength": 4000
+            },
+            "bodyEn": {
+              "name": "bodyEn",
+              "maxLength": 4000
+            },
+            "bodyEs": {
+              "name": "bodyEs",
+              "maxLength": 4000
+            }
+          }
+        }
       },
       "mpPublicKey": {
         "name": "mpPublicKey",
@@ -2126,6 +2372,15 @@ export const FIELDS = {
     },
     "contactConsent": {
       "name": "contactConsent"
+    },
+    "locale": {
+      "name": "locale"
+    },
+    "market": {
+      "name": "market"
+    },
+    "currency": {
+      "name": "currency"
     }
   },
   "setAffiliateCommission": {

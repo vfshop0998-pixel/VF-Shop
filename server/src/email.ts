@@ -1,7 +1,7 @@
 // E-mail automático de pedido/pagamento da VF Shop.
 //
 // Quando o cliente finaliza o pedido no checkout, a loja manda um e-mail
-// do suporte (vfshop0998@gmail.com por padrão) com a cobrança gerada —
+// do suporte (suporte.vfshop@gmail.com por padrão) com a cobrança gerada —
 // Pix (QR + copia e cola), boleto (link) ou cartão (link do Mercado Pago)
 // — como a Shopee e o Mercado Livre fazem. O Mercado Pago também manda
 // o e-mail dele, mas este é o e-mail da própria loja.
@@ -551,7 +551,7 @@ class SmtpClient {
     }
   }
 
-  async send(cfg: SmtpConfig, mail: { from: string; to: string; subject: string; text: string; html: string }): Promise<void> {
+  async send(cfg: SmtpConfig, mail: { from: string; to: string; subject: string; text: string; html: string; listUnsubscribeUrl?: string }): Promise<void> {
     await this.command(`MAIL FROM:<${cfg.from}>`, 250);
     await this.command(`RCPT TO:<${mail.to}>`, 250);
     await this.command("DATA", 354);
@@ -565,6 +565,9 @@ class SmtpClient {
       `From: VF Shop <${cfg.from}>`,
       `To: ${mail.to}`,
       `Subject: ${encodeSubject(mail.subject)}`,
+      ...(mail.listUnsubscribeUrl
+        ? [`List-Unsubscribe: <${mail.listUnsubscribeUrl}>`, "List-Unsubscribe-Post: List-Unsubscribe=One-Click"]
+        : []),
       "MIME-Version: 1.0",
       `Content-Type: multipart/alternative; boundary="${boundary}"`,
       "",
@@ -603,7 +606,7 @@ class SmtpClient {
 
 export async function sendMailSmtp(
   cfg: SmtpConfig,
-  mail: { from: string; to: string; subject: string; text: string; html: string },
+  mail: { from: string; to: string; subject: string; text: string; html: string; listUnsubscribeUrl?: string },
 ): Promise<void> {
   const client = new SmtpClient();
   try {
