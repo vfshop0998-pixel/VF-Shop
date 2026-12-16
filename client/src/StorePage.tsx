@@ -587,7 +587,7 @@ export function StoryBubble({
 type ReviewFilter = "all" | "media" | 5 | 4 | 3 | 2 | 1;
 
 export function ReviewsSection({ reviews }: { reviews: Review[] }) {
-  const { t, dateOnly } = useLocale();
+  const { t, dateOnly, locale } = useLocale();
   const [preview, setPreview] = useState<{ kind: "photo" | "video"; src: string } | null>(null);
   const [visibleCount, setVisibleCount] = useState(30);
   const [filter, setFilter] = useState<ReviewFilter>("all");
@@ -630,6 +630,9 @@ export function ReviewsSection({ reviews }: { reviews: Review[] }) {
   return (
     <section aria-label={t("reviews.sectionAria")} className="mx-auto max-w-3xl px-4">
       <h2 className="font-display text-2xl font-extrabold">{t("reviews.title")}</h2>
+      {locale !== "pt" && t("reviews.originalNote") ? (
+        <p className="mt-1 text-sm text-[var(--dim)]">{t("reviews.originalNote")}</p>
+      ) : null}
       {total === 0 ? (
         <div className="mt-4 rounded-2xl bg-[var(--surface)] p-6 text-center shadow-sm">
           <Stars value={0} size={22} />
@@ -867,27 +870,51 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
   });
   const copy = refCode && copyQuery.data?.product?.affiliateCode ? copyQuery.data.product : null;
   const [selectedVariation, setSelectedVariation] = useState<Record<string, string>>({});
-  const copyVariations = copy ? (locale === "en" && copy.variationsEn.length > 0 ? copy.variationsEn : copy.variations) : [];
+  const copyVariations = copy ? (locale !== "pt" && copy.variationsEn.length > 0 ? copy.variationsEn : copy.variations) : [];
   const variationDelta = copyVariations.reduce((acc, v) => {
     const chosen = selectedVariation[v.name] ?? v.options[0]?.label;
     return acc + (v.options.find((o) => o.label === chosen)?.priceDeltaCents ?? 0);
   }, 0);
+  // Conteúdo da escova no idioma do visitante: EN/ES usam os textos
+  // traduzidos das configurações (editáveis no Admin); PT (Brasil e
+  // Portugal) usa o original. Na cópia do afiliado, ES cai para o
+  // conteúdo EN dele quando não há ES, nunca para o PT oficial.
   const settings: Settings = copy ? {
     ...baseSettings,
-    productTitle: locale === "en" && copy.titleEn ? copy.titleEn : copy.title,
-    productSubtitle: locale === "en" && copy.subtitleEn ? copy.subtitleEn : copy.subtitle,
+    productTitle: locale !== "pt" && copy.titleEn ? copy.titleEn : copy.title,
+    productSubtitle: locale !== "pt" && copy.subtitleEn ? copy.subtitleEn : copy.subtitle,
     priceCents: copy.priceCents + variationDelta,
     compareAtCents: copy.compareAtCents,
     photos: copy.photos,
-    descriptionBlocks: locale === "en" && copy.descriptionBlocksEn.length > 0 ? copy.descriptionBlocksEn : copy.descriptionBlocks,
+    descriptionBlocks: locale !== "pt" && copy.descriptionBlocksEn.length > 0 ? copy.descriptionBlocksEn : copy.descriptionBlocks,
     quantityTiers: copy.quantityTiers.length > 0 ? copy.quantityTiers : baseSettings.quantityTiers,
     beforeUrl: copy.beforeAfter?.before ?? "",
     afterUrl: copy.beforeAfter?.after ?? "",
-  } : baseSettings;
-  const reviews: Review[] = copy ? copy.importedReviews.map((r, i) => ({ id: i + 1, name: r.name || "Cliente", rating: Math.min(5, Math.max(1, Math.round(r.rating) || 5)), title: "", body: r.body, photoUrl: r.photoUrl, videoUrl: r.videoUrl, verified: false, createdAt: r.date || "" })) : baseReviews;
+  } : {
+    ...baseSettings,
+    productTitle:
+      locale === "en" && baseSettings.productTitleEn
+        ? baseSettings.productTitleEn
+        : locale === "es" && baseSettings.productTitleEs
+          ? baseSettings.productTitleEs
+          : baseSettings.productTitle,
+    productSubtitle:
+      locale === "en" && baseSettings.productSubtitleEn
+        ? baseSettings.productSubtitleEn
+        : locale === "es" && baseSettings.productSubtitleEs
+          ? baseSettings.productSubtitleEs
+          : baseSettings.productSubtitle,
+    descriptionBlocks:
+      locale === "en" && baseSettings.descriptionBlocksEn?.length > 0
+        ? baseSettings.descriptionBlocksEn
+        : locale === "es" && baseSettings.descriptionBlocksEs?.length > 0
+          ? baseSettings.descriptionBlocksEs
+          : baseSettings.descriptionBlocks,
+  };
+  const reviews: Review[] = copy ? copy.importedReviews.map((r, i) => ({ id: i + 1, name: r.name || t("reviews.customerFallback"), rating: Math.min(5, Math.max(1, Math.round(r.rating) || 5)), title: "", body: r.body, photoUrl: r.photoUrl, videoUrl: r.videoUrl, verified: false, createdAt: r.date || "" })) : baseReviews;
   const copyVideoSrc = copy ? (copy.videoUrl === "asset:demo-video" ? PRODUCT_VIDEO : copy.videoUrl ? resolveMedia(copy.videoUrl) : "") : PRODUCT_VIDEO;
-  const copySpecs = copy ? (locale === "en" && copy.specsEn.length > 0 ? copy.specsEn : copy.specs) : [];
-  const copyDescription = copy ? (locale === "en" && copy.descriptionEn ? copy.descriptionEn : copy.description) : "";
+  const copySpecs = copy ? (locale !== "pt" && copy.specsEn.length > 0 ? copy.specsEn : copy.specs) : [];
+  const copyDescription = copy ? (locale !== "pt" && copy.descriptionEn ? copy.descriptionEn : copy.description) : "";
   // Métrica simples e privada do Admin: 1 clique na página da escova
   // por sessão (só slug e título, nenhum dado do visitante).
   useEffect(() => {
@@ -1461,7 +1488,7 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
         <section className="mx-auto mt-10 max-w-3xl px-4" aria-label={t("checkout.trustAria")}>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             {[
-              { icon: ShieldCheck, title: t("store.trust1Title"), text: t("store.trust1Text") },
+              { icon: ShieldCheck, title: t("store.trust1Title"), text: isIntl ? t("store.trust1TextIntl") : t("store.trust1Text") },
               { icon: Timer, title: t("store.trust2Title"), text: t("store.trust2Text") },
               { icon: Truck, title: t("store.trust3Title"), text: t("store.trust3Text") },
             ].map((c) => (

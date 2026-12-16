@@ -339,6 +339,12 @@ const DEFAULT_BANNERS: StoreBanners = { enabled: true, manualTheme: "", override
 const settingsSchema = z.object({
   productTitle: z.string().min(1).max(200),
   productSubtitle: z.string().max(300),
+  // Escova oficial em inglês/espanhol: visitante de fora vê título,
+  // subtítulo e descrição no idioma dele (Portugal continua PT+€).
+  productTitleEn: z.string().max(200).default(""),
+  productSubtitleEn: z.string().max(300).default(""),
+  productTitleEs: z.string().max(200).default(""),
+  productSubtitleEs: z.string().max(300).default(""),
   priceCents: z.number().int().min(0).max(100000000),
   compareAtCents: z.number().int().min(0).max(100000000),
   pixDiscountPercent: z.number().int().min(0).max(90),
@@ -346,6 +352,8 @@ const settingsSchema = z.object({
   beforeUrl: z.string().max(2000),
   afterUrl: z.string().max(2000),
   descriptionBlocks: z.array(descBlock).max(60),
+  descriptionBlocksEn: z.array(descBlock).max(60).default([]),
+  descriptionBlocksEs: z.array(descBlock).max(60).default([]),
   countdownMinutes: z.number().int().min(1).max(240),
   stockLeft: z.number().int().min(0).max(100000),
   coupons: z.array(coupon).max(20),
@@ -469,6 +477,14 @@ const DEFAULT_SETTINGS: StoreSettings = {
     "Escova de Limpeza Elétrica Giratória 9 em 1 — Recarregável, 2 Velocidades, Cabo Ajustável",
   productSubtitle:
     "Limpeza pesada sem esforço: banheiro, cozinha, carro, azulejos e vidros com 9 cabeças intercambiáveis.",
+  productTitleEn:
+    "9-in-1 Electric Spin Scrubber — Rechargeable, 2 Speeds, Adjustable Handle",
+  productSubtitleEn:
+    "Heavy cleaning without the effort: bathroom, kitchen, car, tiles and glass with 9 interchangeable heads.",
+  productTitleEs:
+    "Cepillo de limpieza eléctrico giratorio 9 en 1 — Recargable, 2 velocidades, mango ajustable",
+  productSubtitleEs:
+    "Limpieza pesada sin esfuerzo: baño, cocina, coche, azulejos y vidrios con 9 cabezales intercambiables.",
   priceCents: 12990,
   compareAtCents: 24990,
   pixDiscountPercent: 5,
@@ -519,6 +535,42 @@ const DEFAULT_SETTINGS: StoreSettings = {
       content:
         "Cabo extensível em 3 tamanhos — 51.2\", 40.6\" e 11.4\" — adequado para diferentes cenários: do chão ao teto, sem escada e sem se abaixar.",
     },
+  ],
+  descriptionBlocksEn: [
+    { type: "heading", content: "Easy and time-saving" },
+    { type: "text", content: "Say goodbye to long cleaning days. The 9-in-1 electric spin scrubber does the heavy work for you: just fit the right head, switch it on and glide. No scrubbing, no sore arms or back." },
+    { type: "heading", content: "See the scrubber in action" },
+    { type: "text", content: "The rotating head removes built-up dirt effortlessly — just touch and glide:" },
+    { type: "image", content: "asset:demo-gif" },
+    { type: "heading", content: "Two adjustable speeds" },
+    { type: "text", content: "300 RPM for delicate cleaning and 400 RPM for stubborn dirt — with 280, 380 and 440 RPM rotation modes depending on how you use it. Suits different surfaces and materials." },
+    { type: "image", content: "asset:speeds" },
+    { type: "heading", content: "Battery that lasts the whole clean" },
+    { type: "text", content: "2000–2500mAh rechargeable battery via USB: 3 hours of charging for up to 90 minutes of continuous use. Charge fully before first use." },
+    { type: "image", content: "asset:battery" },
+    { type: "heading", content: "9 heads for every need" },
+    { type: "text", content: "Pointed brush, small and large flat brushes, semicircular brush, soft polishing brush, scouring pad, sponge brush, flannel brush and coarse fibre brush — for bathtub, grout and corners, kitchen, car, tiles, windows and shower glass, sink and greasy areas." },
+    { type: "image", content: "asset:heads" },
+    { type: "heading", content: "Adjustable in three sizes" },
+    { type: "text", content: "Extendable handle in 3 sizes — 51.2\", 40.6\" and 11.4\" — for every scenario: floor to ceiling, no ladder and no bending down." },
+  ],
+  descriptionBlocksEs: [
+    { type: "heading", content: "Fácil y ahorra tiempo" },
+    { type: "text", content: "Di adiós a los largos días de limpieza. El cepillo eléctrico giratorio 9 en 1 hace el trabajo pesado por ti: solo encaja el cabezal ideal, enciéndelo y desliza. Sin fregar, sin dolor en brazos ni espalda." },
+    { type: "heading", content: "Mira el cepillo en acción" },
+    { type: "text", content: "El cabezal giratorio quita la suciedad incrustada sin esfuerzo: solo toca y desliza:" },
+    { type: "image", content: "asset:demo-gif" },
+    { type: "heading", content: "Dos velocidades ajustables" },
+    { type: "text", content: "300 RPM para limpiezas delicadas y 400 RPM para suciedad incrustada, con modos de rotación de 280, 380 y 440 RPM según el uso. Compatible con diferentes superficies y materiales." },
+    { type: "image", content: "asset:speeds" },
+    { type: "heading", content: "Batería para toda la limpieza" },
+    { type: "text", content: "Batería recargable de 2000–2500 mAh por USB: 3 horas de carga para hasta 90 minutos de uso continuo. Cárgala por completo antes del primer uso." },
+    { type: "image", content: "asset:battery" },
+    { type: "heading", content: "9 cabezales para cada necesidad" },
+    { type: "text", content: "Cepillo puntiagudo, cepillos planos pequeño y grande, cepillo semicircular, cepillo suave de pulido, estropajo, cepillo de esponja, cepillo de franela y cepillo de fibra gruesa: para bañera, juntas y rincones, cocina, coche, azulejos, ventanas y vidrio de la ducha, fregadero y zonas con grasa." },
+    { type: "image", content: "asset:heads" },
+    { type: "heading", content: "Ajustable en tres tamaños" },
+    { type: "text", content: "Mango extensible en 3 tamaños — 51.2\", 40.6\" y 11.4\" — para cada escenario: del suelo al techo, sin escalera y sin agacharte." },
   ],
   countdownMinutes: 15,
   stockLeft: 17,
@@ -708,6 +760,14 @@ async function loadSettings(ctx: Ctx): Promise<StoreSettings> {
     // campo, e lista de itens vazia volta para os itens padrão.
     merged.offer = { ...DEFAULT_OFFER, ...(parsed.offer ?? {}) };
     merged.buttons = { ...DEFAULT_BUTTONS, ...(parsed.buttons ?? {}) };
+    // Escova em EN/ES: configuração antiga ganha os textos traduzidos
+    // padrão; edição do dono (campo preenchido) é preservada.
+    if (!merged.productTitleEn?.trim()) merged.productTitleEn = DEFAULT_SETTINGS.productTitleEn;
+    if (!merged.productSubtitleEn?.trim()) merged.productSubtitleEn = DEFAULT_SETTINGS.productSubtitleEn;
+    if (!merged.productTitleEs?.trim()) merged.productTitleEs = DEFAULT_SETTINGS.productTitleEs;
+    if (!merged.productSubtitleEs?.trim()) merged.productSubtitleEs = DEFAULT_SETTINGS.productSubtitleEs;
+    if (!Array.isArray(merged.descriptionBlocksEn) || merged.descriptionBlocksEn.length === 0) merged.descriptionBlocksEn = DEFAULT_SETTINGS.descriptionBlocksEn;
+    if (!Array.isArray(merged.descriptionBlocksEs) || merged.descriptionBlocksEs.length === 0) merged.descriptionBlocksEs = DEFAULT_SETTINGS.descriptionBlocksEs;
     merged.banners = { ...DEFAULT_BANNERS, ...(parsed.banners ?? {}), overrides: parsed.banners?.overrides ?? {} };
     if (!/^#[0-9a-fA-F]{6}$/.test(merged.buttons.color)) merged.buttons.color = "";
     for (const key of ["marqueePt", "marqueeEn", "marqueeEs"] as const) {

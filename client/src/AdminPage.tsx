@@ -910,6 +910,22 @@ function SettingsForm({ pin, initial }: { pin: string; initial: AdminSettings })
             <label htmlFor="s-subtitle" className={labelCls}>Subtítulo</label>
             <input {...FIELDS.updateSettings.settings.productSubtitle} id="s-subtitle" value={s.productSubtitle} onChange={(e) => set("productSubtitle", e.target.value)} className={inputCls} />
           </div>
+          <div>
+            <label htmlFor="s-title-en" className={labelCls}>Título em inglês (visitante de fora)</label>
+            <input id="s-title-en" value={s.productTitleEn ?? ""} onChange={(e) => set("productTitleEn", e.target.value)} className={inputCls} />
+          </div>
+          <div>
+            <label htmlFor="s-subtitle-en" className={labelCls}>Subtítulo em inglês</label>
+            <input id="s-subtitle-en" value={s.productSubtitleEn ?? ""} onChange={(e) => set("productSubtitleEn", e.target.value)} className={inputCls} />
+          </div>
+          <div>
+            <label htmlFor="s-title-es" className={labelCls}>Título em espanhol (visitante de fora)</label>
+            <input id="s-title-es" value={s.productTitleEs ?? ""} onChange={(e) => set("productTitleEs", e.target.value)} className={inputCls} />
+          </div>
+          <div>
+            <label htmlFor="s-subtitle-es" className={labelCls}>Subtítulo em espanhol</label>
+            <input id="s-subtitle-es" value={s.productSubtitleEs ?? ""} onChange={(e) => set("productSubtitleEs", e.target.value)} className={inputCls} />
+          </div>
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
             <div>
               <label htmlFor="s-price" className={labelCls}>Preço (R$)</label>

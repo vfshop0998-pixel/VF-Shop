@@ -250,6 +250,22 @@ export const FIELDS = {
         "name": "productSubtitle",
         "maxLength": 300
       },
+      "productTitleEn": {
+        "name": "productTitleEn",
+        "maxLength": 200
+      },
+      "productSubtitleEn": {
+        "name": "productSubtitleEn",
+        "maxLength": 300
+      },
+      "productTitleEs": {
+        "name": "productTitleEs",
+        "maxLength": 200
+      },
+      "productSubtitleEs": {
+        "name": "productSubtitleEs",
+        "maxLength": 300
+      },
       "priceCents": {
         "name": "priceCents",
         "type": "number",
@@ -287,6 +303,24 @@ export const FIELDS = {
         "maxLength": 2000
       },
       "descriptionBlocks": {
+        "type": {
+          "name": "type"
+        },
+        "content": {
+          "name": "content",
+          "maxLength": 4000
+        }
+      },
+      "descriptionBlocksEn": {
+        "type": {
+          "name": "type"
+        },
+        "content": {
+          "name": "content",
+          "maxLength": 4000
+        }
+      },
+      "descriptionBlocksEs": {
         "type": {
           "name": "type"
         },

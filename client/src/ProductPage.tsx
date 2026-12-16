@@ -201,10 +201,12 @@ export function ProductPage({
     ...(product?.videoUrl ? [{ type: "video" as const, src: product.videoUrl }] : []),
     ...photos.map((src) => ({ type: "photo" as const, src })),
   ];
-  // Conteúdo exibido: visitante em inglês vê a página em inglês do
-  // produto (gerada na importação e editável no Admin); sem conteúdo
-  // em inglês, cai no original. Espanhol usa o original por enquanto.
-  const inEnglish = locale === "en";
+  // Conteúdo exibido: visitante fora do português vê a página em
+  // inglês do produto (gerada na importação e editável no Admin) —
+  // inclusive o espanhol, cuja interface sai em ES mas o conteúdo do
+  // produto ainda não tem campos ES; nunca cai no texto em português
+  // para quem está fora. Sem conteúdo em inglês, cai no original.
+  const inEnglish = locale !== "pt";
   const dispTitle =
     inEnglish && product?.titleEn ? product.titleEn : (product?.title ?? "");
   const dispSubtitle =
@@ -257,7 +259,7 @@ export function ProductPage({
     () =>
       (product?.importedReviews ?? []).map((r, i) => ({
         id: i + 1,
-        name: r.name || "Cliente",
+        name: r.name || tr("reviews.customerFallback"),
         rating: Math.min(5, Math.max(1, Math.round(r.rating) || 5)),
         title: "",
         body: r.body,
@@ -902,7 +904,7 @@ export function ProductPage({
             <section className="mx-auto mt-10 max-w-3xl px-4" aria-label={tr("checkout.trustAria")}>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 {[
-                  { icon: ShieldCheck, title: tr("store.trust1Title"), text: tr("store.trust1Text") },
+                  { icon: ShieldCheck, title: tr("store.trust1Title"), text: isIntl ? tr("store.trust1TextIntl") : tr("store.trust1Text") },
                   { icon: Timer, title: tr("store.trust2Title"), text: tr("store.trust2Text") },
                   { icon: Truck, title: tr("store.trust3Title"), text: tr("store.trust3Text") },
                 ].map((c) => (

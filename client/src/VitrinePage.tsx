@@ -305,7 +305,7 @@ export function VitrinePage({ settings }: { settings: Settings }) {
                         ? `#/produto/${p.slug}?ref=${affiliateCode}`
                         : `#/produto/${p.slug}`;
                   const dispTitle =
-                    locale === "en" && p.titleEn ? p.titleEn : p.title;
+                    locale !== "pt" && p.titleEn ? p.titleEn : p.title;
                   const dispPrice =
                     market === "intl" && p.priceUsdCents > 0
                       ? Math.round(p.priceUsdCents * settings.usdRate)

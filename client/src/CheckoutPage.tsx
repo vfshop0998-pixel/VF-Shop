@@ -397,7 +397,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
         // no mercado internacional, o preço próprio em dólar manda
         // (em R$ pela taxa do Admin, igual ao servidor cobra).
         productTitle:
-          locale === "en" && catalogProduct.titleEn
+          locale !== "pt" && catalogProduct.titleEn
             ? catalogProduct.titleEn
             : catalogProduct.title,
         priceCents:
@@ -412,7 +412,16 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
             : catalogProduct.compareAtCents,
         photos: catalogProduct.photos,
       }
-    : baseSettings;
+    : {
+        ...baseSettings,
+        // Escova oficial: título no idioma do visitante no checkout.
+        productTitle:
+          locale === "en" && baseSettings.productTitleEn
+            ? baseSettings.productTitleEn
+            : locale === "es" && baseSettings.productTitleEs
+              ? baseSettings.productTitleEs
+              : baseSettings.productTitle,
+      };
   const gallery = galleryOf(settings);
   const [step, setStep] = useState(1);
   // Conferência antes de avançar: ao clicar em continuar, o cliente vê

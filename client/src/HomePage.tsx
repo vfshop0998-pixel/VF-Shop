@@ -99,7 +99,7 @@ function ProductCard({
   settings: Settings;
 }) {
   const { t, money, locale, isIntl } = useLocale();
-  const title = locale === "en" && p.titleEn ? p.titleEn : p.title;
+  const title = locale !== "pt" && p.titleEn ? p.titleEn : p.title;
   const price =
     isIntl && p.priceUsdCents > 0
       ? Math.round(p.priceUsdCents * settings.usdRate)
