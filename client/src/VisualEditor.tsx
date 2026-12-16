@@ -830,6 +830,28 @@ export function VisualEditor({
             </button>
           )}
         </div>
+        {/* Atalhos das seções: no celular, achar descrição/GIF e
+            características sem precisar rolar a página inteira. */}
+        <nav aria-label="Seções editáveis" className="mx-auto flex max-w-5xl gap-1.5 overflow-x-auto px-3 pb-2.5">
+          {([
+            ["gallery", "Fotos"],
+            ["title", "Título"],
+            ["price", "Preço"],
+            ["description", "Descrição"],
+            ["blocks", "Descrição em blocos / GIF"],
+            ["specs", "Características"],
+            ["video", "Vídeo"],
+            ["beforeAfter", "Antes e depois"],
+            ["reviews", "Avaliações"],
+            ["badges", "Selos e categoria"],
+            ["variations", "Variações"],
+          ] as Array<[Section, string]>).map(([id, label]) => (
+            <button key={id} type="button" onClick={() => setSection(id)}
+              className={`min-h-10 shrink-0 rounded-full border px-3 text-[13px] font-extrabold ${section === id ? "border-[var(--accent)] bg-[var(--accent)] text-white" : "border-[var(--border)] text-[var(--accent)]"}`}>
+              {label}
+            </button>
+          ))}
+        </nav>
         <p className="mx-auto max-w-5xl px-4 pb-2.5 text-xs font-semibold text-[var(--dim)]">
           👆 Toque em qualquer bloco da página para editar ali — foto, título,
           preço, descrição… A página abaixo é exatamente como o cliente vê.

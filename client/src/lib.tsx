@@ -445,6 +445,25 @@ export function BeforeAfterSlider({
   );
 }
 
+/** Texto/cor dos botões de compra editáveis (Admin ou cópia do
+ * afiliado); vazio = texto padrão traduzido / azul da loja. */
+export function buyButtonLabel(
+  settings: Settings,
+  locale: string,
+  kind: "buyNow" | "addToBag",
+  fallback: string,
+): string {
+  const b = settings.buttons;
+  if (!b) return fallback;
+  const key = `${kind}${locale === "en" ? "En" : locale === "es" ? "Es" : "Pt"}` as keyof typeof b;
+  const v = b[key];
+  return typeof v === "string" && v.trim() ? v.trim() : fallback;
+}
+export function buyButtonStyle(settings: Settings): { backgroundColor: string } | undefined {
+  const c = settings.buttons?.color ?? "";
+  return /^#[0-9a-fA-F]{6}$/.test(c) ? { backgroundColor: c } : undefined;
+}
+
 export function fmtBRL(cents: number): string {
   return (cents / 100).toLocaleString("pt-BR", {
     style: "currency",

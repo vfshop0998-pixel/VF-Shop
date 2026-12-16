@@ -77,6 +77,10 @@ export const affiliates = pgTable("affiliates", {
   // Logomarca própria do afiliado: só aparece nas páginas do link dele.
   customLogoUrl: text("custom_logo_url").notNull().default(""),
   customStoreName: text("custom_store_name").notNull().default(""),
+  // Oferta/ledzinho e botões próprios do afiliado (JSON; "" = herda a
+  // oficial). Só valem no link dele (?ref=CÓDIGO).
+  customOffer: text("custom_offer").notNull().default(""),
+  customButtons: text("custom_buttons").notNull().default(""),
   createdAt: timestamp("created_at", { mode: "date", withTimezone: true })
     .notNull()
     .defaultNow(),

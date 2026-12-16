@@ -1130,6 +1130,47 @@ function SettingsForm({ pin, initial }: { pin: string; initial: AdminSettings })
       </section>
 
       <section className={sectionCls}>
+        <h2 className={h2Cls}>Botões de compra</h2>
+        <p className="mt-1 text-sm text-[var(--dim)]">
+          Texto dos botões Comprar Agora e Adicionar à Sacola em português,
+          inglês e espanhol (vale também na barra móvel). Campo vazio usa o
+          texto padrão. A cor vale para o botão Comprar Agora.
+        </p>
+        <div className="mt-4 grid gap-3 sm:grid-cols-3">
+          {([
+            ["buyNowPt", "Comprar Agora (PT)", "Comprar Agora"],
+            ["buyNowEn", "Buy Now (EN)", "Buy Now"],
+            ["buyNowEs", "Comprar ahora (ES)", "Comprar ahora"],
+            ["addToBagPt", "Adicionar à Sacola (PT)", "Adicionar à Sacola"],
+            ["addToBagEn", "Add to Bag (EN)", "Add to Bag"],
+            ["addToBagEs", "Añadir a la bolsa (ES)", "Añadir a la bolsa"],
+          ] as const).map(([key, label, ph]) => (
+            <div key={key}>
+              <label htmlFor={`btn-${key}`} className={labelCls}>{label}</label>
+              <input id={`btn-${key}`} value={s.buttons?.[key] ?? ""} placeholder={ph}
+                onChange={(e) => set("buttons", { ...s.buttons, [key]: e.target.value })}
+                className={inputCls} />
+            </div>
+          ))}
+          <div>
+            <label htmlFor="btn-color" className={labelCls}>Cor do Comprar Agora</label>
+            <div className="flex items-center gap-2">
+              <input id="btn-color" type="color" value={s.buttons?.color || "#3483fa"}
+                onChange={(e) => set("buttons", { ...s.buttons, color: e.target.value })}
+                className="h-11 w-16 cursor-pointer rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1" />
+              <button type="button" onClick={() => set("buttons", { ...s.buttons, color: "" })}
+                className="min-h-11 rounded-full border border-[var(--border)] px-3 text-sm font-bold">
+                Voltar ao azul da loja
+              </button>
+            </div>
+          </div>
+        </div>
+        <p className="mt-3 text-sm text-[var(--dim)]">
+          Depois de mexer, toque em salvar as configurações para valer na loja.
+        </p>
+      </section>
+
+      <section className={sectionCls}>
         <h2 className={h2Cls}>Categorias da loja (nichos)</h2>
         <p className="mt-1 text-sm text-[var(--dim)]">
           A loja grande mostra estas categorias na página inicial. Produto

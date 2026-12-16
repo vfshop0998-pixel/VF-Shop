@@ -1863,6 +1863,120 @@ function AffiliatePushPanel({ code }: { code: string }) {
   );
 }
 
+/** Oferta/ledzinho/botões do afiliado: só no link dele; sem edição,
+ *  herda a oficial; botão volta ao padrão da loja. */
+function AffiliateStoreCustomizationPanel({ aff }: { aff: NonNullable<PanelData["affiliate"]> }) {
+  const queryClient = useQueryClient();
+  const parse = (raw: string, fallback: Record<string, unknown>) => {
+    try { return raw ? { ...fallback, ...JSON.parse(raw) } : { ...fallback }; }
+    catch { return { ...fallback }; }
+  };
+  const [offer, setOffer] = useState(() => parse(aff.customOffer, aff.officialOffer as unknown as Record<string, unknown>));
+  const [buttons, setButtons] = useState(() => parse(aff.customButtons, aff.officialButtons as unknown as Record<string, unknown>));
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  const inputCls2 = "w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-[15px] outline-none focus:border-[var(--accent)]";
+  const labelCls2 = "mb-1 block text-sm font-semibold";
+  const save = async (reset: boolean) => {
+    setBusy(true); setMsg("");
+    try {
+      await api.saveAffiliateStoreCustomization({
+        code: aff.code,
+        reset,
+        offer: reset ? null : (offer as never),
+        buttons: reset ? null : (buttons as never),
+      });
+      setMsg(reset ? "Voltou ao padrão da loja." : "Salvo! Já vale no seu link.");
+      void queryClient.invalidateQueries({ queryKey: ["affiliate-panel"] });
+      void queryClient.invalidateQueries({ queryKey: ["store"] });
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : "Erro ao salvar.");
+    } finally { setBusy(false); }
+  };
+  const marqueeText = (k: string) => (Array.isArray(offer[k]) ? (offer[k] as string[]).join("\n") : "");
+  return (
+    <div className="mt-4 rounded-3xl bg-[var(--surface)] p-4 shadow-sm">
+      <h2 className="font-display text-lg font-black">Minha oferta e botões</h2>
+      <p className="mt-1 text-sm text-[var(--dim)]">
+        Ledzinho, faixa da oferta com cronômetro e botões de compra do
+        seu link, em português, inglês e espanhol. Sem mexer, vale o
+        padrão da loja. Só muda no seu link — a loja oficial não muda.
+      </p>
+      <div className="mt-4 grid gap-3 sm:grid-cols-3">
+        {([["namePt","Nome da oferta (PT)"],["nameEn","Offer name (EN)"],["nameEs","Nombre de la oferta (ES)"],
+           ["subtitlePt","Subtítulo (PT)"],["subtitleEn","Subtitle (EN)"],["subtitleEs","Subtítulo (ES)"]] as const).map(([k,label]) => (
+          <div key={k}>
+            <label className={labelCls2} htmlFor={`aff-offer-${k}`}>{label}</label>
+            <input id={`aff-offer-${k}`} className={inputCls2} value={String(offer[k] ?? "")}
+              onChange={(e) => setOffer({ ...offer, [k]: e.target.value })} />
+          </div>
+        ))}
+      </div>
+      <div className="mt-3 grid gap-3 sm:grid-cols-3">
+        {([["marqueePt","Ledzinho (PT) — um item por linha"],["marqueeEn","Marquee (EN) — one per line"],["marqueeEs","Letrero (ES) — uno por línea"]] as const).map(([k,label]) => (
+          <div key={k}>
+            <label className={labelCls2} htmlFor={`aff-offer-${k}`}>{label}</label>
+            <textarea id={`aff-offer-${k}`} className={inputCls2} rows={4} value={marqueeText(k)}
+              onChange={(e) => setOffer({ ...offer, [k]: e.target.value.split("\n").map((x) => x.trim()).filter(Boolean).slice(0, 10) })} />
+          </div>
+        ))}
+      </div>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        <div>
+          <label className={labelCls2} htmlFor="aff-offer-countdown">Cronômetro da minha oferta</label>
+          <select id="aff-offer-countdown" className={inputCls2} value={String(offer.countdownMode ?? "endOfDay")}
+            onChange={(e) => setOffer({ ...offer, countdownMode: e.target.value })}>
+            <option value="endOfDay">Fim do dia de hoje (23:59)</option>
+            <option value="fixed">Data e hora fixa</option>
+            <option value="minutes">Duração em minutos, em ciclo</option>
+          </select>
+          {offer.countdownMode === "fixed" && (
+            <input type="datetime-local" className={`${inputCls2} mt-2`} value={String(offer.countdownEndsAt ?? "")}
+              onChange={(e) => setOffer({ ...offer, countdownEndsAt: e.target.value })} />
+          )}
+        </div>
+        <div className="flex items-end gap-4 pb-1">
+          <label className="flex min-h-11 items-center gap-2 text-sm font-semibold">
+            <input type="checkbox" checked={offer.showMarquee !== false}
+              onChange={(e) => setOffer({ ...offer, showMarquee: e.target.checked })} /> Ledzinho
+          </label>
+          <label className="flex min-h-11 items-center gap-2 text-sm font-semibold">
+            <input type="checkbox" checked={offer.showOfferBar !== false}
+              onChange={(e) => setOffer({ ...offer, showOfferBar: e.target.checked })} /> Faixa da oferta
+          </label>
+        </div>
+      </div>
+      <div className="mt-4 grid gap-3 sm:grid-cols-3">
+        {([["buyNowPt","Comprar Agora (PT)"],["buyNowEn","Buy Now (EN)"],["buyNowEs","Comprar ahora (ES)"],
+           ["addToBagPt","Adicionar à Sacola (PT)"],["addToBagEn","Add to Bag (EN)"],["addToBagEs","Añadir a la bolsa (ES)"]] as const).map(([k,label]) => (
+          <div key={k}>
+            <label className={labelCls2} htmlFor={`aff-btn-${k}`}>{label}</label>
+            <input id={`aff-btn-${k}`} className={inputCls2} value={String(buttons[k] ?? "")}
+              onChange={(e) => setButtons({ ...buttons, [k]: e.target.value })} />
+          </div>
+        ))}
+        <div>
+          <label className={labelCls2} htmlFor="aff-btn-color">Cor do Comprar Agora</label>
+          <input id="aff-btn-color" type="color" value={String(buttons.color || "#3483fa")}
+            onChange={(e) => setButtons({ ...buttons, color: e.target.value })}
+            className="h-11 w-16 cursor-pointer rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1" />
+        </div>
+      </div>
+      {msg && <p className="mt-3 text-sm font-semibold text-emerald-700">{msg}</p>}
+      <div className="mt-4 flex flex-wrap gap-2">
+        <button type="button" disabled={busy} onClick={() => void save(false)}
+          className="flex min-h-11 items-center gap-2 rounded-full bg-[var(--accent)] px-4 text-sm font-extrabold text-white disabled:opacity-60">
+          Salvar minha oferta e botões
+        </button>
+        <button type="button" disabled={busy} onClick={() => void save(true)}
+          className="flex min-h-11 items-center gap-2 rounded-full border border-[var(--border)] px-4 text-sm font-extrabold disabled:opacity-60">
+          Voltar ao padrão da loja
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function AffiliatePage({ initialCode }: { initialCode: string }) {
   const { t, dateTime } = useLocale();
   const queryClient = useQueryClient();
@@ -2933,6 +3047,7 @@ export function AffiliatePage({ initialCode }: { initialCode: string }) {
               <InstallAppButton variant="light" />
             </div>
             <AffiliatePushPanel code={aff.code} />
+            <AffiliateStoreCustomizationPanel aff={aff} />
             <div className="mt-4 flex items-center gap-3 rounded-3xl bg-[var(--surface)] p-4 shadow-sm">
               <span className="font-display flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[var(--orange)] font-black text-white">
                 {aff.name

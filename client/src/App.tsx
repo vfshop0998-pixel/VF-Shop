@@ -60,7 +60,17 @@ export function App() {
   }, [route]);
   const store = useQuery({
     queryKey: ["store"],
-    queryFn: () => api.getStore({}),
+    // Com ref de afiliado, oferta/ledzinho/botões dele valem nesta visita.
+    queryFn: () =>
+      api.getStore({
+        refCode: (() => {
+          try {
+            return localStorage.getItem("vf-ref") ?? "";
+          } catch {
+            return "";
+          }
+        })(),
+      }),
   });
   const rate = store.data?.settings.usdRate ?? 5;
   // Idioma padrão da loja (Admin > Configurações): só vale quando a

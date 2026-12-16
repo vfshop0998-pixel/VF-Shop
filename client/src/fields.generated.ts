@@ -1,7 +1,12 @@
 // GERADO por scripts/gen-fields.ts — não edite à mão.
 // Atributos de formulário derivados dos schemas Zod de server/src/actions.ts.
 export const FIELDS = {
-  "getStore": {},
+  "getStore": {
+    "refCode": {
+      "name": "refCode",
+      "maxLength": 40
+    }
+  },
   "applyCoupon": {
     "code": {
       "name": "code",
@@ -474,6 +479,36 @@ export const FIELDS = {
         "countdownEndsAt": {
           "name": "countdownEndsAt",
           "maxLength": 40
+        }
+      },
+      "buttons": {
+        "buyNowPt": {
+          "name": "buyNowPt",
+          "maxLength": 40
+        },
+        "buyNowEn": {
+          "name": "buyNowEn",
+          "maxLength": 40
+        },
+        "buyNowEs": {
+          "name": "buyNowEs",
+          "maxLength": 40
+        },
+        "addToBagPt": {
+          "name": "addToBagPt",
+          "maxLength": 40
+        },
+        "addToBagEn": {
+          "name": "addToBagEn",
+          "maxLength": 40
+        },
+        "addToBagEs": {
+          "name": "addToBagEs",
+          "maxLength": 40
+        },
+        "color": {
+          "name": "color",
+          "maxLength": 7
         }
       },
       "shippingOptions": {
@@ -1176,6 +1211,98 @@ export const FIELDS = {
     "customStoreName": {
       "name": "customStoreName",
       "maxLength": 60
+    }
+  },
+  "saveAffiliateStoreCustomization": {
+    "code": {
+      "name": "code",
+      "minLength": 2,
+      "required": true,
+      "maxLength": 40
+    },
+    "offer": {
+      "showMarquee": {
+        "name": "showMarquee"
+      },
+      "showOfferBar": {
+        "name": "showOfferBar"
+      },
+      "namePt": {
+        "name": "namePt",
+        "maxLength": 120
+      },
+      "nameEn": {
+        "name": "nameEn",
+        "maxLength": 120
+      },
+      "nameEs": {
+        "name": "nameEs",
+        "maxLength": 120
+      },
+      "subtitlePt": {
+        "name": "subtitlePt",
+        "maxLength": 200
+      },
+      "subtitleEn": {
+        "name": "subtitleEn",
+        "maxLength": 200
+      },
+      "subtitleEs": {
+        "name": "subtitleEs",
+        "maxLength": 200
+      },
+      "marqueePt": {
+        "name": "marqueePt",
+        "maxLength": 120
+      },
+      "marqueeEn": {
+        "name": "marqueeEn",
+        "maxLength": 120
+      },
+      "marqueeEs": {
+        "name": "marqueeEs",
+        "maxLength": 120
+      },
+      "countdownMode": {
+        "name": "countdownMode"
+      },
+      "countdownEndsAt": {
+        "name": "countdownEndsAt",
+        "maxLength": 40
+      }
+    },
+    "buttons": {
+      "buyNowPt": {
+        "name": "buyNowPt",
+        "maxLength": 40
+      },
+      "buyNowEn": {
+        "name": "buyNowEn",
+        "maxLength": 40
+      },
+      "buyNowEs": {
+        "name": "buyNowEs",
+        "maxLength": 40
+      },
+      "addToBagPt": {
+        "name": "addToBagPt",
+        "maxLength": 40
+      },
+      "addToBagEn": {
+        "name": "addToBagEn",
+        "maxLength": 40
+      },
+      "addToBagEs": {
+        "name": "addToBagEs",
+        "maxLength": 40
+      },
+      "color": {
+        "name": "color",
+        "maxLength": 7
+      }
+    },
+    "reset": {
+      "name": "reset"
     }
   },
   "importAffiliateProduct": {

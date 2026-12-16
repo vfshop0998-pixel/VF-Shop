@@ -301,6 +301,24 @@ const DEFAULT_WHATSAPP_TEMPLATES: WhatsAppTemplate[] = [
   { id: "carrinho", title: "Recuperação de carrinho abandonado", body: "Oi, {nome}! Vi que você quase finalizou a compra do {produto} por {preco} e parou no caminho. A oferta do dia ainda está valendo e o cupom {cupom} continua ativo para você. Finaliza aqui rapidinho: {link_loja} Se travou em alguma parte, me conta que eu te ajudo." },
 ];
 
+// Textos/cor dos botões de compra (editáveis no Admin; afiliado pode
+// ter os dele só no link dele). Vazio = texto padrão da loja.
+const buttonsSchema = z.object({
+  buyNowPt: z.string().max(40).default(""),
+  buyNowEn: z.string().max(40).default(""),
+  buyNowEs: z.string().max(40).default(""),
+  addToBagPt: z.string().max(40).default(""),
+  addToBagEn: z.string().max(40).default(""),
+  addToBagEs: z.string().max(40).default(""),
+  // Cor do botão Comprar Agora (hex seguro; vazio = azul da loja).
+  color: z.string().max(7).default(""),
+});
+type StoreButtons = z.infer<typeof buttonsSchema>;
+const DEFAULT_BUTTONS: StoreButtons = {
+  buyNowPt: "", buyNowEn: "", buyNowEs: "",
+  addToBagPt: "", addToBagEn: "", addToBagEs: "", color: "",
+};
+
 const settingsSchema = z.object({
   productTitle: z.string().min(1).max(200),
   productSubtitle: z.string().max(300),
@@ -322,6 +340,7 @@ const settingsSchema = z.object({
   storeCategories: z.array(storeCategory).max(40).default(DEFAULT_CATEGORIES),
   // Ofertas editáveis (faixinha rolante, faixa da oferta, cronômetro).
   offer: offerSchema.default({ ...DEFAULT_OFFER }),
+  buttons: buttonsSchema.default({ ...DEFAULT_BUTTONS }),
   shippingOptions: z.array(shippingOption).min(1).max(10),
   // Frete internacional (em centavos de real; exibido em US$ na loja
   // internacional e cobrado via PayPal). Editável no Admin, na seção
@@ -508,6 +527,7 @@ const DEFAULT_SETTINGS: StoreSettings = {
   adPixels: { ...DEFAULT_AD_PIXELS },
   orderBump: { ...DEFAULT_ORDER_BUMP },
   storeCategories: DEFAULT_CATEGORIES.map((c) => ({ ...c })),
+  buttons: { ...DEFAULT_BUTTONS },
   offer: {
     ...DEFAULT_OFFER,
     marqueePt: [...DEFAULT_OFFER.marqueePt],
@@ -663,6 +683,8 @@ async function loadSettings(ctx: Ctx): Promise<StoreSettings> {
     // OFERTA DO DIA; edição já feita pelo dono é preservada campo a
     // campo, e lista de itens vazia volta para os itens padrão.
     merged.offer = { ...DEFAULT_OFFER, ...(parsed.offer ?? {}) };
+    merged.buttons = { ...DEFAULT_BUTTONS, ...(parsed.buttons ?? {}) };
+    if (!/^#[0-9a-fA-F]{6}$/.test(merged.buttons.color)) merged.buttons.color = "";
     for (const key of ["marqueePt", "marqueeEn", "marqueeEs"] as const) {
       const items = (merged.offer[key] ?? []).map((x) => String(x).trim()).filter(Boolean);
       merged.offer[key] = items.length > 0 ? items : [...DEFAULT_OFFER[key]];
@@ -8390,13 +8412,13 @@ async function ensureCjProductsSeeded(ctx: Ctx): Promise<void> {
 
 export const Actions = {
   getStore: defineAction({
-    description: "Returns the public store settings and all customer reviews.",
-    request: z.object({}),
+    description: "Returns the public store settings and all customer reviews. With a valid affiliate refCode, his own offer/marquee/buttons replace the official ones (only on his link).",
+    request: z.object({ refCode: z.string().max(40).default("") }),
     response: z.object({
       settings: publicSettings,
       reviews: z.array(reviewShape),
     }),
-    async handler(ctx) {
+    async handler(ctx, args) {
       const s = await loadSettings(ctx);
       const db = ctx.db<typeof schema>();
       // O banco do Neon no ar começa vazio e as avaliações só eram
@@ -8447,9 +8469,48 @@ export const Actions = {
       void _emailPass;
       void _whatsappTemplates;
       void _amEnabled; void _amClientId; void _amSecret; void _amWebhook;
+      // Personalização do afiliado (oferta/ledzinho/botões dele):
+      // só com ref válido de afiliado aprovado; sem edição dele,
+      // herda a oficial. Nunca altera a loja oficial.
+      let offer = pub.offer;
+      let buttons = pub.buttons;
+      if (args.refCode.trim()) {
+        const affRows = await db
+          .select()
+          .from(schema.affiliates)
+          .where(eq(schema.affiliates.code, args.refCode.trim().toUpperCase()))
+          .limit(1);
+        const aff = affRows[0];
+        if (aff && aff.active === 1 && aff.approved === 1) {
+          try {
+            const co = aff.customOffer ? JSON.parse(aff.customOffer) : null;
+            if (co && typeof co === "object") {
+              offer = { ...offer };
+              for (const k of ["showMarquee","showOfferBar","namePt","nameEn","nameEs","subtitlePt","subtitleEn","subtitleEs","countdownMode","countdownEndsAt"] as const) {
+                if (co[k] !== undefined && co[k] !== "") (offer as Record<string, unknown>)[k] = co[k];
+              }
+              for (const k of ["marqueePt","marqueeEn","marqueeEs"] as const) {
+                if (Array.isArray(co[k]) && co[k].filter(Boolean).length > 0) offer[k] = co[k].filter(Boolean).slice(0, 10);
+              }
+            }
+          } catch { /* JSON inválido: herda oficial */ }
+          try {
+            const cb = aff.customButtons ? JSON.parse(aff.customButtons) : null;
+            if (cb && typeof cb === "object") {
+              buttons = { ...buttons };
+              for (const k of Object.keys(buttons) as Array<keyof typeof buttons>) {
+                if (typeof cb[k] === "string" && cb[k].trim()) buttons[k] = cb[k].trim();
+              }
+              if (!/^#[0-9a-fA-F]{6}$/.test(buttons.color)) buttons.color = pub.buttons.color;
+            }
+          } catch { /* herda oficial */ }
+        }
+      }
       return {
         settings: {
           ...pub,
+          offer,
+          buttons,
           mpConfigured: s.mpAccessToken.trim().length > 0,
           paypalConfigured:
             s.paypalClientId.trim().length > 0 && s.paypalSecret.trim().length > 0,
@@ -11225,6 +11286,11 @@ export const Actions = {
           pixels: adPixelsSchema,
           customLogoUrl: z.string(),
           customStoreName: z.string(),
+          // Oferta/ledzinho/botões dele (JSON) + oficiais para editar.
+          customOffer: z.string(),
+          customButtons: z.string(),
+          officialOffer: offerSchema,
+          officialButtons: buttonsSchema,
         })
         .nullable(),
       totals: z.object({
@@ -11579,6 +11645,10 @@ export const Actions = {
           },
           customLogoUrl: aff.customLogoUrl ?? "",
           customStoreName: aff.customStoreName ?? "",
+          customOffer: aff.customOffer ?? "",
+          customButtons: aff.customButtons ?? "",
+          officialOffer: s.offer,
+          officialButtons: s.buttons,
         },
         totals: {
           salesCount: sales.length,
@@ -11777,6 +11847,30 @@ export const Actions = {
       const aff = rows[0];
       if (!aff || aff.approved !== 1 || aff.active !== 1) throw new Error("Afiliado não encontrado, ainda não aprovado ou pausado.");
       await db.update(schema.affiliates).set({ customLogoUrl: args.customLogoUrl.trim(), customStoreName: args.customStoreName.trim() }).where(eq(schema.affiliates.id, aff.id));
+      ctx.invalidateQueries();
+      return { ok: true as const };
+    },
+  }),
+
+  saveAffiliateStoreCustomization: defineAction({
+    description: "Salva oferta/ledzinho/cronômetro e botões próprios do afiliado aprovado (só no link dele). Vazio/reset volta ao padrão da loja. Pendente não salva.",
+    request: z.object({
+      code: z.string().trim().min(2).max(40),
+      offer: offerSchema.nullable().default(null),
+      buttons: buttonsSchema.nullable().default(null),
+      reset: z.boolean().default(false),
+    }),
+    response: okResponse,
+    async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
+      const db = ctx.db<typeof schema>();
+      const code = args.code.trim().toUpperCase();
+      const rows = await db.select().from(schema.affiliates).where(eq(schema.affiliates.code, code)).limit(1);
+      const aff = rows[0];
+      if (!aff || aff.approved !== 1 || aff.active !== 1) throw new Error("Afiliado não encontrado, ainda não aprovado ou pausado.");
+      await db.update(schema.affiliates).set({
+        customOffer: args.reset || !args.offer ? "" : JSON.stringify(args.offer),
+        customButtons: args.reset || !args.buttons ? "" : JSON.stringify(args.buttons),
+      }).where(eq(schema.affiliates.id, aff.id));
       ctx.invalidateQueries();
       return { ok: true as const };
     },

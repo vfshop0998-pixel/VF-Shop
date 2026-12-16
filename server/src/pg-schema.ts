@@ -349,6 +349,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS push_subscriptions_endpoint_unique
   ON push_subscriptions (endpoint);
 -- Push do afiliado: '' = Admin; código = só vendas daquele afiliado.
 ALTER TABLE push_subscriptions ADD COLUMN IF NOT EXISTS affiliate_code text NOT NULL DEFAULT '';
+ALTER TABLE affiliates ADD COLUMN IF NOT EXISTS custom_offer text NOT NULL DEFAULT '';
+ALTER TABLE affiliates ADD COLUMN IF NOT EXISTS custom_buttons text NOT NULL DEFAULT '';
 
 -- Cliques em página de produto (2026-12-15): contagem simples e
 -- privada para o painel de métricas do Admin (slug + contador).

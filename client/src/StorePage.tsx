@@ -41,8 +41,7 @@ OfferTopBar,
 OfferRedStrip,
 type Review,
 type Settings,
-withNoTranslate,
-} from "./lib";
+withNoTranslate, buyButtonLabel, buyButtonStyle } from "./lib";
 import { translate, useLocale } from "./i18n";
 
 function go(hash: string) {
@@ -1352,16 +1351,17 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
             <button
               type="button"
               onClick={startCheckout}
+              style={buyButtonStyle(settings)}
               className="font-display mt-5 flex min-h-14 w-full items-center justify-center gap-2 rounded-full bg-[#3483fa] text-lg font-black uppercase tracking-wide text-white shadow-md active:scale-[0.99]"
             >
-              <Zap size={22} /> {t("store.buyNow")}
+              <Zap size={22} /> {buyButtonLabel(settings, locale, "buyNow", t("store.buyNow"))}
             </button>
             <button
               type="button"
               onClick={addToBag}
               className="font-display mt-2.5 flex min-h-14 w-full items-center justify-center gap-2 rounded-full bg-[#d9e7fa] text-lg font-extrabold text-[#3483fa] active:scale-[0.99]"
             >
-              <ShoppingBag size={21} /> {t("store.addToBag")}
+              <ShoppingBag size={21} /> {buyButtonLabel(settings, locale, "addToBag", t("store.addToBag"))}
             </button>
 
             {/* Vendedor/loja: quem vende, direto ao ponto. */}
@@ -1510,9 +1510,10 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
             <button
               type="button"
               onClick={startCheckout}
+              style={buyButtonStyle(settings)}
               className="font-display flex min-h-12 flex-1 items-center justify-center gap-2 rounded-full bg-[#3483fa] px-3 font-black uppercase text-white sm:flex-[1.4]"
             >
-              <Zap size={19} className="shrink-0" /> {t("store.buyNow")}
+              <Zap size={19} className="shrink-0" /> {buyButtonLabel(settings, locale, "buyNow", t("store.buyNow"))}
             </button>
           </div>
         </div>
