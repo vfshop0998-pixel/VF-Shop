@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Check, Copy, Gift, X } from "lucide-react";
 import { api } from "./api";
-import { useLocale } from "./i18n";
+import { translate, useLocale, type Locale } from "./i18n";
 import { isStandaloneApp } from "./pwa";
 import {
   clearCookieConsent,
@@ -96,11 +96,16 @@ export function markWelcomePopup(state: "closed" | "registered"): void {
 export function CouponReveal({
   code,
   dark = false,
+  localeOverride,
 }: {
   code: string;
   dark?: boolean;
+  localeOverride?: Locale;
 }) {
-  const { t } = useLocale();
+  const { t: localeT } = useLocale();
+  const t = localeOverride
+    ? (key: string, vars?: Record<string, string | number>) => translate(localeOverride, key, vars)
+    : localeT;
   const [copied, setCopied] = useState(false);
   const copyCoupon = async () => {
     try {

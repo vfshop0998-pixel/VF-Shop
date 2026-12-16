@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ShieldCheck, Lock, BadgeCheck, Star, ChevronLeft, Truck, X, RotateCcw, Award, Zap, MoveHorizontal, Flame, Download } from "lucide-react";
-import { useLocale, type Locale } from "./i18n";
+import { translate, useLocale, type Locale } from "./i18n";
 import {
   canInstallWithPrompt,
   isIOS,
@@ -1052,8 +1052,9 @@ function FooterBrandMark({ id }: { id: PaymentBrandId }) {
   }
 }
 
-export function PaymentBadges() {
-  const { isIntl } = useLocale();
+export function PaymentBadges({ intl }: { intl?: boolean } = {}) {
+  const { isIntl: localeIntl } = useLocale();
+  const isIntl = intl ?? localeIntl;
   return (
     <div className="flex flex-wrap items-center justify-center gap-2">
       {visiblePaymentBrands(isIntl).map((id) => (
@@ -1196,8 +1197,9 @@ export function InstallmentBrands() {
  * internacional (inglês/espanhol/US$) não aparecem, mesmo ligados no
  * Admin — lá eles não fazem sentido.
  */
-export function TrustSeals({ settings }: { settings?: Settings }) {
-  const { t, isIntl } = useLocale();
+export function TrustSeals({ settings, intl }: { settings?: Settings; intl?: boolean }) {
+  const { t, isIntl: localeIntl } = useLocale();
+  const isIntl = intl ?? localeIntl;
   if (isIntl) return null;
   const showReclame = settings?.footerShowReclameAqui ?? true;
   const showGoogle = settings?.footerShowGoogleSafe ?? true;
@@ -1654,12 +1656,17 @@ export function DeliveryEstimate({ settings }: { settings: Settings }) {
 export function InstallAppButton({
   settings,
   variant = "dark",
+  localeOverride,
 }: {
   settings?: Settings;
   /** "dark" = rodapé azul; "light" = painel do afiliado/Admin. */
   variant?: "dark" | "light";
+  localeOverride?: Locale;
 } = {}) {
-  const { t } = useLocale();
+  const { t: localeT } = useLocale();
+  const t = localeOverride
+    ? (key: string, vars?: Record<string, string | number>) => translate(localeOverride, key, vars)
+    : localeT;
   const [, setTick] = useState(0);
   const [showSteps, setShowSteps] = useState(false);
   const [installed, setInstalled] = useState(false);
@@ -1708,7 +1715,7 @@ export function InstallAppButton({
           <p className={`mb-2 text-center text-sm font-black ${light ? "" : "text-white"}`}>
             {t("app.couponTitle", { p: couponPercent })}
           </p>
-          <CouponReveal code={APP_COUPON_CODE} dark />
+          <CouponReveal code={APP_COUPON_CODE} dark localeOverride={localeOverride} />
         </div>
       ) : null}
       {showSteps ? (
@@ -1720,8 +1727,14 @@ export function InstallAppButton({
   );
 }
 
-export function Footer({ settings, branding }: { settings?: Settings; branding?: { storeName: string; logoUrl: string } } = {}) {
-  const { t } = useLocale();
+export function Footer({ settings, branding, market, localeOverride }: { settings?: Settings; branding?: { storeName: string; logoUrl: string }; market?: "br" | "intl"; localeOverride?: Locale } = {}) {
+  const { t: localeT, isIntl: localeIntl } = useLocale();
+  const t = localeOverride
+    ? (key: string, vars?: Record<string, string | number>) => translate(localeOverride, key, vars)
+    : localeT;
+  // Mercado manda nas bandeiras/selos: vitrine internacional aberta do
+  // Brasil mostra bandeiras da gringa, sem boleto/Pix/Elo nem selos BR.
+  const intl = market ? market === "intl" : localeIntl;
   const cnpj = settings?.footerCnpj?.trim() ?? "";
   const address = settings?.footerAddress?.trim() ?? "";
   return (
@@ -1745,8 +1758,8 @@ export function Footer({ settings, branding }: { settings?: Settings; branding?:
       <p className="mb-3 mt-7 font-display text-lg font-bold text-white">
         {t("footer.paymentMethods")}
       </p>
-      <PaymentBadges />
-      <TrustSeals settings={settings} />
+      <PaymentBadges intl={intl} />
+      <TrustSeals settings={settings} intl={intl} />
       <div className="mx-auto mt-7 flex max-w-md flex-col items-center gap-3">
         <div className="flex w-full flex-wrap items-stretch justify-center gap-3">
           <span className="flex min-w-[150px] flex-1 items-center justify-center gap-2 rounded-lg border border-white/30 bg-white/10 px-3 py-2.5 text-xs font-semibold text-white/90">
@@ -1760,7 +1773,7 @@ export function Footer({ settings, branding }: { settings?: Settings; branding?:
           <Lock size={18} className="text-white/80" /> {t("footer.ssl")}
         </span>
       </div>
-      <InstallAppButton settings={settings} />
+      <InstallAppButton settings={settings} localeOverride={localeOverride} />
       <button
         type="button"
         onClick={() =>

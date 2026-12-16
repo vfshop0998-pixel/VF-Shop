@@ -7,7 +7,7 @@ import type { Actions } from "../../server/src/actions";
 
 const FIELDS = actionFields<typeof Actions>();
 import { Footer, Logo, fmtBRL, resolveMedia, type Settings } from "./lib";
-import { formatMoney, useLocale } from "./i18n";
+import { formatMoney, translate, useLocale, type Locale } from "./i18n";
 
 function go(hash: string) {
   window.location.hash = hash;
@@ -38,6 +38,24 @@ export function VitrinePage({ settings }: { settings: Settings }) {
   // Preço da vitrine segue a ABA: Brasil em R$; Internacional na
   // moeda do visitante (US$/€), ou US$ para quem abre do Brasil.
   // Comissão/ganho do afiliado são conta interna em R$ (fmtBRL).
+  // A aba manda no idioma dos cartões/rodapé: Internacional aberta do
+  // Brasil sai em inglês (Espanha em espanhol, Portugal em português
+  // com €), nunca com categoria/botão/rodapé em português do Brasil.
+  const displayLocale: Locale =
+    market === "intl"
+      ? locale === "es"
+        ? "es"
+        : locale === "pt" && currency === "EUR"
+          ? "pt"
+          : "en"
+      : locale;
+  const dt = (key: string, vars?: Record<string, string | number>) =>
+    translate(displayLocale, key, vars);
+  const categoryLabel = (slug: string, fallback: string) => {
+    const c = settings.storeCategories?.find((x) => x.slug === slug);
+    if (!c) return fallback;
+    return displayLocale === "en" ? c.nameEn : displayLocale === "es" ? c.nameEs : c.namePt;
+  };
   const money = (cents: number) =>
     formatMoney(
       locale,
@@ -64,7 +82,7 @@ export function VitrinePage({ settings }: { settings: Settings }) {
     new Map(
       allProducts
         .filter((p) => p.categorySlug)
-        .map((p) => [p.categorySlug, p.categoryName || p.categorySlug]),
+        .map((p) => [p.categorySlug, categoryLabel(p.categorySlug, p.categoryName || p.categorySlug)]),
     ).entries(),
   );
   const norm = (v: string) =>
@@ -206,20 +224,20 @@ export function VitrinePage({ settings }: { settings: Settings }) {
           <>
             <p className="mt-4 rounded-xl bg-[var(--space-surface-alt)] px-4 py-3 text-sm font-semibold">
               {isAffiliate
-                ? tr("vitrine.asAffiliate", { code: affiliateCode })
-                : tr("vitrine.asOwner")}
+                ? dt("vitrine.asAffiliate", { code: affiliateCode })
+                : dt("vitrine.asOwner")}
             </p>
 
             {/* Abas dos dois mercados: Brasil e Internacional, sem misturar. */}
             <div
               className="mt-5 grid grid-cols-2 gap-2"
               role="group"
-              aria-label={`${tr("vitrine.tabBR")} / ${tr("vitrine.tabIntl")}`}
+              aria-label={`${dt("vitrine.tabBR")} / ${dt("vitrine.tabIntl")}`}
             >
               {(
                 [
-                  { id: "br", label: tr("vitrine.tabBR") },
-                  { id: "intl", label: tr("vitrine.tabIntl") },
+                  { id: "br", label: dt("vitrine.tabBR") },
+                  { id: "intl", label: dt("vitrine.tabIntl") },
                 ] as const
               ).map((tab) => (
                 <button
@@ -244,19 +262,19 @@ export function VitrinePage({ settings }: { settings: Settings }) {
                 <input
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder={tr("vitrine.searchPh")}
-                  aria-label={tr("vitrine.searchPh")}
+                  placeholder={dt("vitrine.searchPh")}
+                  aria-label={dt("vitrine.searchPh")}
                   className="min-h-11 w-full bg-transparent text-[15px] outline-none"
                 />
               </label>
-              <div className="flex flex-wrap gap-2" role="group" aria-label={tr("vitrine.allCategories")}>
+              <div className="flex flex-wrap gap-2" role="group" aria-label={dt("vitrine.allCategories")}>
                 <button
                   type="button"
                   aria-pressed={category === ""}
                   onClick={() => setCategory("")}
                   className={`min-h-11 rounded-full px-4 text-sm font-bold ${category === "" ? "bg-[var(--accent)] text-white" : "border border-[var(--border)] bg-[var(--surface)] text-[var(--dim)]"}`}
                 >
-                  {tr("vitrine.allCategories")}
+                  {dt("vitrine.allCategories")}
                 </button>
                 {categories.map(([slug, name]) => (
                   <button
@@ -271,7 +289,7 @@ export function VitrinePage({ settings }: { settings: Settings }) {
                 ))}
               </div>
               <p className="text-sm font-semibold text-[var(--dim)]">
-                {tr("vitrine.countLine", { n: visibleProducts.length })}
+                {dt("vitrine.countLine", { n: visibleProducts.length })}
               </p>
             </div>
 
@@ -279,19 +297,19 @@ export function VitrinePage({ settings }: { settings: Settings }) {
               <div className="mt-6 rounded-2xl bg-[var(--surface)] p-8 text-center shadow-sm">
                 <Store size={30} className="mx-auto text-[var(--dim)]" />
                 <p className="font-display mt-2 font-extrabold">
-                  {tr("vitrine.emptyTitle")}
+                  {dt("vitrine.emptyTitle")}
                 </p>
                 <p className="mt-1 text-sm text-[var(--dim)]">
-                  {market === "intl" ? tr("vitrine.emptyIntl") : tr("vitrine.emptyBR")}
+                  {market === "intl" ? dt("vitrine.emptyIntl") : dt("vitrine.emptyBR")}
                 </p>
                 <p className="mt-1 text-sm text-[var(--dim)]">
-                  {tr("vitrine.emptyText")}
+                  {dt("vitrine.emptyText")}
                 </p>
               </div>
             ) : (
               visibleProducts.length === 0 ? (
               <p className="mt-6 rounded-2xl bg-[var(--surface)] p-8 text-center font-semibold text-[var(--dim)] shadow-sm">
-                {tr("vitrine.noResults")}
+                {dt("vitrine.noResults")}
               </p>
               ) : (
               <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
@@ -305,7 +323,7 @@ export function VitrinePage({ settings }: { settings: Settings }) {
                         ? `#/produto/${p.slug}?ref=${affiliateCode}`
                         : `#/produto/${p.slug}`;
                   const dispTitle =
-                    locale !== "pt" && p.titleEn ? p.titleEn : p.title;
+                    displayLocale !== "pt" && p.titleEn ? p.titleEn : p.title;
                   const dispPrice =
                     market === "intl" && p.priceUsdCents > 0
                       ? Math.round(p.priceUsdCents * settings.usdRate)
@@ -318,7 +336,7 @@ export function VitrinePage({ settings }: { settings: Settings }) {
                       <button
                         type="button"
                         onClick={() => go(href)}
-                        aria-label={tr("vitrine.openSaleAria", { title: dispTitle })}
+                        aria-label={dt("vitrine.openSaleAria", { title: dispTitle })}
                         className="block text-left"
                       >
                         <span className="relative block">
@@ -336,19 +354,19 @@ export function VitrinePage({ settings }: { settings: Settings }) {
                           )}
                           {isAffiliate && p.inShowcase && (
                             <span className="absolute left-2 top-2 rounded-full bg-emerald-600 px-2.5 py-1 text-[11px] font-black uppercase text-white">
-                              ✓ {tr("vitrine.inShowcase")}
+                              ✓ {dt("vitrine.inShowcase")}
                             </span>
                           )}
                           {isAffiliate && p.paused && (
                             <span className="absolute right-2 top-2 rounded-full bg-amber-500 px-2.5 py-1 text-[11px] font-black uppercase text-white">
-                              {tr("vitrine.pausedBadge")}
+                              {dt("vitrine.pausedBadge")}
                             </span>
                           )}
                         </span>
                         <span className="block p-3">
                           {p.categoryName && (
                             <span className="mb-1 inline-block rounded-full bg-[var(--accent)]/10 px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">
-                              {p.categoryName}
+                              {categoryLabel(p.categorySlug, p.categoryName)}
                             </span>
                           )}
                           <span className="line-clamp-2 block text-sm font-bold leading-snug">
@@ -359,13 +377,13 @@ export function VitrinePage({ settings }: { settings: Settings }) {
                               <Star size={12} className="fill-amber-400 text-amber-400" />
                               {p.rating}
                               {p.reviewsCount > 0
-                                ? ` · ${tr("vitrine.reviewsSupplier", { n: p.reviewsCount })}`
+                                ? ` · ${dt("vitrine.reviewsSupplier", { n: p.reviewsCount })}`
                                 : ""}
                             </span>
                           )}
                           {p.compareAtCents > p.salePriceCents && (
                             <span className="mt-1.5 block text-xs text-[var(--dim)]">
-                              {tr("vitrine.fromPrice")} <s>{money(p.compareAtCents)}</s>
+                              {dt("vitrine.fromPrice")} <s>{money(p.compareAtCents)}</s>
                             </span>
                           )}
                           <span className="font-display block text-lg font-black">
@@ -373,7 +391,7 @@ export function VitrinePage({ settings }: { settings: Settings }) {
                           </span>
                           {isAffiliate && p.salePriceCents !== p.basePriceCents && (
                             <span className="block text-xs font-semibold text-[var(--dim)]">
-                              {tr("vitrine.basePrice", {
+                              {dt("vitrine.basePrice", {
                                 v: money(p.basePriceCents),
                                 v2: money(p.salePriceCents - p.basePriceCents),
                               })}
@@ -383,17 +401,17 @@ export function VitrinePage({ settings }: { settings: Settings }) {
                       </button>
                       {p.marketReferenceCents > p.salePriceCents && (
                         <p className="px-3 pb-1 text-xs font-semibold text-[var(--dim)]">
-                          {tr("vitrine.marketRef", { v: money(p.marketReferenceCents) })}
+                          {dt("vitrine.marketRef", { v: money(p.marketReferenceCents) })}
                         </p>
                       )}
                       {isAffiliate && p.economics && (
                         <p className="px-3 pb-1 text-xs font-extrabold text-emerald-700">
                           {p.economics.commissionPercent > 0
-                            ? tr("vitrine.commissionLine", {
+                            ? dt("vitrine.commissionLine", {
                                 p: p.economics.commissionPercent,
                                 comm: fmtBRL(p.economics.commissionCents),
                               })
-                            : tr("vitrine.commissionFixedLine", {
+                            : dt("vitrine.commissionFixedLine", {
                                 comm: fmtBRL(p.economics.commissionCents),
                               })}
                         </p>
@@ -401,7 +419,7 @@ export function VitrinePage({ settings }: { settings: Settings }) {
                       {isAffiliate && p.economics && (
                         <p className="mt-auto flex items-start gap-1.5 px-3 pb-3 text-xs font-semibold text-emerald-700">
                           <PiggyBank size={14} className="mt-0.5 shrink-0" />
-                          {tr("vitrine.gainLine", {
+                          {dt("vitrine.gainLine", {
                             gain: fmtBRL(p.economics.gainCents),
                             p: p.economics.commissionPercent,
                             comm: fmtBRL(p.economics.commissionCents),
@@ -415,7 +433,7 @@ export function VitrinePage({ settings }: { settings: Settings }) {
                         onClick={() => go(href)}
                         className="font-display mx-3 mb-2 min-h-11 rounded-full bg-[var(--accent)] text-sm font-extrabold text-white"
                       >
-                        {tr("vitrine.seePage")}
+                        {dt("vitrine.seePage")}
                       </button>
                       {isAffiliate && (
                         <button
@@ -424,7 +442,7 @@ export function VitrinePage({ settings }: { settings: Settings }) {
                           className="font-display mx-3 mb-3 flex min-h-11 items-center justify-center gap-1.5 rounded-full border-2 border-[var(--accent)] text-sm font-extrabold text-[var(--accent)]"
                         >
                           {copiedSlug === p.slug ? <Check size={16} /> : <Copy size={16} />}
-                          {copiedSlug === p.slug ? tr("vitrine.copied") : tr("vitrine.copyLink")}
+                          {copiedSlug === p.slug ? dt("vitrine.copied") : dt("vitrine.copyLink")}
                         </button>
                       )}
                     </article>
@@ -440,13 +458,13 @@ export function VitrinePage({ settings }: { settings: Settings }) {
                 onClick={() => go(`#/afiliado/${affiliateCode}`)}
                 className="font-display mt-5 flex min-h-12 w-full items-center justify-center rounded-full border-2 border-[var(--accent)] font-extrabold text-[var(--accent)]"
               >
-                {tr("vitrine.goPanel")}
+                {dt("vitrine.goPanel")}
               </button>
             )}
           </>
         )}
       </main>
-      <Footer settings={settings} />
+      <Footer settings={settings} market={authorized ? market : undefined} localeOverride={authorized ? displayLocale : undefined} />
     </div>
   );
 }
