@@ -81,6 +81,17 @@ export const affiliates = pgTable("affiliates", {
   // oficial). Só valem no link dele (?ref=CÓDIGO).
   customOffer: text("custom_offer").notNull().default(""),
   customButtons: text("custom_buttons").notNull().default(""),
+  // Recebimento das comissões (só o próprio afiliado vê/edita; Admin
+  // vê o necessário para pagar). Nunca vai para página pública.
+  payoutPixType: text("payout_pix_type").notNull().default(""),
+  payoutPixKey: text("payout_pix_key").notNull().default(""),
+  payoutPixHolder: text("payout_pix_holder").notNull().default(""),
+  payoutBankName: text("payout_bank_name").notNull().default(""),
+  payoutBankAgency: text("payout_bank_agency").notNull().default(""),
+  payoutBankAccount: text("payout_bank_account").notNull().default(""),
+  payoutBankType: text("payout_bank_type").notNull().default(""),
+  payoutBankHolder: text("payout_bank_holder").notNull().default(""),
+  payoutBankDocument: text("payout_bank_document").notNull().default(""),
   createdAt: timestamp("created_at", { mode: "date", withTimezone: true })
     .notNull()
     .defaultNow(),
@@ -155,6 +166,21 @@ export const importedProducts = pgTable("imported_products", {
  * (#/produto/<slug>). Nunca sobrescreve o produto principal (a escova,
  * que continua nas settings).
  */
+export const affiliateWithdrawals = pgTable("affiliate_withdrawals", {
+  id: serial("id").primaryKey(),
+  affiliateCode: text("affiliate_code").notNull(),
+  amountCents: integer("amount_cents").notNull(),
+  method: text("method").notNull().default("pix"),
+  // Destino no momento do pedido (para o dono pagar mesmo se o
+  // afiliado trocar a chave depois).
+  destination: text("destination").notNull().default(""),
+  status: text("status").notNull().default("pendente"),
+  reason: text("reason").notNull().default(""),
+  allocatedCents: integer("allocated_cents").notNull().default(0),
+  createdAt: timestamp("created_at", { mode: "date", withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { mode: "date", withTimezone: true }).notNull().defaultNow(),
+});
+
 export const affiliateImports = pgTable("affiliate_imports", {
   id: serial("id").primaryKey(),
   // Dono da importação: só este afiliado vende este produto, só pelo

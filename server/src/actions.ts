@@ -359,6 +359,9 @@ const settingsSchema = z.object({
   offer: offerSchema.default({ ...DEFAULT_OFFER }),
   buttons: buttonsSchema.default({ ...DEFAULT_BUTTONS }),
   banners: bannersSchema.default({ ...DEFAULT_BANNERS }),
+  // Saque do afiliado: valor mínimo (0 = sem mínimo) e texto de regra/prazo.
+  withdrawalMinCents: z.number().int().min(0).max(100000000).default(0),
+  withdrawalNote: z.string().max(300).default(""),
   shippingOptions: z.array(shippingOption).min(1).max(10),
   // Frete internacional (em centavos de real; exibido em US$ na loja
   // internacional e cobrado via PayPal). Editável no Admin, na seção
@@ -547,6 +550,8 @@ const DEFAULT_SETTINGS: StoreSettings = {
   storeCategories: DEFAULT_CATEGORIES.map((c) => ({ ...c })),
   buttons: { ...DEFAULT_BUTTONS },
   banners: { ...DEFAULT_BANNERS, overrides: {} },
+  withdrawalMinCents: 0,
+  withdrawalNote: "",
   offer: {
     ...DEFAULT_OFFER,
     marqueePt: [...DEFAULT_OFFER.marqueePt],
@@ -8430,6 +8435,49 @@ async function ensureCjProductsSeeded(ctx: Ctx): Promise<void> {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Financeiro do afiliado: chave Pix/conta e pedidos de saque.
+// Saldo disponível = comissão a receber (pedidos aprovados não pagos)
+// − saques pendentes/pagos ainda não baixados nos pedidos. Marcar um
+// saque como pago baixa os pedidos mais antigos (commissionPaid) até o
+// valor; o resto fica como allocatedCents para nunca pagar duas vezes.
+// ---------------------------------------------------------------------------
+async function affiliateAvailableBalance(
+  ctx: Ctx,
+  aff: { code: string; commissionPercent: number },
+): Promise<{ pendingCents: number; availableCents: number }> {
+  const db = ctx.db<typeof schema>();
+  const orderRows = await db
+    .select()
+    .from(schema.orders)
+    .where(eq(schema.orders.affiliateCode, aff.code));
+  const pendingCents = orderRows
+    .filter((o) => isCommissionPending(o))
+    .reduce((a, o) => a + affiliateGainOf(o, aff.commissionPercent), 0);
+  const wRows = await db
+    .select()
+    .from(schema.affiliateWithdrawals)
+    .where(eq(schema.affiliateWithdrawals.affiliateCode, aff.code));
+  const reserved = wRows
+    .filter((w) => w.status === "pendente" || w.status === "pago")
+    .reduce((a, w) => a + (w.amountCents - w.allocatedCents), 0);
+  return {
+    pendingCents,
+    availableCents: Math.max(0, pendingCents - reserved),
+  };
+}
+
+function validCpfCnpj(v: string): boolean {
+  const d = v.replace(/\D/g, "");
+  return d.length === 11 || d.length === 14;
+}
+
+function maskDocument(v: string): string {
+  const d = v.replace(/\D/g, "");
+  if (d.length >= 11) return `***.${d.slice(3, 6)}.${d.slice(6, 9)}-**`;
+  return v ? "***" : "";
+}
+
 export const Actions = {
   getStore: defineAction({
     description: "Returns the public store settings and all customer reviews. With a valid affiliate refCode, his own offer/marquee/buttons replace the official ones (only on his link).",
@@ -11311,6 +11359,18 @@ export const Actions = {
           customButtons: z.string(),
           officialOffer: offerSchema,
           officialButtons: buttonsSchema,
+          payout: z.object({
+            pixType: z.string(), pixKey: z.string(), pixHolder: z.string(),
+            bankName: z.string(), bankAgency: z.string(), bankAccount: z.string(),
+            bankType: z.string(), bankHolder: z.string(), bankDocument: z.string(),
+          }),
+          availableCents: z.number(),
+          withdrawalMinCents: z.number(),
+          withdrawalNote: z.string(),
+          withdrawals: z.array(z.object({
+            id: z.number(), amountCents: z.number(), method: z.string(),
+            status: z.string(), reason: z.string(), createdAt: z.string(),
+          })),
         })
         .nullable(),
       totals: z.object({
@@ -11649,6 +11709,13 @@ export const Actions = {
           })(),
         };
       });
+      const balance = await affiliateAvailableBalance(ctx, aff);
+      const withdrawalRows = await db
+        .select()
+        .from(schema.affiliateWithdrawals)
+        .where(eq(schema.affiliateWithdrawals.affiliateCode, aff.code))
+        .orderBy(desc(schema.affiliateWithdrawals.id))
+        .limit(50);
       return {
         affiliate: {
           name: aff.name,
@@ -11669,6 +11736,21 @@ export const Actions = {
           customButtons: aff.customButtons ?? "",
           officialOffer: s.offer,
           officialButtons: s.buttons,
+          payout: {
+            pixType: aff.payoutPixType ?? "", pixKey: aff.payoutPixKey ?? "",
+            pixHolder: aff.payoutPixHolder ?? "",
+            bankName: aff.payoutBankName ?? "", bankAgency: aff.payoutBankAgency ?? "",
+            bankAccount: aff.payoutBankAccount ?? "", bankType: aff.payoutBankType ?? "",
+            bankHolder: aff.payoutBankHolder ?? "", bankDocument: aff.payoutBankDocument ?? "",
+          },
+          availableCents: balance.availableCents,
+          withdrawalMinCents: s.withdrawalMinCents,
+          withdrawalNote: s.withdrawalNote,
+          withdrawals: withdrawalRows.map((w) => ({
+            id: w.id, amountCents: w.amountCents, method: w.method,
+            status: w.status, reason: w.reason,
+            createdAt: w.createdAt.toISOString(),
+          })),
         },
         totals: {
           salesCount: sales.length,
@@ -11867,6 +11949,179 @@ export const Actions = {
       const aff = rows[0];
       if (!aff || aff.approved !== 1 || aff.active !== 1) throw new Error("Afiliado não encontrado, ainda não aprovado ou pausado.");
       await db.update(schema.affiliates).set({ customLogoUrl: args.customLogoUrl.trim(), customStoreName: args.customStoreName.trim() }).where(eq(schema.affiliates.id, aff.id));
+      ctx.invalidateQueries();
+      return { ok: true as const };
+    },
+  }),
+
+
+  saveAffiliatePayoutAccount: defineAction({
+    description: "Cadastra/edita chave Pix e/ou conta bancária do afiliado aprovado para receber comissões. Só ele, com o código dele; pendente não cadastra.",
+    request: z.object({
+      code: z.string().trim().min(2).max(40),
+      pixType: z.enum(["", "cpf", "cnpj", "email", "telefone", "aleatoria"]).default(""),
+      pixKey: z.string().trim().max(120).default(""),
+      pixHolder: z.string().trim().max(100).default(""),
+      bankName: z.string().trim().max(80).default(""),
+      bankAgency: z.string().trim().max(20).default(""),
+      bankAccount: z.string().trim().max(30).default(""),
+      bankType: z.enum(["", "corrente", "poupanca"]).default(""),
+      bankHolder: z.string().trim().max(100).default(""),
+      bankDocument: z.string().trim().max(20).default(""),
+    }),
+    response: okResponse,
+    async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
+      const db = ctx.db<typeof schema>();
+      const code = args.code.trim().toUpperCase();
+      const rows = await db.select().from(schema.affiliates).where(eq(schema.affiliates.code, code)).limit(1);
+      const aff = rows[0];
+      if (!aff || aff.approved !== 1 || aff.active !== 1) throw new Error("Afiliado não encontrado, ainda não aprovado ou pausado.");
+      if (args.pixKey) {
+        if (!args.pixType) throw new Error("Escolha o tipo da chave Pix.");
+        if (!args.pixHolder) throw new Error("Informe o nome do titular da chave Pix.");
+        if ((args.pixType === "cpf" || args.pixType === "cnpj") && !validCpfCnpj(args.pixKey))
+          throw new Error("Chave Pix CPF/CNPJ inválida: confira os números.");
+        if (args.pixType === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(args.pixKey))
+          throw new Error("Chave Pix e-mail inválida.");
+        if (args.pixType === "telefone" && args.pixKey.replace(/\D/g, "").length < 10)
+          throw new Error("Chave Pix telefone inválida: use DDD + número.");
+      }
+      if (args.bankAccount) {
+        if (!args.bankName || !args.bankAgency || !args.bankType || !args.bankHolder)
+          throw new Error("Preencha banco, agência, tipo e titular da conta.");
+        if (args.bankDocument && !validCpfCnpj(args.bankDocument))
+          throw new Error("Documento do titular inválido: confira CPF/CNPJ.");
+      }
+      await db.update(schema.affiliates).set({
+        payoutPixType: args.pixKey ? args.pixType : "",
+        payoutPixKey: args.pixKey,
+        payoutPixHolder: args.pixKey ? args.pixHolder : "",
+        payoutBankName: args.bankAccount ? args.bankName : "",
+        payoutBankAgency: args.bankAccount ? args.bankAgency : "",
+        payoutBankAccount: args.bankAccount,
+        payoutBankType: args.bankAccount ? args.bankType : "",
+        payoutBankHolder: args.bankAccount ? args.bankHolder : "",
+        payoutBankDocument: args.bankAccount ? args.bankDocument : "",
+      }).where(eq(schema.affiliates.id, aff.id));
+      ctx.invalidateQueries();
+      return { ok: true as const };
+    },
+  }),
+
+  requestAffiliateWithdrawal: defineAction({
+    description: "Afiliado aprovado solicita saque do saldo disponível via Pix ou conta cadastrada. Fica pendente para o dono pagar.",
+    request: z.object({
+      code: z.string().trim().min(2).max(40),
+      amountCents: z.number().int().positive().max(100000000),
+      method: z.enum(["pix", "banco"]),
+    }),
+    response: z.object({ ok: z.literal(true), id: z.number() }),
+    async handler(ctx, args) {
+      const s = await loadSettings(ctx);
+      const db = ctx.db<typeof schema>();
+      const code = args.code.trim().toUpperCase();
+      const rows = await db.select().from(schema.affiliates).where(eq(schema.affiliates.code, code)).limit(1);
+      const aff = rows[0];
+      if (!aff || aff.approved !== 1 || aff.active !== 1) throw new Error("Afiliado não encontrado, ainda não aprovado ou pausado.");
+      const destination =
+        args.method === "pix"
+          ? aff.payoutPixKey
+            ? `Pix (${aff.payoutPixType}): ${aff.payoutPixKey} — ${aff.payoutPixHolder}`
+            : ""
+          : aff.payoutBankAccount
+            ? `${aff.payoutBankName} · Ag. ${aff.payoutBankAgency} · Conta ${aff.payoutBankAccount} (${aff.payoutBankType}) — ${aff.payoutBankHolder} · Doc. ${aff.payoutBankDocument}`
+            : "";
+      if (!destination) throw new Error("Cadastre primeiro sua chave Pix ou conta bancária para receber.");
+      if (s.withdrawalMinCents > 0 && args.amountCents < s.withdrawalMinCents)
+        throw new Error("Valor abaixo do mínimo de saque definido pela loja.");
+      const { availableCents } = await affiliateAvailableBalance(ctx, aff);
+      if (args.amountCents > availableCents)
+        throw new Error("Valor maior que seu saldo disponível para saque.");
+      const inserted = await db.insert(schema.affiliateWithdrawals).values({
+        affiliateCode: code,
+        amountCents: args.amountCents,
+        method: args.method,
+        destination,
+        status: "pendente",
+      }).returning();
+      ctx.invalidateQueries();
+      return { ok: true as const, id: inserted[0]?.id ?? 0 };
+    },
+  }),
+
+  listWithdrawalsAdmin: defineAction({
+    description: "Pedidos de saque dos afiliados para o Admin pagar/recusar (PIN required). Documento mascarado.",
+    request: z.object({ pin: z.string().min(1).max(40) }),
+    response: z.object({
+      withdrawals: z.array(z.object({
+        id: z.number(), affiliateCode: z.string(), affiliateName: z.string(),
+        amountCents: z.number(), method: z.string(), destination: z.string(),
+        status: z.string(), reason: z.string(), createdAt: z.string(),
+      })),
+    }),
+    async handler(ctx, args) {
+      const s = await loadSettings(ctx);
+      assertAdmin(s, args.pin);
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.affiliateWithdrawals)
+        .orderBy(desc(schema.affiliateWithdrawals.id)).limit(200);
+      const affs = await db.select().from(schema.affiliates);
+      const nameOf = new Map(affs.map((a) => [a.code, a.name]));
+      return {
+        withdrawals: rows.map((w) => ({
+          id: w.id, affiliateCode: w.affiliateCode,
+          affiliateName: nameOf.get(w.affiliateCode) ?? w.affiliateCode,
+          amountCents: w.amountCents, method: w.method,
+          destination: w.destination.replace(/Doc\. ([0-9.\-/]+)/, (_m, doc: string) => `Doc. ${maskDocument(doc)}`),
+          status: w.status, reason: w.reason,
+          createdAt: w.createdAt.toISOString(),
+        })),
+      };
+    },
+  }),
+
+  decideWithdrawalAdmin: defineAction({
+    description: "Admin marca saque como pago (baixa o saldo uma vez) ou recusa com motivo (saldo volta). PIN required.",
+    request: z.object({
+      pin: z.string().min(1).max(40),
+      id: z.number().int().positive(),
+      decision: z.enum(["pago", "recusado"]),
+      reason: z.string().trim().max(300).default(""),
+    }),
+    response: okResponse,
+    async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
+      const s = await loadSettings(ctx);
+      assertAdmin(s, args.pin);
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.affiliateWithdrawals)
+        .where(eq(schema.affiliateWithdrawals.id, args.id)).limit(1);
+      const w = rows[0];
+      if (!w) throw new Error("Saque não encontrado.");
+      if (w.status !== "pendente") throw new Error("Este saque já foi decidido.");
+      let allocated = 0;
+      if (args.decision === "pago") {
+        const affRows = await db.select().from(schema.affiliates)
+          .where(eq(schema.affiliates.code, w.affiliateCode)).limit(1);
+        const aff = affRows[0];
+        const orderRows = await db.select().from(schema.orders)
+          .where(eq(schema.orders.affiliateCode, w.affiliateCode))
+          .orderBy(schema.orders.id);
+        for (const o of orderRows) {
+          if (!isCommissionPending(o)) continue;
+          const gain = affiliateGainOf(o, aff?.commissionPercent ?? 0);
+          if (allocated + gain > w.amountCents) continue;
+          await db.update(schema.orders).set({ commissionPaid: 1 })
+            .where(eq(schema.orders.id, o.id));
+          allocated += gain;
+          if (allocated >= w.amountCents) break;
+        }
+      }
+      await db.update(schema.affiliateWithdrawals).set({
+        status: args.decision,
+        reason: args.decision === "recusado" ? args.reason : "",
+        allocatedCents: allocated,
+        updatedAt: new Date(),
+      }).where(eq(schema.affiliateWithdrawals.id, w.id));
       ctx.invalidateQueries();
       return { ok: true as const };
     },

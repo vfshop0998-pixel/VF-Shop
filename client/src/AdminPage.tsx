@@ -1245,6 +1245,31 @@ function SettingsForm({ pin, initial }: { pin: string; initial: AdminSettings })
       </section>
 
       <section className={sectionCls}>
+        <h2 className={h2Cls}>Saque dos afiliados</h2>
+        <p className="mt-1 text-sm text-[var(--dim)]">
+          Valor mínimo para o afiliado solicitar saque (0 = sem mínimo) e
+          texto de regra/prazo que aparece no Financeiro dele.
+        </p>
+        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          <div>
+            <label htmlFor="withdrawal-min" className={labelCls}>Valor mínimo de saque (R$)</label>
+            <input id="withdrawal-min" type="number" min={0} step="0.01"
+              value={(s.withdrawalMinCents ?? 0) / 100}
+              onChange={(e) => set("withdrawalMinCents", Math.round(Number(e.target.value) * 100))}
+              className={inputCls} />
+          </div>
+          <div>
+            <label htmlFor="withdrawal-note" className={labelCls}>Regra/prazo do saque (texto para o afiliado)</label>
+            <input id="withdrawal-note" value={s.withdrawalNote ?? ""}
+              placeholder="Ex.: Pagamos os saques toda sexta-feira."
+              onChange={(e) => set("withdrawalNote", e.target.value)}
+              className={inputCls} />
+          </div>
+        </div>
+        <p className="mt-3 text-sm text-[var(--dim)]">Depois de mexer, toque em salvar as configurações.</p>
+      </section>
+
+      <section className={sectionCls}>
         <h2 className={h2Cls}>Categorias da loja (nichos)</h2>
         <p className="mt-1 text-sm text-[var(--dim)]">
           A loja grande mostra estas categorias na página inicial. Produto
@@ -3210,6 +3235,74 @@ function AffiliateSalesAdmin({
   );
 }
 
+
+/** Saques solicitados pelos afiliados: pagar ou recusar. */
+function WithdrawalsAdminPanel({ pin }: { pin: string }) {
+  const queryClient = useQueryClient();
+  const [msg, setMsg] = useState("");
+  const list = useQuery({
+    queryKey: ["admin-withdrawals", pin],
+    queryFn: () => api.listWithdrawalsAdmin({ pin }),
+  });
+  const decide = async (id: number, decision: "pago" | "recusado") => {
+    const reason = decision === "recusado"
+      ? window.prompt("Motivo da recusa (o afiliado vai ver):") ?? ""
+      : "";
+    if (decision === "pago" && !window.confirm("Você já pagou este saque para o afiliado? Marcar como pago baixa o saldo dele.")) return;
+    try {
+      await api.decideWithdrawalAdmin({ pin, id, decision, reason });
+      setMsg(decision === "pago" ? "Saque marcado como pago e saldo baixado." : "Saque recusado; o saldo voltou para o afiliado.");
+      void queryClient.invalidateQueries({ queryKey: ["admin-withdrawals"] });
+      void queryClient.invalidateQueries({ queryKey: ["admin-affiliates"] });
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : "Erro ao decidir saque.");
+    }
+  };
+  const rows = list.data?.withdrawals ?? [];
+  const pending = rows.filter((w) => w.status === "pendente");
+  return (
+    <section className={sectionCls}>
+      <h2 className={h2Cls}>Saques dos afiliados {pending.length > 0 ? `(${pending.length} pendente${pending.length > 1 ? "s" : ""})` : ""}</h2>
+      <p className="mt-1 text-sm text-[var(--dim)]">
+        Quando um afiliado solicitar saque, pague pela chave Pix/conta
+        mostrada e toque em Marcar como pago — o saldo dele baixa uma
+        vez só. Recusar devolve o saldo para ele.
+      </p>
+      {msg && <p className="mt-2 text-sm font-semibold text-emerald-700">{msg}</p>}
+      {rows.length === 0 ? (
+        <p className="mt-3 text-sm text-[var(--dim)]">Nenhum saque solicitado ainda.</p>
+      ) : (
+        <ul className="mt-3 divide-y divide-[var(--border)]">
+          {rows.map((w) => (
+            <li key={w.id} className="py-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <strong>{w.affiliateName}</strong>
+                <span className="font-display font-black">{fmtBRL(w.amountCents)}</span>
+                <span className="text-sm text-[var(--dim)]">via {w.method === "pix" ? "Pix" : "banco"} · {new Date(w.createdAt).toLocaleDateString("pt-BR")}</span>
+                <span className={`ml-auto rounded-full px-2.5 py-0.5 text-xs font-extrabold ${w.status === "pago" ? "bg-emerald-100 text-emerald-800" : w.status === "recusado" ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-800"}`}>{w.status}</span>
+              </div>
+              <p className="mt-1 break-all text-sm text-[var(--dim)]">{w.destination}</p>
+              {w.reason && <p className="mt-1 text-sm text-[var(--dim)]">Motivo: {w.reason}</p>}
+              {w.status === "pendente" && (
+                <div className="mt-2 flex gap-2">
+                  <button type="button" onClick={() => void decide(w.id, "pago")}
+                    className="min-h-11 rounded-full bg-emerald-600 px-4 text-sm font-extrabold text-white">
+                    Marcar como pago
+                  </button>
+                  <button type="button" onClick={() => void decide(w.id, "recusado")}
+                    className="min-h-11 rounded-full border border-red-200 px-4 text-sm font-extrabold text-red-600">
+                    Recusar
+                  </button>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 function AffiliatesPanel({ pin }: { pin: string }) {
   const { t } = useLocale();
   const queryClient = useQueryClient();
@@ -3295,6 +3388,7 @@ function AffiliatesPanel({ pin }: { pin: string }) {
 
   return (
     <div className="space-y-4">
+      <WithdrawalsAdminPanel pin={pin} />
       <section className={sectionCls}>
         <h2 className={h2Cls}>Comissão dos afiliados</h2>
         <p className="mt-1 text-sm text-[var(--dim)]">

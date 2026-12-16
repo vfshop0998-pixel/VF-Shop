@@ -523,6 +523,17 @@ export const FIELDS = {
           "name": "overrides"
         }
       },
+      "withdrawalMinCents": {
+        "name": "withdrawalMinCents",
+        "type": "number",
+        "step": 1,
+        "min": 0,
+        "max": 100000000
+      },
+      "withdrawalNote": {
+        "name": "withdrawalNote",
+        "maxLength": 300
+      },
       "shippingOptions": {
         "id": {
           "name": "id",
@@ -1223,6 +1234,97 @@ export const FIELDS = {
     "customStoreName": {
       "name": "customStoreName",
       "maxLength": 60
+    }
+  },
+  "saveAffiliatePayoutAccount": {
+    "code": {
+      "name": "code",
+      "minLength": 2,
+      "required": true,
+      "maxLength": 40
+    },
+    "pixType": {
+      "name": "pixType"
+    },
+    "pixKey": {
+      "name": "pixKey",
+      "maxLength": 120
+    },
+    "pixHolder": {
+      "name": "pixHolder",
+      "maxLength": 100
+    },
+    "bankName": {
+      "name": "bankName",
+      "maxLength": 80
+    },
+    "bankAgency": {
+      "name": "bankAgency",
+      "maxLength": 20
+    },
+    "bankAccount": {
+      "name": "bankAccount",
+      "maxLength": 30
+    },
+    "bankType": {
+      "name": "bankType"
+    },
+    "bankHolder": {
+      "name": "bankHolder",
+      "maxLength": 100
+    },
+    "bankDocument": {
+      "name": "bankDocument",
+      "maxLength": 20
+    }
+  },
+  "requestAffiliateWithdrawal": {
+    "code": {
+      "name": "code",
+      "minLength": 2,
+      "required": true,
+      "maxLength": 40
+    },
+    "amountCents": {
+      "name": "amountCents",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1,
+      "max": 100000000
+    },
+    "method": {
+      "name": "method"
+    }
+  },
+  "listWithdrawalsAdmin": {
+    "pin": {
+      "name": "pin",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 40
+    }
+  },
+  "decideWithdrawalAdmin": {
+    "pin": {
+      "name": "pin",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 40
+    },
+    "id": {
+      "name": "id",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1
+    },
+    "decision": {
+      "name": "decision"
+    },
+    "reason": {
+      "name": "reason",
+      "maxLength": 300
     }
   },
   "saveAffiliateStoreCustomization": {

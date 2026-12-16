@@ -1977,6 +1977,163 @@ function AffiliateStoreCustomizationPanel({ aff }: { aff: NonNullable<PanelData[
   );
 }
 
+/** Recebimento do afiliado: chave Pix/conta + solicitar saque. */
+function AffiliateFinancePanel({ aff }: { aff: NonNullable<PanelData["affiliate"]> }) {
+  const queryClient = useQueryClient();
+  const [form, setForm] = useState({ ...aff.payout });
+  const [amount, setAmount] = useState("");
+  const [method, setMethod] = useState<"pix" | "banco">("pix");
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  const inputCls2 = "w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-[15px] outline-none focus:border-[var(--accent)]";
+  const labelCls2 = "mb-1 block text-sm font-semibold";
+  const refresh = () => void queryClient.invalidateQueries({ queryKey: ["affiliate-panel"] });
+  const save = async () => {
+    if (!window.confirm("Salvar estes dados de recebimento? Confira a chave/conta com atenção: é para onde suas comissões serão pagas.")) return;
+    setBusy(true); setMsg("");
+    try {
+      await api.saveAffiliatePayoutAccount({ code: aff.code, ...form, pixType: form.pixType as never, bankType: form.bankType as never });
+      setMsg("Dados de recebimento salvos.");
+      refresh();
+    } catch (e) { setMsg(e instanceof Error ? e.message : "Erro ao salvar."); }
+    finally { setBusy(false); }
+  };
+  const remove = async () => {
+    if (!window.confirm("Remover sua chave Pix e conta bancária cadastradas?")) return;
+    setBusy(true); setMsg("");
+    try {
+      await api.saveAffiliatePayoutAccount({ code: aff.code, pixType: "", pixKey: "", pixHolder: "", bankName: "", bankAgency: "", bankAccount: "", bankType: "", bankHolder: "", bankDocument: "" });
+      setForm({ pixType: "", pixKey: "", pixHolder: "", bankName: "", bankAgency: "", bankAccount: "", bankType: "", bankHolder: "", bankDocument: "" });
+      setMsg("Dados de recebimento removidos.");
+      refresh();
+    } catch (e) { setMsg(e instanceof Error ? e.message : "Erro ao remover."); }
+    finally { setBusy(false); }
+  };
+  const withdraw = async () => {
+    const cents = Math.round(Number(amount.replace(/\./g, "").replace(",", ".")) * 100);
+    if (!cents || cents <= 0) { setMsg("Informe o valor do saque."); return; }
+    if (!window.confirm(`Solicitar saque de ${fmtBRL(cents)} via ${method === "pix" ? "Pix" : "conta bancária"}? O pedido fica pendente para a loja pagar.`)) return;
+    setBusy(true); setMsg("");
+    try {
+      await api.requestAffiliateWithdrawal({ code: aff.code, amountCents: cents, method });
+      setMsg("Saque solicitado! Ele aparece abaixo como pendente.");
+      setAmount("");
+      refresh();
+    } catch (e) { setMsg(e instanceof Error ? e.message : "Erro ao solicitar saque."); }
+    finally { setBusy(false); }
+  };
+  const field = (key: keyof typeof form, label: string, ph = "") => (
+    <div>
+      <label className={labelCls2} htmlFor={`pay-${key}`}>{label}</label>
+      <input id={`pay-${key}`} className={inputCls2} value={form[key]} placeholder={ph}
+        onChange={(e) => setForm({ ...form, [key]: e.target.value })} />
+    </div>
+  );
+  return (
+    <div className="mt-4 rounded-3xl bg-[var(--surface)] p-5 shadow-sm">
+      <h2 className="font-display text-lg font-extrabold">Receber minhas comissões</h2>
+      <p className="mt-1 text-sm text-[var(--dim)]">
+        Saldo disponível para saque: <strong className="text-emerald-700">{fmtBRL(aff.availableCents)}</strong>
+        {aff.withdrawalMinCents > 0 ? ` · mínimo ${fmtBRL(aff.withdrawalMinCents)}` : ""}
+      </p>
+      {aff.withdrawalNote && <p className="mt-1 text-sm text-[var(--dim)]">{aff.withdrawalNote}</p>}
+      <p className="mt-2 rounded-xl bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800">
+        Segurança: cadastre só a sua chave/conta, confira antes de salvar
+        e nunca compartilhe senha ou código do banco — a loja nunca pede isso.
+      </p>
+      <h3 className="mt-4 font-extrabold">Chave Pix</h3>
+      <div className="mt-2 grid gap-3 sm:grid-cols-3">
+        <div>
+          <label className={labelCls2} htmlFor="pay-pixType">Tipo da chave</label>
+          <select id="pay-pixType" className={inputCls2} value={form.pixType}
+            onChange={(e) => setForm({ ...form, pixType: e.target.value })}>
+            <option value="">Selecione</option>
+            <option value="cpf">CPF</option>
+            <option value="cnpj">CNPJ</option>
+            <option value="email">E-mail</option>
+            <option value="telefone">Telefone</option>
+            <option value="aleatoria">Aleatória</option>
+          </select>
+        </div>
+        {field("pixKey", "Chave Pix")}
+        {field("pixHolder", "Nome do titular")}
+      </div>
+      <h3 className="mt-4 font-extrabold">Conta bancária (opcional)</h3>
+      <div className="mt-2 grid gap-3 sm:grid-cols-3">
+        {field("bankName", "Banco")}
+        {field("bankAgency", "Agência")}
+        {field("bankAccount", "Conta com dígito")}
+        <div>
+          <label className={labelCls2} htmlFor="pay-bankType">Tipo</label>
+          <select id="pay-bankType" className={inputCls2} value={form.bankType}
+            onChange={(e) => setForm({ ...form, bankType: e.target.value })}>
+            <option value="">Selecione</option>
+            <option value="corrente">Corrente</option>
+            <option value="poupanca">Poupança</option>
+          </select>
+        </div>
+        {field("bankHolder", "Titular")}
+        {field("bankDocument", "CPF/CNPJ do titular")}
+      </div>
+      {msg && <p className="mt-3 text-sm font-semibold text-emerald-700">{msg}</p>}
+      <div className="mt-4 flex flex-wrap gap-2">
+        <button type="button" disabled={busy} onClick={() => void save()}
+          className="min-h-11 rounded-full bg-[var(--accent)] px-4 text-sm font-extrabold text-white disabled:opacity-60">
+          Salvar dados de recebimento
+        </button>
+        <button type="button" disabled={busy} onClick={() => void remove()}
+          className="min-h-11 rounded-full border border-red-200 px-4 text-sm font-extrabold text-red-600 disabled:opacity-60">
+          Remover dados
+        </button>
+      </div>
+      <h3 className="mt-6 font-extrabold">Solicitar saque</h3>
+      {aff.availableCents <= 0 ? (
+        <p className="mt-1 text-sm text-[var(--dim)]">Você ainda não tem saldo disponível. Assim que uma venda pelo seu link for paga, o saldo aparece aqui.</p>
+      ) : !aff.payout.pixKey && !aff.payout.bankAccount ? (
+        <p className="mt-1 text-sm text-[var(--dim)]">Cadastre sua chave Pix ou conta acima e salve para poder sacar.</p>
+      ) : (
+        <div className="mt-2 flex flex-wrap items-end gap-2">
+          <div>
+            <label className={labelCls2} htmlFor="withdraw-amount">Valor (R$)</label>
+            <input id="withdraw-amount" className={inputCls2} inputMode="decimal" value={amount}
+              placeholder={(aff.availableCents / 100).toFixed(2).replace(".", ",")}
+              onChange={(e) => setAmount(e.target.value)} />
+          </div>
+          <div>
+            <label className={labelCls2} htmlFor="withdraw-method">Receber via</label>
+            <select id="withdraw-method" className={inputCls2} value={method}
+              onChange={(e) => setMethod(e.target.value as "pix" | "banco")}>
+              <option value="pix">Pix</option>
+              <option value="banco">Conta bancária</option>
+            </select>
+          </div>
+          <button type="button" disabled={busy} onClick={() => void withdraw()}
+            className="min-h-11 rounded-full bg-emerald-600 px-4 text-sm font-extrabold text-white disabled:opacity-60">
+            Solicitar saque
+          </button>
+        </div>
+      )}
+      {aff.withdrawals.length > 0 && (
+        <div className="mt-5">
+          <h3 className="font-extrabold">Meus saques</h3>
+          <ul className="mt-2 divide-y divide-[var(--border)]">
+            {aff.withdrawals.map((w) => (
+              <li key={w.id} className="flex flex-wrap items-center gap-2 py-2.5 text-sm">
+                <span className="font-bold">{fmtBRL(w.amountCents)}</span>
+                <span className="text-[var(--dim)]">via {w.method === "pix" ? "Pix" : "banco"} · {new Date(w.createdAt).toLocaleDateString("pt-BR")}</span>
+                <span className={`ml-auto rounded-full px-2.5 py-0.5 text-xs font-extrabold ${w.status === "pago" ? "bg-emerald-100 text-emerald-800" : w.status === "recusado" ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-800"}`}>
+                  {w.status}
+                </span>
+                {w.reason && <span className="w-full text-[var(--dim)]">Motivo: {w.reason}</span>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function AffiliatePage({ initialCode }: { initialCode: string }) {
   const { t, dateTime } = useLocale();
   const queryClient = useQueryClient();
@@ -3177,6 +3334,7 @@ export function AffiliatePage({ initialCode }: { initialCode: string }) {
                     {fmtBRL(data.totals.monthRevenueCents)} vendidos ·{" "}
                     {fmtBRL(data.totals.monthCommissionCents)} de comissão.
                   </p>
+                  <AffiliateFinancePanel aff={aff} />
                   {data.byProduct.length > 0 && (
                     <div className="mt-4 rounded-3xl bg-[var(--surface)] p-5 shadow-sm">
                       <h2 className="font-display text-lg font-extrabold">

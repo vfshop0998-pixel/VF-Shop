@@ -351,6 +351,27 @@ CREATE UNIQUE INDEX IF NOT EXISTS push_subscriptions_endpoint_unique
 ALTER TABLE push_subscriptions ADD COLUMN IF NOT EXISTS affiliate_code text NOT NULL DEFAULT '';
 ALTER TABLE affiliates ADD COLUMN IF NOT EXISTS custom_offer text NOT NULL DEFAULT '';
 ALTER TABLE affiliates ADD COLUMN IF NOT EXISTS custom_buttons text NOT NULL DEFAULT '';
+ALTER TABLE affiliates ADD COLUMN IF NOT EXISTS payout_pix_type text NOT NULL DEFAULT '';
+ALTER TABLE affiliates ADD COLUMN IF NOT EXISTS payout_pix_key text NOT NULL DEFAULT '';
+ALTER TABLE affiliates ADD COLUMN IF NOT EXISTS payout_pix_holder text NOT NULL DEFAULT '';
+ALTER TABLE affiliates ADD COLUMN IF NOT EXISTS payout_bank_name text NOT NULL DEFAULT '';
+ALTER TABLE affiliates ADD COLUMN IF NOT EXISTS payout_bank_agency text NOT NULL DEFAULT '';
+ALTER TABLE affiliates ADD COLUMN IF NOT EXISTS payout_bank_account text NOT NULL DEFAULT '';
+ALTER TABLE affiliates ADD COLUMN IF NOT EXISTS payout_bank_type text NOT NULL DEFAULT '';
+ALTER TABLE affiliates ADD COLUMN IF NOT EXISTS payout_bank_holder text NOT NULL DEFAULT '';
+ALTER TABLE affiliates ADD COLUMN IF NOT EXISTS payout_bank_document text NOT NULL DEFAULT '';
+CREATE TABLE IF NOT EXISTS affiliate_withdrawals (
+  id serial PRIMARY KEY,
+  affiliate_code text NOT NULL,
+  amount_cents integer NOT NULL,
+  method text NOT NULL DEFAULT 'pix',
+  destination text NOT NULL DEFAULT '',
+  status text NOT NULL DEFAULT 'pendente',
+  reason text NOT NULL DEFAULT '',
+  allocated_cents integer NOT NULL DEFAULT 0,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
 
 -- Cliques em página de produto (2026-12-15): contagem simples e
 -- privada para o painel de métricas do Admin (slug + contador).
