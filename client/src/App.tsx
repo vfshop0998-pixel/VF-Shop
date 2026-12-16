@@ -171,7 +171,7 @@ export function App() {
     }
   }
   return (
-    <LocaleProvider rate={rate} defaultLocale={defaultLocale}>
+    <LocaleProvider rate={rate} eurPerUsd={store.data?.settings.eurPerUsd ?? 0.92} defaultLocale={defaultLocale}>
       {content}
       {/* Popup de boas-vindas (só na loja: início e páginas de produto,
           e só quando o dono liga o interruptor no Admin — por padrão

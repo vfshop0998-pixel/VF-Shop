@@ -57,6 +57,9 @@ export interface OrderEmailData {
   single: { copyPaste: string; payUrl: string; qrCodeBase64: string };
   market: "br" | "intl";
   usdRate: number;
+  /** Euros por US$ 1 e moeda do pedido (BRL/USD/EUR). */
+  eurPerUsd?: number;
+  currency?: "BRL" | "USD" | "EUR";
   locale: "pt" | "en" | "es";
 }
 
@@ -73,9 +76,19 @@ function escHtml(v: string): string {
     .replace(/"/g, "&quot;");
 }
 
-function fmtMoney(cents: number, market: "br" | "intl", usdRate: number): string {
-  if (market === "intl") {
+function fmtMoney(
+  cents: number,
+  market: "br" | "intl",
+  usdRate: number,
+  currency: "BRL" | "USD" | "EUR" = market === "intl" ? "USD" : "BRL",
+  eurPerUsd = 0.92,
+): string {
+  if (market === "intl" || currency !== "BRL") {
     const usd = cents / 100 / (usdRate > 0 ? usdRate : 5);
+    if (currency === "EUR") {
+      const eur = usd * (eurPerUsd > 0 ? eurPerUsd : 0.92);
+      return `€ ${eur.toFixed(2).replace(".", ",")}`;
+    }
     return `US$ ${usd.toFixed(2)}`;
   }
   return (cents / 100).toLocaleString("pt-BR", {
@@ -316,7 +329,7 @@ export function buildOrderEmail(data: OrderEmailData): {
   html: string;
 } {
   const s = STRINGS[data.locale];
-  const money = (cents: number) => fmtMoney(cents, data.market, data.usdRate);
+  const money = (cents: number) => fmtMoney(cents, data.market, data.usdRate, data.currency, data.eurPerUsd);
   const firstName = data.customerName.trim().split(/\s+/)[0] ?? "";
   const approved = data.paymentStatus === "aprovado";
   const errored = data.paymentStatus === "erro";

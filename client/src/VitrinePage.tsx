@@ -6,8 +6,8 @@ import { actionFields } from "./fields";
 import type { Actions } from "../../server/src/actions";
 
 const FIELDS = actionFields<typeof Actions>();
-import { Footer, Logo, resolveMedia, type Settings } from "./lib";
-import { useLocale } from "./i18n";
+import { Footer, Logo, fmtBRL, resolveMedia, type Settings } from "./lib";
+import { formatMoney, useLocale } from "./i18n";
 
 function go(hash: string) {
   window.location.hash = hash;
@@ -26,7 +26,7 @@ function go(hash: string) {
  * e do painel do afiliado.
  */
 export function VitrinePage({ settings }: { settings: Settings }) {
-  const { t: tr, money, isIntl, locale } = useLocale();
+  const { t: tr, isIntl, locale, currency } = useLocale();
   const [code, setCode] = useState(
     () => sessionStorage.getItem("vf-vitrine-code") ?? "",
   );
@@ -35,6 +35,17 @@ export function VitrinePage({ settings }: { settings: Settings }) {
   const [market, setMarket] = useState<"br" | "intl">(() =>
     isIntl ? "intl" : "br",
   );
+  // Preço da vitrine segue a ABA: Brasil em R$; Internacional na
+  // moeda do visitante (US$/€), ou US$ para quem abre do Brasil.
+  // Comissão/ganho do afiliado são conta interna em R$ (fmtBRL).
+  const money = (cents: number) =>
+    formatMoney(
+      locale,
+      cents,
+      settings.usdRate,
+      market === "br" ? "BRL" : currency === "BRL" ? "USD" : currency,
+      settings.eurPerUsd ?? 0.92,
+    );
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("");
   const [copiedSlug, setCopiedSlug] = useState("");
@@ -325,12 +336,12 @@ export function VitrinePage({ settings }: { settings: Settings }) {
                           )}
                           {isAffiliate && p.inShowcase && (
                             <span className="absolute left-2 top-2 rounded-full bg-emerald-600 px-2.5 py-1 text-[11px] font-black uppercase text-white">
-                              ✓ Na sua vitrine
+                              ✓ {tr("vitrine.inShowcase")}
                             </span>
                           )}
                           {isAffiliate && p.paused && (
                             <span className="absolute right-2 top-2 rounded-full bg-amber-500 px-2.5 py-1 text-[11px] font-black uppercase text-white">
-                              Pausado
+                              {tr("vitrine.pausedBadge")}
                             </span>
                           )}
                         </span>
@@ -354,7 +365,7 @@ export function VitrinePage({ settings }: { settings: Settings }) {
                           )}
                           {p.compareAtCents > p.salePriceCents && (
                             <span className="mt-1.5 block text-xs text-[var(--dim)]">
-                              De <s>{money(p.compareAtCents)}</s>
+                              {tr("vitrine.fromPrice")} <s>{money(p.compareAtCents)}</s>
                             </span>
                           )}
                           <span className="font-display block text-lg font-black">
@@ -380,10 +391,10 @@ export function VitrinePage({ settings }: { settings: Settings }) {
                           {p.economics.commissionPercent > 0
                             ? tr("vitrine.commissionLine", {
                                 p: p.economics.commissionPercent,
-                                comm: money(p.economics.commissionCents),
+                                comm: fmtBRL(p.economics.commissionCents),
                               })
                             : tr("vitrine.commissionFixedLine", {
-                                comm: money(p.economics.commissionCents),
+                                comm: fmtBRL(p.economics.commissionCents),
                               })}
                         </p>
                       )}
@@ -391,11 +402,11 @@ export function VitrinePage({ settings }: { settings: Settings }) {
                         <p className="mt-auto flex items-start gap-1.5 px-3 pb-3 text-xs font-semibold text-emerald-700">
                           <PiggyBank size={14} className="mt-0.5 shrink-0" />
                           {tr("vitrine.gainLine", {
-                            gain: money(p.economics.gainCents),
+                            gain: fmtBRL(p.economics.gainCents),
                             p: p.economics.commissionPercent,
-                            comm: money(p.economics.commissionCents),
+                            comm: fmtBRL(p.economics.commissionCents),
                             f: p.economics.feePercent,
-                            fee: money(p.economics.feeCents),
+                            fee: fmtBRL(p.economics.feeCents),
                           })}
                         </p>
                       )}

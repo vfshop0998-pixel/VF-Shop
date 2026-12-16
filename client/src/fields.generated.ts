@@ -168,6 +168,12 @@ export const FIELDS = {
     "market": {
       "name": "market"
     },
+    "locale": {
+      "name": "locale"
+    },
+    "currency": {
+      "name": "currency"
+    },
     "customerIp": {
       "name": "customerIp",
       "maxLength": 60
@@ -573,6 +579,13 @@ export const FIELDS = {
         "required": true,
         "min": 0.5,
         "max": 100
+      },
+      "eurPerUsd": {
+        "name": "eurPerUsd",
+        "type": "number",
+        "step": "any",
+        "min": 0.1,
+        "max": 10
       },
       "feePercent": {
         "name": "feePercent",

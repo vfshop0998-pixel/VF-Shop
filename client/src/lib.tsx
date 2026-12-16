@@ -746,10 +746,9 @@ function Badge({ label, children }: { label: string; children: ReactNode }) {
  * Express, Visa, Diners Club, Mastercard, Discover, Aura, Elo,
  * Hipercard e Pix — e é definida uma única vez aqui, valendo para os
  * dois lugares. Não acrescente outras bandeiras nem troque a ordem.
- * No mercado internacional (EN/ES), as formas só do Brasil — boleto,
- * Aura, Elo, Hipercard e Pix — não aparecem; entra o PayPal no lugar.
- * Cartões internacionais (Visa, Mastercard, Amex, Diners, Discover)
- * valem nos dois mercados.
+ * Fora do Brasil aparecem só Visa, Mastercard, Amex, Discover e
+ * PayPal — nada de boleto, Pix, Elo, Aura, Hipercard ou Diners, que
+ * não são meios da venda internacional (PayPal).
  */
 type PaymentBrandId =
   | "boleto"
@@ -777,14 +776,6 @@ const PAYMENT_BRAND_ORDER: PaymentBrandId[] = [
   "pix",
 ];
 
-const BR_ONLY_BRANDS: ReadonlySet<PaymentBrandId> = new Set([
-  "boleto",
-  "aura",
-  "elo",
-  "hipercard",
-  "pix",
-]);
-
 const PAYMENT_BRAND_LABELS: Record<PaymentBrandId, string> = {
   boleto: "Boleto Bancário",
   amex: "American Express",
@@ -799,11 +790,16 @@ const PAYMENT_BRAND_LABELS: Record<PaymentBrandId, string> = {
   paypal: "PayPal",
 };
 
+const INTL_PAYMENT_BRANDS: PaymentBrandId[] = [
+  "visa",
+  "mastercard",
+  "amex",
+  "discover",
+  "paypal",
+];
+
 function visiblePaymentBrands(isIntl: boolean): PaymentBrandId[] {
-  const list = PAYMENT_BRAND_ORDER.filter(
-    (b) => !isIntl || !BR_ONLY_BRANDS.has(b),
-  );
-  return isIntl ? [...list, "paypal"] : list;
+  return isIntl ? INTL_PAYMENT_BRANDS : PAYMENT_BRAND_ORDER;
 }
 
 function BarcodeMark({ className }: { className: string }) {
@@ -1131,16 +1127,19 @@ export function TrustSeals({ settings }: { settings?: Settings }) {
  * atrás da barra inferior de compra da página de vendas.
  */
 export function WhatsAppSupport({ lifted = false }: { lifted?: boolean }) {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const [collapsed, setCollapsed] = useState(false);
   const tabDragX = useRef<number | null>(null);
   // Mensagem que já abre preenchida no WhatsApp do cliente: editável
   // no Admin (WhatsApp / Atendimento). Usa a mesma consulta da loja,
   // já em cache nas páginas que mostram o botão.
   const store = useQuery({ queryKey: ["store"], queryFn: () => api.getStore({}) });
+  // A mensagem editável do Admin é em português: só vale para o
+  // visitante em português. EN/ES abrem com a mensagem no idioma deles.
   const message = encodeURIComponent(
-    store.data?.settings.whatsappWelcomeMessage?.trim() ||
-      "Olá! Preciso de ajuda com minha compra na VF Shop.",
+    (locale === "pt"
+      ? store.data?.settings.whatsappWelcomeMessage?.trim()
+      : "") || t("common.whatsappMessage"),
   );
   const bottomClass = lifted ? "bottom-[92px]" : "bottom-4";
   const reopen = () => setCollapsed(false);

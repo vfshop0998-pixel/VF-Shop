@@ -1845,6 +1845,11 @@ function SettingsForm({ pin, initial }: { pin: string; initial: AdminSettings })
             <p className="mt-1 text-xs text-[var(--dim)]">{t("admin.usdRateNote")}</p>
           </div>
           <div>
+            <label htmlFor="s-eurrate" className={labelCls}>{t("admin.eurRate")}</label>
+            <input {...FIELDS.updateSettings.settings.eurPerUsd} id="s-eurrate" type="number" step="0.01" value={s.eurPerUsd ?? 0.92} onChange={(e) => set("eurPerUsd", Number(e.target.value))} className={`${inputCls} max-w-[220px]`} />
+            <p className="mt-1 text-xs text-[var(--dim)]">{t("admin.eurRateNote")}</p>
+          </div>
+          <div>
             <label htmlFor="s-ppid" className={labelCls}>{t("admin.ppClientId")}</label>
             <input {...FIELDS.updateSettings.settings.paypalClientId} id="s-ppid" value={s.paypalClientId} onChange={(e) => set("paypalClientId", e.target.value)} placeholder="Ex.: Axxxxxxxxxxxxxxxxx" className={inputCls} />
           </div>

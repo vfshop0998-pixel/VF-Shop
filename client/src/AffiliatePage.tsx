@@ -1733,7 +1733,7 @@ function ChipRow({
  * reais do afiliado, nada inventado.
  */
 export function AffiliatePage({ initialCode }: { initialCode: string }) {
-  const { t, money, dateTime } = useLocale();
+  const { t, dateTime } = useLocale();
   const queryClient = useQueryClient();
   const [codeInput, setCodeInput] = useState(initialCode);
   const [code, setCode] = useState(initialCode);
@@ -2058,7 +2058,7 @@ export function AffiliatePage({ initialCode }: { initialCode: string }) {
                 <p className="text-sm font-semibold text-[var(--dim)]">
                   {detail.categoryName}
                   {detail.marketReferenceCents > detail.salePriceCents
-                    ? ` · referência de mercado ${money(detail.marketReferenceCents)}`
+                    ? ` · referência de mercado ${fmtBRL(detail.marketReferenceCents)}`
                     : ""}
                 </p>
               </div>
@@ -2172,23 +2172,23 @@ export function AffiliatePage({ initialCode }: { initialCode: string }) {
                 Comissão a receber
               </p>
               <p className="font-display text-4xl font-black">
-                {money(data.totals.commissionPendingCents)}
+                {fmtBRL(data.totals.commissionPendingCents)}
               </p>
               <p className="mt-1 flex items-center gap-2 text-sm font-semibold text-[var(--dim)]">
                 <span className="h-2.5 w-2.5 rounded-full bg-[var(--orange)]" />
-                Vendido no período: {money(curRevenue)} · já pago:{" "}
-                {money(data.totals.commissionPaidCents)}
+                Vendido no período: {fmtBRL(curRevenue)} · já pago:{" "}
+                {fmtBRL(data.totals.commissionPaidCents)}
               </p>
               <div
                 className="mt-5 flex h-36 items-end gap-1"
                 role="img"
-                aria-label={`Gráfico de vendas do período: total vendido ${money(curRevenue)}`}
+                aria-label={`Gráfico de vendas do período: total vendido ${fmtBRL(curRevenue)}`}
               >
                 {chartBuckets.map((b, i) => (
                   <div
                     key={i}
                     className="flex min-w-0 flex-1 flex-col items-center gap-1"
-                    title={`${b.label}: ${money(b.value)}`}
+                    title={`${b.label}: ${fmtBRL(b.value)}`}
                   >
                     <div
                       className={`w-full rounded-t-lg ${b.value > 0 ? "bg-[var(--orange)]" : "bg-[var(--border)]"}`}
@@ -2224,19 +2224,19 @@ export function AffiliatePage({ initialCode }: { initialCode: string }) {
               <StatCard
                 icon={TrendingUp}
                 label="Total vendido"
-                value={money(curRevenue)}
+                value={fmtBRL(curRevenue)}
                 sub={`${deltaLabel(curRevenue, prevRevenue)} ${ranges.prevLabel}`}
               />
               <StatCard
                 icon={HandCoins}
                 label="Comissão líquida"
-                value={money(curCommission)}
+                value={fmtBRL(curCommission)}
                 sub={`${deltaLabel(curCommission, prevCommission)} ${ranges.prevLabel}`}
               />
               <StatCard
                 icon={ReceiptText}
                 label="Ticket médio"
-                value={money(curTicket)}
+                value={fmtBRL(curTicket)}
                 sub={`${deltaLabel(curTicket, prevTicket)} ${ranges.prevLabel}`}
               />
             </div>
@@ -2276,12 +2276,12 @@ export function AffiliatePage({ initialCode }: { initialCode: string }) {
               <StatCard
                 icon={BadgeCheck}
                 label="Receita confirmada"
-                value={money(sum(approved, (s) => s.totalCents))}
+                value={fmtBRL(sum(approved, (s) => s.totalCents))}
               />
               <StatCard
                 icon={Wallet}
                 label="Comissão líquida"
-                value={money(sum(approved, (s) => s.commissionCents))}
+                value={fmtBRL(sum(approved, (s) => s.commissionCents))}
               />
               <StatCard
                 icon={Clock}
@@ -2293,7 +2293,7 @@ export function AffiliatePage({ initialCode }: { initialCode: string }) {
               <StatCard
                 icon={PiggyBank}
                 label="A receber"
-                value={money(data.totals.commissionPendingCents)}
+                value={fmtBRL(data.totals.commissionPendingCents)}
               />
             </div>
 
@@ -2372,7 +2372,7 @@ export function AffiliatePage({ initialCode }: { initialCode: string }) {
                           </p>
                         </div>
                         <p className="font-display shrink-0 text-lg font-black">
-                          {money(sale.totalCents)}
+                          {fmtBRL(sale.totalCents)}
                         </p>
                       </div>
                       <div className="mt-2 flex flex-wrap items-center gap-2 text-xs font-bold">
@@ -2380,7 +2380,7 @@ export function AffiliatePage({ initialCode }: { initialCode: string }) {
                           {paymentLabel(sale.paymentMethod)}
                         </span>
                         <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-emerald-700">
-                          Sua comissão: {money(sale.commissionCents)}
+                          Sua comissão: {fmtBRL(sale.commissionCents)}
                         </span>
                         <span
                           className={`rounded-full px-2.5 py-1 ${
@@ -2488,12 +2488,12 @@ export function AffiliatePage({ initialCode }: { initialCode: string }) {
                             Preço de venda
                           </p>
                           <p className="font-display text-2xl font-black text-[var(--accent)]">
-                            {money(p.salePriceCents)}
+                            {fmtBRL(p.salePriceCents)}
                           </p>
                           {p.marketReferenceCents > p.salePriceCents && (
                             <p className="text-xs font-semibold text-[var(--dim)]">
                               Referência de mercado:{" "}
-                              {money(p.marketReferenceCents)}
+                              {fmtBRL(p.marketReferenceCents)}
                             </p>
                           )}
                         </div>
@@ -2502,7 +2502,7 @@ export function AffiliatePage({ initialCode }: { initialCode: string }) {
                             Você ganha
                           </p>
                           <p className="font-display text-lg font-black text-emerald-700">
-                            {money(gainOf(p))}
+                            {fmtBRL(gainOf(p))}
                           </p>
                           <p className="text-xs font-semibold text-[var(--dim)]">
                             por venda
@@ -2653,7 +2653,7 @@ export function AffiliatePage({ initialCode }: { initialCode: string }) {
                           Venda
                         </dt>
                         <dd className="font-display font-black">
-                          {money(p.salePriceCents)}
+                          {fmtBRL(p.salePriceCents)}
                         </dd>
                       </div>
                       <div>
@@ -2662,7 +2662,7 @@ export function AffiliatePage({ initialCode }: { initialCode: string }) {
                         </dt>
                         <dd className="font-display font-black">
                           {p.marketReferenceCents > 0
-                            ? money(p.marketReferenceCents)
+                            ? fmtBRL(p.marketReferenceCents)
                             : "—"}
                         </dd>
                       </div>
@@ -2671,7 +2671,7 @@ export function AffiliatePage({ initialCode }: { initialCode: string }) {
                           Seu ganho por venda
                         </dt>
                         <dd className="font-display font-black text-emerald-700">
-                          {money(gainOf(p))}
+                          {fmtBRL(gainOf(p))}
                         </dd>
                       </div>
                       <div>
@@ -2906,28 +2906,28 @@ export function AffiliatePage({ initialCode }: { initialCode: string }) {
                     <StatCard
                       icon={Clock}
                       label="A receber"
-                      value={money(data.totals.commissionPendingCents)}
+                      value={fmtBRL(data.totals.commissionPendingCents)}
                     />
                     <StatCard
                       icon={BadgeCheck}
                       label="Já pago"
-                      value={money(data.totals.commissionPaidCents)}
+                      value={fmtBRL(data.totals.commissionPaidCents)}
                     />
                     <StatCard
                       icon={CircleDollarSign}
                       label="Comissão total"
-                      value={money(data.totals.commissionCents)}
+                      value={fmtBRL(data.totals.commissionCents)}
                     />
                     <StatCard
                       icon={TrendingUp}
                       label="Total vendido"
-                      value={money(data.totals.revenueCents)}
+                      value={fmtBRL(data.totals.revenueCents)}
                     />
                   </div>
                   <p className="mt-3 rounded-2xl bg-[var(--surface)] px-4 py-3 text-sm shadow-sm">
                     Neste mês: {data.totals.monthSalesCount} vendas ·{" "}
-                    {money(data.totals.monthRevenueCents)} vendidos ·{" "}
-                    {money(data.totals.monthCommissionCents)} de comissão.
+                    {fmtBRL(data.totals.monthRevenueCents)} vendidos ·{" "}
+                    {fmtBRL(data.totals.monthCommissionCents)} de comissão.
                   </p>
                   {data.byProduct.length > 0 && (
                     <div className="mt-4 rounded-3xl bg-[var(--surface)] p-5 shadow-sm">
@@ -2946,11 +2946,11 @@ export function AffiliatePage({ initialCode }: { initialCode: string }) {
                               </p>
                               <p className="text-xs text-[var(--dim)]">
                                 {bp.salesCount} vendas ·{" "}
-                                {money(bp.revenueCents)} vendidos
+                                {fmtBRL(bp.revenueCents)} vendidos
                               </p>
                             </div>
                             <p className="rounded-full bg-emerald-50 px-2.5 py-1 text-sm font-bold text-emerald-700">
-                              + {money(bp.commissionCents)}
+                              + {fmtBRL(bp.commissionCents)}
                             </p>
                           </li>
                         ))}

@@ -417,6 +417,12 @@ export const orders = pgTable("orders", {
   // Variação escolhida pelo cliente (ex.: "Cor: Branco"), quando o
   // produto tem variações. O preço dela já entra no unitPriceCents.
   variation: text("variation").notNull().default(""),
+  // Mercado/idioma/moeda da compra: a página do pedido e o e-mail
+  // mostram os valores na moeda que o cliente viu (BRL no Brasil,
+  // USD/EUR fora), sem depender do aparelho de quem abre o rastreio.
+  market: text("market").notNull().default("br"),
+  locale: text("locale").notNull().default("pt"),
+  currency: text("currency").notNull().default("BRL"),
   paymentInfo: text("payment_info").notNull().default(""),
   status: text("status").notNull().default("confirmado"),
   trackingCode: text("tracking_code").notNull().default(""),

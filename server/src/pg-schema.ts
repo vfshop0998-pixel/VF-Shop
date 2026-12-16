@@ -72,6 +72,10 @@ CREATE TABLE IF NOT EXISTS orders (
 -- Order bump do checkout (valor + título do produto extra).
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS order_bump_cents integer NOT NULL DEFAULT 0;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS order_bump_title text NOT NULL DEFAULT '';
+-- Mercado/idioma/moeda da compra (valores do pedido na moeda do cliente).
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS market text NOT NULL DEFAULT 'br';
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS locale text NOT NULL DEFAULT 'pt';
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS currency text NOT NULL DEFAULT 'BRL';
 
 CREATE TABLE IF NOT EXISTS affiliates (
   id serial PRIMARY KEY,

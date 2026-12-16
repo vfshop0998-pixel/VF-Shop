@@ -69,7 +69,7 @@ export function ProductPage({
   slug: string;
   settings: Settings;
 }) {
-  const { t: tr, money, locale, setLocaleSession, isIntl } = useLocale();
+  const { t: tr, money, locale, currency, setLocaleSession, isIntl } = useLocale();
   const [photoIdx, setPhotoIdx] = useState(0);
   const [qty, setQty] = useState(1);
   const [bagOpen, setBagOpen] = useState(false);
@@ -126,15 +126,18 @@ export function ProductPage({
   useEffect(() => {
     if (!product) return;
     if (product.market === "br") {
-      if (locale !== "pt") setLocaleSession("pt");
+      if (locale !== "pt" || currency !== "BRL") setLocaleSession("pt", "BRL");
     } else if (product.market === "intl") {
       if (product.language === "en" || product.language === "es") {
         if (locale !== product.language) setLocaleSession(product.language);
-      } else if (locale === "pt") {
+      } else if (locale === "pt" && currency === "BRL") {
+        // Visitante no Brasil abrindo produto internacional: inglês/US$.
+        // Português fora do Brasil (Portugal/€, EUA/US$) mantém o
+        // idioma e a moeda do lugar dele.
         setLocaleSession("en");
       }
     }
-  }, [product, locale, setLocaleSession]);
+  }, [product, locale, currency, setLocaleSession]);
 
   // Barra inferior (Comprar Agora + sacolinha) igual à da escova:
   // aparece quando o cliente chega na seção Antes e Depois (ou na

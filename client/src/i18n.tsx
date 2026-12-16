@@ -39,6 +39,11 @@ export type Market = "br" | "intl";
 
 export type Locale = "pt" | "en" | "es";
 
+/** Moeda exibida/cobrada: real no Brasil, dólar nos países em dólar e
+ * euro na zona do euro. Idioma e moeda são independentes (Portugal é
+ * português com €; um brasileiro nos EUA vê português com US$). */
+export type Currency = "BRL" | "USD" | "EUR";
+
 type Dict = Record<string, string>;
 
 const PT: Dict = {
@@ -54,6 +59,7 @@ const PT: Dict = {
   "common.cancel": "Cancelar",
   "common.copied": "Copiado!",
   "common.whatsappSupport": "Falar com o suporte no WhatsApp",
+  "common.whatsappMessage": "Olá! Preciso de ajuda com minha compra na VF Shop.",
   "common.support": "Suporte",
   "common.whatsappClose": "Fechar botão do WhatsApp",
   "common.whatsappReopen": "Puxar para rever o botão do WhatsApp",
@@ -339,7 +345,7 @@ const PT: Dict = {
   "checkout.methodBoleto": "Boleto bancário",
   "checkout.methodBoletoSub": "Compensação em 1 a 3 dias úteis",
   "checkout.methodPaypal": "PayPal",
-  "checkout.methodPaypalSub": "Pague em dólar (USD) na sua conta PayPal",
+  "checkout.methodPaypalSub": "Pague na sua moeda (US$ ou €) na sua conta PayPal",
   "checkout.methodsAria": "Forma de pagamento",
   "checkout.guidePix": "Ao finalizar, você recebe o QR Code e o código Pix copia e cola para pagar no app do seu banco. A confirmação é imediata e seu pedido entra em preparação.",
   "checkout.guideCard": "Pague com cartão aqui mesmo, na loja, em até 12x — sem sair da página. Seus dados são tokenizados pelo Mercado Pago e nunca passam por esta loja.",
@@ -362,7 +368,7 @@ const PT: Dict = {
   "checkout.cardSdkError": "Não foi possível carregar o pagamento seguro do Mercado Pago. Verifique sua conexão e tente de novo.",
   "checkout.cardSecureNote": "Seus dados do cartão vão direto para o Mercado Pago e nunca passam pelo servidor da loja.",
   "checkout.guideBoleto": "Ao finalizar, geramos o boleto com a linha digitável para pagamento em qualquer banco ou lotérica. O pedido é preparado após a compensação (1 a 3 dias úteis).",
-  "checkout.guidePaypal": "Ao finalizar, você recebe um botão para pagar com sua conta PayPal, em dólar (USD), na página segura do PayPal. A conversão usa a taxa configurada pela loja.",
+  "checkout.guidePaypal": "Ao finalizar, você recebe um botão para pagar com sua conta PayPal, na sua moeda (US$ ou €), na página segura do PayPal. A conversão usa a taxa configurada pela loja.",
   "checkout.howToPayAria": "Como pagar",
   "checkout.oneMethod": "Uma forma de pagamento",
   "checkout.splitMethod": "Dividir em 2 formas",
@@ -372,7 +378,7 @@ const PT: Dict = {
   "checkout.partMethodAria": "Forma de pagamento da parte {n}",
   "checkout.partMethodBtnAria": "Parte {n}: {label}",
   "checkout.partAmount": "Valor desta parte (R$)",
-  "checkout.partAmountUsd": "Valor desta parte (US$)",
+  "checkout.partAmountCur": "Valor da parte ({cur})",
   "checkout.chargeLabel": "cobrança:",
   "checkout.pixOffNote": "com {p}% OFF do Pix",
   "checkout.splitOk": "Soma das partes: {a} + {b} = {total} — total fechado, pode finalizar.",
@@ -659,7 +665,9 @@ const PT: Dict = {
   "admin.defaultCommissionNote": "Ao salvar, esta porcentagem é aplicada a todos os afiliados já cadastrados e aos próximos. Na aba Afiliados há o mesmo campo com botão próprio, e comissão própria de um produto vence a geral só naquele produto.",
   "admin.mpTitle": "Mercado Pago, PayPal e segurança",
   "admin.usdRate": "Taxa do dólar (R$ por US$ 1)",
-  "admin.usdRateNote": "Usada para exibir preços em dólar na loja em inglês (EN-US) e para cobrar pedidos via PayPal.",
+  "admin.usdRateNote": "Usada para exibir preços em dólar fora do Brasil e para cobrar pedidos via PayPal.",
+  "admin.eurRate": "Taxa do euro (€ por US$ 1)",
+  "admin.eurRateNote": "Usada para exibir e cobrar em euro na zona do euro (Portugal, Espanha, Alemanha etc.): o preço em dólar é multiplicado por esta taxa. Padrão 0,92.",
   "admin.ppClientId": "PayPal Client ID",
   "admin.ppSecret": "PayPal Secret",
   "admin.ppEnv": "Ambiente PayPal",
@@ -819,7 +827,7 @@ const PT: Dict = {
   "common.marketIntl": "Internacional",
   "common.marketBoth": "Brasil e Internacional",
   "store.intlShippingLine": "Envio internacional para todo o mundo",
-  "store.intlPayNote": "Pague com PayPal ou cartão, em dólar (USD)",
+  "store.intlPayNote": "Pague com PayPal ou cartão, na sua moeda (US$ ou €)",
   "vitrine.title": "Vitrine VF Shop — loja completa",
   "vitrine.sub": "Todos os produtos da loja, cada um individual, com a sua própria página de vendas. Por enquanto a vitrine é restrita: só o dono e os afiliados entram.",
   "vitrine.tabBR": "Vitrine Brasil",
@@ -843,6 +851,9 @@ const PT: Dict = {
   "vitrine.basePrice": "Preço base da loja: {v} · seu adicional: {v2}",
   "vitrine.gainLine": "Seu ganho por venda: {gain} (comissão {p}% = {comm} · taxa {f}% = −{fee})",
   "vitrine.seePage": "Ver página de venda",
+  "vitrine.fromPrice": "De",
+  "vitrine.inShowcase": "Na sua vitrine",
+  "vitrine.pausedBadge": "Pausado",
   "vitrine.goPanel": "Ir para o meu painel de afiliado (meus preços e comissões)",
   "vitrine.backBrushAria": "Voltar para a página da escova",
   "vitrine.openSaleAria": "Abrir página de venda de {title}",
@@ -884,9 +895,9 @@ const PT: Dict = {
   "product.storePrice": "preço da loja: {v}",
   "product.pixLine": "ou {v} no Pix ({p}% OFF)",
   "product.installments": "ou em até 12x de {v} no cartão",
-  "product.paypalNote": "ou pague com PayPal, em dólar (USD)",
-  "checkout.intlNote": "PayPal e cartão para compras internacionais, em dólar (USD). O cartão é cobrado na página segura do PayPal.",
-  "checkout.guideCardIntl": "Ao finalizar, você recebe um botão para pagar com cartão na página segura do PayPal, em dólar (USD) — seus dados não passam por esta loja.",
+  "product.paypalNote": "ou pague com PayPal, na sua moeda (US$ ou €)",
+  "checkout.intlNote": "PayPal e cartão para compras internacionais, na sua moeda (US$ ou €). O cartão é cobrado na página segura do PayPal.",
+  "checkout.guideCardIntl": "Ao finalizar, você recebe um botão para pagar com cartão na página segura do PayPal, na sua moeda (US$ ou €) — seus dados não passam por esta loja.",
   "checkout.intlShipping": "Envio internacional",
   "checkout.intlShippingEta": "5 a 15 dias úteis",
   "checkout.postalCode": "Código postal",
@@ -905,8 +916,8 @@ const PT: Dict = {
   "admin.impLanguageES": "Español (espanhol)",
   "admin.impLanguageNote": "Para a Vitrine Internacional, escolha o idioma em que a página de vendas do produto vai sair — o visitante vê os botões e o checkout nesse idioma.",
   "admin.intlTitle": "Mercado Internacional",
-  "admin.intlSub": "Configurações só para vendas fora do Brasil: o frete internacional é cobrado em dólar (US$) no checkout internacional, e o pagamento é PayPal ou cartão pelo PayPal.",
-  "admin.intlShipping": "Frete internacional (R$ — exibido em US$ na loja)",
+  "admin.intlSub": "Configurações só para vendas fora do Brasil: o frete internacional é cobrado na moeda do cliente (US$ ou €) no checkout internacional, e o pagamento é PayPal ou cartão pelo PayPal.",
+  "admin.intlShipping": "Frete internacional (R$ — exibido em US$/€ na loja)",
   "admin.defaultLocale": "Idioma padrão da loja",
   "admin.defaultLocaleNote": "Usado só quando a detecção automática não consegue decidir o idioma do visitante. O cliente não vê nenhum botão de troca de idioma.",
   "admin.vitrineBRTitle": "Vitrine Brasil",
@@ -972,6 +983,7 @@ const EN: Dict = {
   "common.cancel": "Cancel",
   "common.copied": "Copied!",
   "common.whatsappSupport": "Talk to support on WhatsApp",
+  "common.whatsappMessage": "Hi! I need help with my VF Shop order.",
   "common.support": "Support",
   "common.whatsappClose": "Close WhatsApp button",
   "common.whatsappReopen": "Pull to show the WhatsApp button again",
@@ -1257,7 +1269,7 @@ const EN: Dict = {
   "checkout.methodBoleto": "Boleto (bank slip)",
   "checkout.methodBoletoSub": "Clears in 1 to 3 business days",
   "checkout.methodPaypal": "PayPal",
-  "checkout.methodPaypalSub": "Pay in USD with your PayPal account",
+  "checkout.methodPaypalSub": "Pay in your currency (US$ or €) with your PayPal account",
   "checkout.methodsAria": "Payment method",
   "checkout.guidePix": "When you finish, you'll get the QR Code and the Pix copy-and-paste code to pay in your bank app. Confirmation is instant and your order goes into preparation.",
   "checkout.guideCard": "Pay by card right here in the store, in up to 12 installments — without leaving the page. Your details are tokenized by Mercado Pago and never pass through this store.",
@@ -1280,7 +1292,7 @@ const EN: Dict = {
   "checkout.cardSdkError": "We couldn't load Mercado Pago's secure payment. Check your connection and try again.",
   "checkout.cardSecureNote": "Your card details go straight to Mercado Pago and never pass through this store's server.",
   "checkout.guideBoleto": "When you finish, we generate the boleto with its typeable line for payment at any bank or lottery outlet. The order is prepared after it clears (1 to 3 business days).",
-  "checkout.guidePaypal": "When you finish, you'll get a button to pay with your PayPal account, in USD, on PayPal's secure page. Conversion uses the store's configured rate.",
+  "checkout.guidePaypal": "When you finish, you'll get a button to pay with your PayPal account, in your currency (US$ or €), on PayPal's secure page. Conversion uses the store's configured rate.",
   "checkout.howToPayAria": "How to pay",
   "checkout.oneMethod": "One payment method",
   "checkout.splitMethod": "Split in 2 methods",
@@ -1290,7 +1302,7 @@ const EN: Dict = {
   "checkout.partMethodAria": "Payment method for part {n}",
   "checkout.partMethodBtnAria": "Part {n}: {label}",
   "checkout.partAmount": "Amount for this part (R$)",
-  "checkout.partAmountUsd": "Amount for this part (US$)",
+  "checkout.partAmountCur": "Part amount ({cur})",
   "checkout.chargeLabel": "charge:",
   "checkout.pixOffNote": "with {p}% Pix OFF",
   "checkout.splitOk": "Sum of parts: {a} + {b} = {total} — total closed, you can finish.",
@@ -1577,7 +1589,9 @@ const EN: Dict = {
   "admin.defaultCommissionNote": "Saving applies this percentage to all current and future affiliates. The Affiliates tab has the same field with its own button; a product-specific commission overrides the general one for that product only.",
   "admin.mpTitle": "Mercado Pago, PayPal and security",
   "admin.usdRate": "Dollar rate (BRL per US$ 1)",
-  "admin.usdRateNote": "Used to display prices in dollars in the English store (EN-US) and to charge PayPal orders.",
+  "admin.usdRateNote": "Used to display dollar prices outside Brazil and to charge PayPal orders.",
+  "admin.eurRate": "Euro rate (€ per US$ 1)",
+  "admin.eurRateNote": "Used to display and charge euros in the eurozone: the dollar price is multiplied by this rate. Default 0.92.",
   "admin.ppClientId": "PayPal Client ID",
   "admin.ppSecret": "PayPal Secret",
   "admin.ppEnv": "PayPal environment",
@@ -1737,7 +1751,7 @@ const EN: Dict = {
   "common.marketIntl": "International",
   "common.marketBoth": "Brazil and International",
   "store.intlShippingLine": "Worldwide international shipping",
-  "store.intlPayNote": "Pay with PayPal or card, in US dollars (USD)",
+  "store.intlPayNote": "Pay with PayPal or card, in your currency (US$ or €)",
   "vitrine.title": "VF Shop Showcase — complete store",
   "vitrine.sub": "All store products, each one individual, with its own sales page. For now the showcase is restricted: only the owner and affiliates can enter.",
   "vitrine.tabBR": "Brazil Showcase",
@@ -1761,6 +1775,9 @@ const EN: Dict = {
   "vitrine.basePrice": "Store base price: {v} · your markup: {v2}",
   "vitrine.gainLine": "Your gain per sale: {gain} (commission {p}% = {comm} · fee {f}% = −{fee})",
   "vitrine.seePage": "See sales page",
+  "vitrine.fromPrice": "Was",
+  "vitrine.inShowcase": "In your showcase",
+  "vitrine.pausedBadge": "Paused",
   "vitrine.goPanel": "Go to my affiliate panel (my prices and commissions)",
   "vitrine.backBrushAria": "Back to the scrubber page",
   "vitrine.openSaleAria": "Open the sales page for {title}",
@@ -1802,9 +1819,9 @@ const EN: Dict = {
   "product.storePrice": "store price: {v}",
   "product.pixLine": "or {v} with Pix ({p}% OFF)",
   "product.installments": "or up to 12 payments of {v} by card",
-  "product.paypalNote": "or pay with PayPal, in US dollars (USD)",
-  "checkout.intlNote": "PayPal and card for international orders, in US dollars (USD). The card is charged on PayPal's secure page.",
-  "checkout.guideCardIntl": "When you finish, you'll get a button to pay by card on PayPal's secure page, in USD — your data never passes through this store.",
+  "product.paypalNote": "or pay with PayPal, in your currency (US$ or €)",
+  "checkout.intlNote": "PayPal and card for international orders, in your currency (US$ or €). The card is charged on PayPal's secure page.",
+  "checkout.guideCardIntl": "When you finish, you'll get a button to pay by card on PayPal's secure page, in your currency (US$ or €) — your data never passes through this store.",
   "checkout.intlShipping": "International shipping",
   "checkout.intlShippingEta": "5 to 15 business days",
   "checkout.postalCode": "Postal code",
@@ -1823,8 +1840,8 @@ const EN: Dict = {
   "admin.impLanguageES": "Español (Spanish)",
   "admin.impLanguageNote": "For the International Showcase, choose the language the product's sales page will use — visitors see the buttons and checkout in that language.",
   "admin.intlTitle": "International market",
-  "admin.intlSub": "Settings only for sales outside Brazil: international shipping is charged in USD at the international checkout, and payment is PayPal or card via PayPal.",
-  "admin.intlShipping": "International shipping (BRL — shown in USD in the store)",
+  "admin.intlSub": "Settings only for sales outside Brazil: international shipping is charged in the customer's currency (US$ or €) at the international checkout, and payment is PayPal or card via PayPal.",
+  "admin.intlShipping": "International shipping (BRL — shown in USD/€ in the store)",
   "admin.defaultLocale": "Default store language",
   "admin.defaultLocaleNote": "Used only when automatic detection cannot decide the visitor's language. Customers see no language switch.",
   "admin.vitrineBRTitle": "Brazil Showcase",
@@ -1878,8 +1895,8 @@ const EN: Dict = {
 };
 
 const ES: Dict = {
-  "common.track": "Rastrear pedido",
-  "common.trackShort": "Rastrear",
+  "common.track": "Seguir pedido",
+  "common.trackShort": "Seguir",
   "common.admin": "Admin",
   "common.affiliates": "Afiliados",
   "common.vitrine": "Vitrina",
@@ -1890,6 +1907,7 @@ const ES: Dict = {
   "common.cancel": "Cancelar",
   "common.copied": "¡Copiado!",
   "common.whatsappSupport": "Hablar con soporte por WhatsApp",
+  "common.whatsappMessage": "¡Hola! Necesito ayuda con mi compra en VF Shop.",
   "common.support": "Soporte",
   "common.whatsappClose": "Cerrar el botón de WhatsApp",
   "common.whatsappReopen": "Toca para ver de nuevo el botón de WhatsApp",
@@ -2171,7 +2189,7 @@ const ES: Dict = {
   "checkout.methodBoleto": "Boleto bancario",
   "checkout.methodBoletoSub": "Se acredita en 1 a 3 días hábiles",
   "checkout.methodPaypal": "PayPal",
-  "checkout.methodPaypalSub": "Paga en dólares (USD) con tu cuenta PayPal",
+  "checkout.methodPaypalSub": "Paga en tu moneda (US$ o €) con tu cuenta PayPal",
   "checkout.methodsAria": "Forma de pago",
   "checkout.guidePix": "Al finalizar, recibirás el código QR y el código Pix de copiar y pegar para pagar en la app de tu banco. La confirmación es inmediata y tu pedido entra en preparación.",
   "checkout.guideCard": "Paga con tarjeta aquí mismo, en la tienda, en hasta 12 cuotas, sin salir de la página. Tus datos se tokenizan con Mercado Pago y nunca pasan por esta tienda.",
@@ -2187,14 +2205,14 @@ const ES: Dict = {
   "checkout.cardInvalidNumber": "Número de tarjeta inválido: revisa los dígitos.",
   "checkout.cardInvalidName": "Escribe el nombre como figura en la tarjeta.",
   "checkout.cardInvalidExpiry": "Fecha de vencimiento inválida.",
-  "checkout.cardInvalidCvv": "CVV inválido.",
+  "checkout.cardInvalidCvv": "CVV no válido.",
   "checkout.cardNoPublicKey": "El pago con tarjeta no está disponible por el momento: la tienda debe guardar la Public Key de Mercado Pago en el Admin.",
   "checkout.cardTokenError": "No pudimos validar los datos de la tarjeta. Revísalos e inténtalo de nuevo.",
   "checkout.cardBrandError": "No reconocemos la marca de esta tarjeta: revisa el número o usa otra tarjeta.",
   "checkout.cardSdkError": "No pudimos cargar el pago seguro de Mercado Pago. Revisa tu conexión e inténtalo de nuevo.",
   "checkout.cardSecureNote": "Los datos de tu tarjeta van directo a Mercado Pago y nunca pasan por el servidor de la tienda.",
   "checkout.guideBoleto": "Al finalizar, generamos el boleto con su línea digitada para pagar en cualquier banco o lotería. El pedido se prepara después de la acreditación (1 a 3 días hábiles).",
-  "checkout.guidePaypal": "Al finalizar, recibirás un botón para pagar con tu cuenta PayPal, en dólares (USD), en la página segura de PayPal. La conversión usa la tasa configurada por la tienda.",
+  "checkout.guidePaypal": "Al finalizar, recibirás un botón para pagar con tu cuenta PayPal, en tu moneda (US$ o €), en la página segura de PayPal. La conversión usa la tasa configurada por la tienda.",
   "checkout.howToPayAria": "Cómo pagar",
   "checkout.oneMethod": "Una forma de pago",
   "checkout.splitMethod": "Dividir en 2 formas",
@@ -2204,7 +2222,7 @@ const ES: Dict = {
   "checkout.partMethodAria": "Forma de pago de la parte {n}",
   "checkout.partMethodBtnAria": "Parte {n}: {label}",
   "checkout.partAmount": "Valor de esta parte (R$)",
-  "checkout.partAmountUsd": "Valor de esta parte (US$)",
+  "checkout.partAmountCur": "Valor de la parte ({cur})",
   "checkout.chargeLabel": "cobro:",
   "checkout.pixOffNote": "con {p}% OFF de Pix",
   "checkout.splitOk": "Suma de las partes: {a} + {b} = {total} — total cerrado, puedes finalizar.",
@@ -2222,7 +2240,7 @@ const ES: Dict = {
   "checkout.trust4Title": "Ventajas con tarjeta",
   "checkout.trust4Text": "Paga hasta en 12 cuotas con las principales marcas: Visa, Master, Elo, Amex y más.",
   "checkout.trustAria": "Compra protegida",
-  "track.title": "Rastrear pedido",
+  "track.title": "Seguir pedido",
   "track.subtitle": "Escribe el código del pedido, tu correo o CPF para ver las actualizaciones de envío en tiempo real.",
   "track.queryLabel": "Código del pedido, correo o CPF",
   "track.queryPh": "Ej.: VFXXXXXX, tu@correo.com o CPF",
@@ -2488,7 +2506,9 @@ const ES: Dict = {
   "admin.defaultCommissionNote": "Al guardar, este porcentaje se aplica a todos los afiliados actuales y futuros. En la pestaña Afiliados está el mismo campo con su botón; la comisión propia de un producto vence a la general solo en ese producto.",
   "admin.mpTitle": "Mercado Pago, PayPal y seguridad",
   "admin.usdRate": "Tasa del dólar (R$ por US$ 1)",
-  "admin.usdRateNote": "Se usa para mostrar los precios en dólares en la tienda en inglés (EN-US) y para cobrar los pedidos por PayPal.",
+  "admin.usdRateNote": "Se usa para mostrar los precios en dólares fuera de Brasil y para cobrar los pedidos por PayPal.",
+  "admin.eurRate": "Tasa del euro (€ por US$ 1)",
+  "admin.eurRateNote": "Se usa para mostrar y cobrar en euros en la zona euro: el precio en dólares se multiplica por esta tasa. Predeterminado 0,92.",
   "admin.ppClientId": "PayPal Client ID",
   "admin.ppSecret": "PayPal Secret",
   "admin.ppEnv": "Entorno de PayPal",
@@ -2646,9 +2666,9 @@ const ES: Dict = {
   "common.retry": "Intentar de nuevo",
   "common.marketBR": "Brasil",
   "common.marketIntl": "Internacional",
-  "common.marketBoth": "Brasil e Internacional",
+  "common.marketBoth": "Brasil e internacional",
   "store.intlShippingLine": "Envío internacional a todo el mundo",
-  "store.intlPayNote": "Paga con PayPal o tarjeta, en dólares (USD)",
+  "store.intlPayNote": "Paga con PayPal o tarjeta, en tu moneda (US$ o €)",
   "vitrine.title": "Vitrina VF Shop — tienda completa",
   "vitrine.sub": "Todos los productos de la tienda, cada uno individual, con su propia página de ventas. Por ahora la vitrina es restringida: solo el dueño y los afiliados entran.",
   "vitrine.tabBR": "Vitrina Brasil",
@@ -2672,6 +2692,9 @@ const ES: Dict = {
   "vitrine.basePrice": "Precio base de la tienda: {v} · tu adicional: {v2}",
   "vitrine.gainLine": "Tu ganancia por venta: {gain} (comisión {p}% = {comm} · tasa {f}% = −{fee})",
   "vitrine.seePage": "Ver la página de venta",
+  "vitrine.fromPrice": "Antes",
+  "vitrine.inShowcase": "En tu vitrina",
+  "vitrine.pausedBadge": "Pausado",
   "vitrine.goPanel": "Ir a mi panel de afiliado (mis precios y comisiones)",
   "vitrine.backBrushAria": "Volver a la página del cepillo",
   "vitrine.openSaleAria": "Abrir la página de venta de {title}",
@@ -2713,9 +2736,9 @@ const ES: Dict = {
   "product.storePrice": "precio de la tienda: {v}",
   "product.pixLine": "o {v} con Pix ({p}% OFF)",
   "product.installments": "o hasta en 12 cuotas de {v} con tarjeta",
-  "product.paypalNote": "o paga con PayPal, en dólares (USD)",
-  "checkout.intlNote": "PayPal y tarjeta para pedidos internacionales, en dólares (USD). La tarjeta se cobra en la página segura de PayPal.",
-  "checkout.guideCardIntl": "Al finalizar, recibirás un botón para pagar con tarjeta en la página segura de PayPal, en dólares (USD) — tus datos no pasan por esta tienda.",
+  "product.paypalNote": "o paga con PayPal, en tu moneda (US$ o €)",
+  "checkout.intlNote": "PayPal y tarjeta para pedidos internacionales, en tu moneda (US$ o €). La tarjeta se cobra en la página segura de PayPal.",
+  "checkout.guideCardIntl": "Al finalizar, recibirás un botón para pagar con tarjeta en la página segura de PayPal, en tu moneda (US$ o €) — tus datos no pasan por esta tienda.",
   "checkout.intlShipping": "Envío internacional",
   "checkout.intlShippingEta": "5 a 15 días hábiles",
   "checkout.postalCode": "Código postal",
@@ -2734,8 +2757,8 @@ const ES: Dict = {
   "admin.impLanguageES": "Español",
   "admin.impLanguageNote": "Para la Vitrina Internacional, elige el idioma en el que saldrá la página de ventas del producto — el visitante ve los botones y el checkout en ese idioma.",
   "admin.intlTitle": "Mercado internacional",
-  "admin.intlSub": "Ajustes solo para ventas fuera de Brasil: el envío internacional se cobra en dólares (US$) en el checkout internacional, y el pago es PayPal o tarjeta por PayPal.",
-  "admin.intlShipping": "Envío internacional (R$ — se muestra en US$ en la tienda)",
+  "admin.intlSub": "Ajustes solo para ventas fuera de Brasil: el envío internacional se cobra en la moneda del cliente (US$ o €) en el checkout internacional, y el pago es PayPal o tarjeta por PayPal.",
+  "admin.intlShipping": "Envío internacional (R$ — se muestra en US$/€ en la tienda)",
   "admin.defaultLocale": "Idioma predeterminado de la tienda",
   "admin.defaultLocaleNote": "Se usa solo cuando la detección automática no puede decidir el idioma del visitante. El cliente no ve ningún botón para cambiar de idioma.",
   "admin.vitrineBRTitle": "Vitrina Brasil",
@@ -2806,18 +2829,20 @@ export function translate(
 
 type LocaleCtxValue = {
   locale: Locale;
+  currency: Currency;
   isEN: boolean;
   isES: boolean;
-  /** "br" for Brazil (PT), "intl" for abroad (EN/ES). */
+  /** Fora do Brasil (moeda USD/EUR): sem Pix, boleto nem parcelas. */
   isIntl: boolean;
   market: Market;
   setLocale: (l: Locale) => void;
   /** Session-only switch, never persisted: used by product pages to
    * show an international product in its own language without saving
-   * that choice for later visits. */
-  setLocaleSession: (l: Locale) => void;
+   * that choice for later visits. Sem moeda, mantém a moeda atual
+   * quando ela já é internacional; "pt" sem moeda volta para R$. */
+  setLocaleSession: (l: Locale, currency?: Currency) => void;
   t: (key: string, vars?: Record<string, string | number>) => string;
-  /** Formats BRL cents in the active locale/currency (USD converts by rate). */
+  /** Formats BRL cents in the active currency (USD/EUR convert by rate). */
   money: (centsBRL: number) => string;
   dateTime: (iso: string | undefined) => string;
   dateOnly: (iso: string | undefined) => string;
@@ -2825,6 +2850,7 @@ type LocaleCtxValue = {
 
 const LocaleContext = createContext<LocaleCtxValue>({
   locale: "pt",
+  currency: "BRL",
   isEN: false,
   isES: false,
   isIntl: false,
@@ -2860,23 +2886,27 @@ export function useLocale(): LocaleCtxValue {
  * price look like a R$ 25,98 Brazilian price. The "US$" prefix survives
  * translation unchanged.
  */
-export function formatMoney(locale: Locale, centsBRL: number, rate: number): string {
-  if (locale === "en") {
-    const usd = centsBRL / 100 / (rate > 0 ? rate : 5);
-    return `US$ ${usd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+export function formatMoney(
+  locale: Locale,
+  centsBRL: number,
+  rate: number,
+  currency: Currency = locale === "pt" ? "BRL" : "USD",
+  eurPerUsd = 0.92,
+): string {
+  const tag = locale === "en" ? "en-US" : locale === "es" ? "es-ES" : "pt-BR";
+  if (currency === "EUR") {
+    const eur =
+      (centsBRL / 100 / (rate > 0 ? rate : 5)) * (eurPerUsd > 0 ? eurPerUsd : 0.92);
+    return `€ ${eur.toLocaleString(tag, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   }
-  if (locale === "es") {
+  if (currency === "USD") {
     const usd = centsBRL / 100 / (rate > 0 ? rate : 5);
-    return `US$ ${usd.toLocaleString("es-ES", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    return `US$ ${usd.toLocaleString(tag, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   }
   return (centsBRL / 100).toLocaleString("pt-BR", {
     style: "currency",
     currency: "BRL",
   });
-}
-
-function fmtWith(locale: Locale, centsBRL: number, rate: number): string {
-  return formatMoney(locale, centsBRL, rate);
 }
 
 /** Brazilian timezones used as a location hint for auto-detection. */
@@ -2932,51 +2962,78 @@ const SPANISH_TIMEZONES = new Set([
   "Atlantic/Canary",
 ]);
 
+/** Fusos da zona do euro → idioma da interface. Portugal fica em
+ * português (com €); Espanha em espanhol (com €); os demais países do
+ * euro veem a interface em inglês (com €). */
+const EURO_TIMEZONE_LOCALE = new Map<string, Locale>([
+  ["Europe/Lisbon", "pt"],
+  ["Atlantic/Madeira", "pt"],
+  ["Atlantic/Azores", "pt"],
+  ["Europe/Madrid", "es"],
+  ["Atlantic/Canary", "es"],
+  ["Africa/Ceuta", "es"],
+  ["Europe/Berlin", "en"],
+  ["Europe/Paris", "en"],
+  ["Europe/Rome", "en"],
+  ["Europe/Amsterdam", "en"],
+  ["Europe/Brussels", "en"],
+  ["Europe/Vienna", "en"],
+  ["Europe/Dublin", "en"],
+  ["Europe/Helsinki", "en"],
+  ["Europe/Athens", "en"],
+  ["Europe/Bratislava", "en"],
+  ["Europe/Ljubljana", "en"],
+  ["Europe/Zagreb", "en"],
+  ["Europe/Malta", "en"],
+  ["Europe/Luxembourg", "en"],
+  ["Europe/Riga", "en"],
+  ["Europe/Tallinn", "en"],
+  ["Europe/Vilnius", "en"],
+  ["Asia/Nicosia", "en"],
+  ["Europe/Nicosia", "en"],
+]);
+
+/** Países que usam euro (para a segunda chance por IP). */
+const EURO_COUNTRIES = new Set([
+  "PT", "ES", "DE", "FR", "IT", "NL", "BE", "AT", "IE", "FI", "GR",
+  "SK", "SI", "HR", "MT", "LU", "LV", "EE", "LT", "CY", "AD", "MC",
+  "SM", "VA", "ME", "XK",
+]);
+
+/** Países de língua espanhola fora da zona do euro (interface ES, US$). */
+const SPANISH_COUNTRIES = new Set([
+  "MX", "CO", "AR", "CL", "PE", "VE", "EC", "GT", "CU", "DO", "BO",
+  "PY", "CR", "PA", "UY", "SV", "HN", "NI", "PR",
+]);
+
+export type LocaleCurrency = { locale: Locale; currency: Currency };
+
 /**
- * Automatic locale detection. Precedence:
- * 1. BRAZILIAN LOCATION beats everything — including a manual choice
- *    saved earlier ("vf-locale" = "en"/"es"): a Brazilian device
- *    timezone means PT-BR/R$ no matter what language the browser is in
- *    and no matter what was saved before. The stale saved value is
- *    removed on the spot (migration), so it can never win again on the
- *    next visit. (A saved choice only ever came from the old footer
- *    language switcher, removed 2026-12-09, or from a product page
- *    forcing an international product's language — neither is a real
- *    manual choice by the visitor.)
- * 2. Outside Brazil, a saved manual choice still wins.
- * 3. Otherwise LOCATION beats browser language: Spanish
- *    language/timezone means ES/USD, anything else (US and Europe)
- *    means EN-US/USD. When detection cannot decide at all (no browser
- *    language and no usable timezone), the store's default locale from
- *    the Admin (Admin > Configurações > Idioma padrão da loja) is used.
- * The detected value is NOT persisted — only an explicit manual choice
- * is — so detection re-runs for visitors who never chose. `opts`
- * exists only so tests can pass a fake language / timezone; production
- * callers omit it.
+ * Detecção automática e invisível de idioma + moeda (sem seletor na
+ * loja). Regras:
+ * 1. Fuso brasileiro manda sobre tudo: português + R$, e apaga um
+ *    "vf-locale" antigo salvo (ele só veio do antigo seletor do rodapé
+ *    ou de página de produto — nunca é escolha real do visitante).
+ * 2. A MOEDA segue o lugar: zona do euro (fuso europeu do euro) → €;
+ *    Brasil → R$; qualquer outro fuso conhecido → US$. Sem fuso
+ *    utilizável, a região do idioma decide (pt-PT/es-ES/de/fr… → €).
+ * 3. O IDIOMA segue o navegador (pt/es; o resto em inglês), com o
+ *    fuso corrigindo quando o idioma não é pt/es (Madri → ES, Lisboa
+ *    → PT). Escolha manual salva só vale fora do Brasil e só para o
+ *    idioma — a moeda continua sendo a do lugar, então nunca vaza R$
+ *    para quem está fora nem US$ para quem está na zona do euro.
+ * `opts` existe para testes; produção não passa nada.
  */
-export function detectLocale(
+export function detectLocaleCurrency(
   fallback: Locale = "pt",
   opts?: { langs?: string[]; tz?: string },
-): Locale {
+): LocaleCurrency {
+  let tz = "";
+  let primary = "";
   try {
-    const tz = opts?.tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone ?? "";
-    // 1. Localização brasileira manda sobre tudo, inclusive sobre uma
-    // escolha antiga salva no navegador.
-    if (BRAZIL_TIMEZONES.has(tz)) {
-      try {
-        if (localStorage.getItem("vf-locale") !== "pt") {
-          localStorage.removeItem("vf-locale");
-        }
-      } catch {
-        /* storage unavailable — the return below still applies */
-      }
-      return "pt";
-    }
-    // 2. Fora do Brasil, uma escolha manual salva continua valendo.
-    const saved = localStorage.getItem("vf-locale");
-    if (saved === "en" || saved === "pt" || saved === "es") return saved;
+    tz = opts?.tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone ?? "";
   } catch {
-    /* storage unavailable — fall through to detection */
+    tz = opts?.tz ?? "";
   }
   try {
     const langs =
@@ -2984,37 +3041,73 @@ export function detectLocale(
       (navigator.languages && navigator.languages.length > 0
         ? navigator.languages
         : [navigator.language ?? ""]);
-    const primary = (langs[0] ?? "").toLowerCase();
-    const tz = opts?.tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone ?? "";
-    // 3. Fora do Brasil, o idioma/fuso decide entre espanhol e inglês.
-    if (primary.startsWith("es") || SPANISH_TIMEZONES.has(tz)) return "es";
-    if (primary.startsWith("pt")) return "pt";
-    if (primary) return "en";
-    return fallback;
+    primary = (langs[0] ?? "").toLowerCase();
   } catch {
-    return fallback;
+    primary = (opts?.langs?.[0] ?? "").toLowerCase();
   }
+  if (BRAZIL_TIMEZONES.has(tz)) {
+    try {
+      if (localStorage.getItem("vf-locale") !== "pt") {
+        localStorage.removeItem("vf-locale");
+      }
+    } catch {
+      /* storage indisponível */
+    }
+    return { locale: "pt", currency: "BRL" };
+  }
+  const euroLocale = EURO_TIMEZONE_LOCALE.get(tz);
+  let currency: Currency;
+  if (euroLocale) currency = "EUR";
+  else if (tz) currency = "USD";
+  else if (
+    primary === "pt-pt" ||
+    primary === "es-es" ||
+    /^(de|fr|it|nl|fi|el|sk|sl|hr|mt|lv|et|lt|ca|eu|gl)(-|$)/.test(primary)
+  )
+    currency = "EUR";
+  else if (primary === "pt-br" || primary === "pt") currency = "BRL";
+  else currency = "USD";
+
+  let locale: Locale;
+  let saved: string | null = null;
+  try {
+    saved = localStorage.getItem("vf-locale");
+  } catch {
+    saved = null;
+  }
+  if (saved === "en" || saved === "pt" || saved === "es") locale = saved;
+  else if (primary.startsWith("pt")) locale = "pt";
+  else if (primary.startsWith("es")) locale = "es";
+  else if (euroLocale) locale = euroLocale;
+  else if (SPANISH_TIMEZONES.has(tz)) locale = "es";
+  else if (primary) locale = "en";
+  else locale = fallback;
+  // Português com R$ só no Brasil: fora dele, pt mantém o idioma e a
+  // moeda vira a do lugar (US$/€) — é o que impede o "R$" de vazar.
+  if (currency === "BRL" && locale !== "pt") currency = "USD";
+  return { locale, currency };
+}
+
+export function detectLocale(
+  fallback: Locale = "pt",
+  opts?: { langs?: string[]; tz?: string },
+): Locale {
+  return detectLocaleCurrency(fallback, opts).locale;
 }
 
 /**
- * IP-based location check used as a second chance for the locale:
- * when the device timezone is missing/unusable (some Android WebViews
- * report no timezone) a visitor in Brazil with an English browser
- * would otherwise fall through to EN. One quick lookup at ipapi.co
- * (already used for the delivery-city detection) checks the visitor's
- * country; a BR result flips the locale to PT-BR/R$. This runs even
- * when a manual choice is saved: a saved "en"/"es" only ever wins
- * outside Brazil, so a BR IP overrides it — and the stale saved value
- * is removed on the spot, so the flip sticks on the next visit too.
- * Failures and non-BR results do nothing. The result is cached in
- * sessionStorage for the visit.
+ * Segunda chance por IP (ipapi.co, já usado para a cidade de entrega):
+ * corrige idioma/moeda pelo país quando o fuso do aparelho falta ou
+ * engana. Brasil → PT/R$; zona do euro → € (PT em Portugal, ES na
+ * Espanha, EN nos demais); país espanhol → ES/US$; resto → US$.
+ * Resultado guardado na sessão; falha não muda nada.
  */
-const LOCALE_IP_KEY = "vf-locale-ip-checked";
+const LOCALE_IP_KEY = "vf-locale-ip-country";
 
-async function detectBrazilByIp(): Promise<boolean> {
+async function detectCountryByIp(): Promise<string> {
   try {
-    if (sessionStorage.getItem(LOCALE_IP_KEY)) return false;
-    sessionStorage.setItem(LOCALE_IP_KEY, "1");
+    const cached = sessionStorage.getItem(LOCALE_IP_KEY);
+    if (cached) return cached;
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 5000);
     try {
@@ -3022,90 +3115,117 @@ async function detectBrazilByIp(): Promise<boolean> {
         signal: ctrl.signal,
         headers: { Accept: "application/json" },
       });
-      if (!res.ok) return false;
+      if (!res.ok) return "";
       const data = (await res.json()) as Record<string, unknown>;
-      return String(data.country_code ?? "").toUpperCase() === "BR";
+      const country = String(data.country_code ?? "").toUpperCase();
+      if (country) sessionStorage.setItem(LOCALE_IP_KEY, country);
+      return country;
     } finally {
       clearTimeout(timer);
     }
   } catch {
-    return false;
+    return "";
   }
 }
 
 export function LocaleProvider({
   rate,
+  eurPerUsd = 0.92,
   defaultLocale = "pt",
   children,
 }: {
   rate: number;
+  /** Euros por US$ 1 (Admin), para exibir € na zona do euro. */
+  eurPerUsd?: number;
   /** Admin-configured fallback, used only when detection cannot decide. */
   defaultLocale?: Locale;
   children: ReactNode;
 }) {
-  const [locale, setLocaleState] = useState<Locale>(() => detectLocale(defaultLocale));
-  // Segunda chance por IP: se a detecção por fuso/idioma caiu no
-  // internacional mas o visitante está no Brasil (fuso ausente ou
-  // inválido no aparelho), o IP corrige para PT-BR/R$ nesta visita e
-  // apaga o "vf-locale" antigo que estava forçando o internacional.
+  const [state, setState] = useState<LocaleCurrency>(() =>
+    detectLocaleCurrency(defaultLocale),
+  );
+  const sessionSwitchedRef = useRef(false);
+  // Segunda chance por IP, uma vez por visita: o país corrige
+  // idioma/moeda (inclusive um "vf-locale" antigo), mas nunca desfaz a
+  // troca de sessão de uma página de produto que já abriu.
   useEffect(() => {
-    if (locale === "pt") return;
     let cancelled = false;
-    void detectBrazilByIp().then((isBr) => {
-      if (!cancelled && isBr) {
+    void detectCountryByIp().then((country) => {
+      if (cancelled || !country || sessionSwitchedRef.current) return;
+      if (country === "BR") {
         try {
           localStorage.removeItem("vf-locale");
         } catch {
-          /* storage unavailable */
+          /* storage indisponível */
         }
-        setLocaleState("pt");
+        setState({ locale: "pt", currency: "BRL" });
+      } else if (EURO_COUNTRIES.has(country)) {
+        setState((prev) => ({
+          currency: "EUR",
+          locale:
+            country === "PT"
+              ? "pt"
+              : country === "ES"
+                ? "es"
+                : prev.locale === "pt" || prev.locale === "es"
+                  ? prev.locale
+                  : "en",
+        }));
+      } else if (SPANISH_COUNTRIES.has(country)) {
+        setState({ locale: "es", currency: "USD" });
+      } else {
+        setState((prev) => ({ locale: prev.locale, currency: "USD" }));
       }
     });
     return () => {
       cancelled = true;
     };
-    // Runs once per mount: the locale it corrects is the initial one.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  // The settings (and therefore the Admin default locale) arrive after
-  // the first render; if the visitor never chose manually, re-detect
-  // with the real default once it arrives. detectLocale already encodes
-  // the precedence (Brazilian location beats a saved choice), so no
-  // saved-choice guard here — re-detection is what clears a stale
-  // saved "en"/"es" for a visitor in Brazil.
+  // As configurações (e o idioma padrão do Admin) chegam depois da
+  // primeira renderização; redetecta com o padrão real quando ele chega.
   const defaultLocaleRef = useRef(defaultLocale);
   useEffect(() => {
     if (defaultLocaleRef.current === defaultLocale) return;
     defaultLocaleRef.current = defaultLocale;
-    setLocaleState(detectLocale(defaultLocale));
+    if (!sessionSwitchedRef.current) {
+      setState(detectLocaleCurrency(defaultLocale));
+    }
   }, [defaultLocale]);
   const setLocale = (l: Locale) => {
-    setLocaleState(l);
+    sessionSwitchedRef.current = true;
+    setState((prev) => ({ locale: l, currency: prev.currency }));
     try {
       localStorage.setItem("vf-locale", l);
     } catch {
-      /* storage unavailable */
+      /* storage indisponível */
     }
   };
-  // Troca de idioma só desta visita, sem gravar nada: é o que as
-  // páginas de produto usam para mostrar um produto internacional no
-  // idioma dele. Antes, essas páginas usavam setLocale e gravavam
-  // "vf-locale" = "en" para sempre — e esse valor salvo passava a
-  // vencer a detecção em todas as visitas seguintes, deixando até um
-  // visitante no Brasil preso na loja internacional.
-  const setLocaleSession = (l: Locale) => {
-    setLocaleState(l);
+  // Troca só desta visita, sem gravar nada: páginas de produto mostram
+  // o produto no mercado dele. Sem moeda explícita: "pt" volta para
+  // R$ (produto do Brasil); idioma internacional mantém a moeda atual
+  // se ela já for US$/€, senão cai para US$.
+  const setLocaleSession = (l: Locale, currency?: Currency) => {
+    sessionSwitchedRef.current = true;
+    setState((prev) => ({
+      locale: l,
+      currency:
+        currency ??
+        (l === "pt" ? "BRL" : prev.currency === "BRL" ? "USD" : prev.currency),
+    }));
   };
+  const { locale, currency } = state;
+  const isIntl = currency !== "BRL";
   const value: LocaleCtxValue = {
     locale,
+    currency,
     isEN: locale === "en",
     isES: locale === "es",
-    isIntl: locale !== "pt",
-    market: locale === "pt" ? "br" : "intl",
+    isIntl,
+    market: isIntl ? "intl" : "br",
     setLocale,
     setLocaleSession,
     t: (key, vars) => translate(locale, key, vars),
-    money: (cents) => fmtWith(locale, cents, rate),
+    money: (cents) => formatMoney(locale, cents, rate, currency, eurPerUsd),
     dateTime: (iso) => {
       if (!iso) return "";
       const d = new Date(iso);
@@ -3133,9 +3253,8 @@ export function LocaleProvider({
   return <LocaleContext.Provider value={value}>{children}</LocaleContext.Provider>;
 }
 
-/* The public pages show NO language/currency switch (owner's decision):
-   the locale is detected automatically — Brazilian location beats a
-   saved choice, and a saved choice only wins outside Brazil — and the
-   Admin sets the default locale used when detection cannot decide.
-   The FooterLocaleSwitch component was removed
-   with the footer switch. */
+/* As páginas públicas NÃO mostram seletor de idioma/moeda (decisão do
+   dono): idioma e moeda são detectados automaticamente pelo lugar —
+   Brasil PT/R$, zona do euro € (PT em Portugal, ES na Espanha, EN nos
+   demais), resto US$ — e o Admin define o idioma padrão quando a
+   detecção não consegue decidir. */

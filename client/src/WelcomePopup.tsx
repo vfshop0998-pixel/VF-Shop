@@ -224,7 +224,7 @@ export function WelcomePopup({
   // Atraso editável no Admin (padrão 8s): o popup não abre de cara.
   delaySeconds?: number;
 }) {
-  const { t } = useLocale();
+  const { t, isIntl } = useLocale();
   const [visible, setVisible] = useState(false);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -270,7 +270,8 @@ export function WelcomePopup({
       if (typeof r?.percent === "number") setCouponPercent(r.percent);
       setDone(true);
     },
-    onError: (e) => setError(e instanceof Error ? e.message : t("welcome.error")),
+    onError: (e) =>
+      setError(!isIntl && e instanceof Error ? e.message : t("welcome.error")),
   });
 
   const close = () => {

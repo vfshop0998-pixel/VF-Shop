@@ -21,7 +21,7 @@ resolveMedia,
 type OrderT,
 type Settings,
 } from "./lib";
-import { useLocale } from "./i18n";
+import { formatMoney, useLocale, type Currency, type Locale } from "./i18n";
 import { EMPTY_PIXELS, trackPurchase } from "./pixels";
 
 const FIELDS = actionFields<typeof Actions>();
@@ -205,7 +205,22 @@ export function orderMethodLabel(
 }
 
 export function OrderCard({ order, settings }: { order: OrderT; settings: Settings }) {
-  const { t, money, dateTime } = useLocale();
+  const { t, locale, dateTime } = useLocale();
+  // Valores na moeda que o cliente viu ao comprar (guardada no
+  // pedido), não na moeda do aparelho de quem abre o rastreio.
+  // Pedido antigo sem moeda: PayPal = dólar; o resto, real.
+  const orderCurrency: Currency =
+    order.currency === "USD" || order.currency === "EUR"
+      ? order.currency
+      : order.paymentMethod === "paypal" || order.market === "intl"
+        ? "USD"
+        : "BRL";
+  const orderLocale: Locale =
+    order.locale === "en" || order.locale === "es" || order.locale === "pt"
+      ? order.locale
+      : locale;
+  const money = (cents: number) =>
+    formatMoney(orderLocale, cents, settings.usdRate, orderCurrency, settings.eurPerUsd ?? 0.92);
   const gallery = galleryOf(settings);
   const img = order.productImage ? resolveMedia(order.productImage) : gallery[0];
   let paymentNote = "";
@@ -567,8 +582,20 @@ export function OrderPage({ code, settings }: { code: string; settings: Settings
     trackPurchase(
       [settings.adPixels, affPixelsQuery.data?.pixels ?? EMPTY_PIXELS],
       {
-        valueBRL: order.totalCents / 100,
-        currency: "BRL",
+        // Valor/moeda que o cliente pagou (pedido guarda a moeda).
+        valueBRL:
+          order.currency === "EUR"
+            ? (order.totalCents / 100 / (settings.usdRate || 5)) *
+              (settings.eurPerUsd ?? 0.92)
+            : order.currency === "USD" || order.market === "intl"
+              ? order.totalCents / 100 / (settings.usdRate || 5)
+              : order.totalCents / 100,
+        currency:
+          order.currency === "EUR"
+            ? "EUR"
+            : order.currency === "USD" || order.market === "intl"
+              ? "USD"
+              : "BRL",
         transactionId: order.code,
       },
     );

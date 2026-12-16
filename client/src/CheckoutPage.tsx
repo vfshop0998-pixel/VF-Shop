@@ -322,7 +322,7 @@ function CardFormFields({
 type Method = "cartao" | "pix" | "boleto" | "paypal";
 
 export function CheckoutPage({ settings: baseSettings }: { settings: Settings }) {
-  const { t: tr, money, isIntl, locale, setLocaleSession } = useLocale();
+  const { t: tr, money, isIntl, locale, currency, setLocaleSession } = useLocale();
   // Checkout de um produto da vitrine: quando a compra veio da página
   // individual de um produto (#/produto/<slug>), TODO o checkout é
   // daquele produto — título, foto e preço dele (com o preço do
@@ -378,15 +378,18 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
   useEffect(() => {
     if (!catalogProduct) return;
     if (catalogProduct.market === "br") {
-      if (locale !== "pt") setLocaleSession("pt");
+      if (locale !== "pt" || currency !== "BRL") setLocaleSession("pt", "BRL");
     } else if (catalogProduct.market === "intl") {
       if (catalogProduct.language === "en" || catalogProduct.language === "es") {
         if (locale !== catalogProduct.language) setLocaleSession(catalogProduct.language);
-      } else if (locale === "pt") {
+      } else if (locale === "pt" && currency === "BRL") {
+        // Visitante no Brasil abrindo produto internacional: inglês/US$.
+        // Português fora do Brasil (Portugal/€, EUA/US$) mantém o
+        // idioma e a moeda do lugar dele.
         setLocaleSession("en");
       }
     }
-  }, [catalogProduct, locale, setLocaleSession]);
+  }, [catalogProduct, locale, currency, setLocaleSession]);
   const settings: Settings = catalogProduct
     ? {
         ...baseSettings,
@@ -718,6 +721,10 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
         // Mercado deste checkout: "br" ou "intl" — decide meios de
         // pagamento, moeda e validação no servidor.
         market: isIntl ? "intl" : "br",
+        // Idioma/moeda que o cliente viu: o pedido guarda os dois e o
+        // PayPal cobra em US$ ou € conforme o país dele.
+        locale,
+        currency,
         // Checkout próprio de cartão: só os tokens (nunca os dados do
         // cartão) — [] quando não há cartão no Brasil.
         cardPayments,
@@ -730,7 +737,11 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
       go(`#/pedido/${r.order.code}`);
     },
     onError: (e) =>
-      setError(e instanceof Error ? e.message : tr("checkout.orderError")),
+      // Erro do servidor vem em português: fora do Brasil, mostra a
+      // mensagem genérica no idioma do cliente em vez de vazar PT.
+      setError(
+        !isIntl && e instanceof Error ? e.message : tr("checkout.orderError"),
+      ),
   });
 
   const lookupCep = async (value: string) => {
@@ -1591,16 +1602,32 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
                     <div className="mt-3 flex items-end gap-3">
                       <div className="flex-1">
                         <label htmlFor={`part-amount-${part.n}`} className={labelCls}>
-                          {isIntl ? tr("checkout.partAmountUsd") : tr("checkout.partAmount")}
+                          {isIntl
+                            ? tr("checkout.partAmountCur", {
+                                cur: currency === "EUR" ? "€" : "US$",
+                              })
+                            : tr("checkout.partAmount")}
                         </label>
                         <input {...FIELDS.createOrder.paymentParts.amountCents}
                           id={`part-amount-${part.n}`}
                           type="number"
                           step="0.01"
-                          value={isIntl ? part.cents / 100 / settings.usdRate : part.cents / 100}
+                          value={
+                            isIntl
+                              ? (part.cents / 100 / settings.usdRate) *
+                                (currency === "EUR" ? settings.eurPerUsd ?? 0.92 : 1)
+                              : part.cents / 100
+                          }
                           onChange={(e) => {
                             const typed = Number(e.target.value);
-                            const v = Math.round(typed * 100 * (isIntl ? settings.usdRate : 1));
+                            const v = Math.round(
+                              typed *
+                                100 *
+                                (isIntl
+                                  ? settings.usdRate /
+                                    (currency === "EUR" ? settings.eurPerUsd ?? 0.92 : 1)
+                                  : 1),
+                            );
                             part.onAmount(Number.isFinite(v) ? v : 0);
                           }}
                           className={inputCls}

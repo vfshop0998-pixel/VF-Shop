@@ -367,6 +367,9 @@ const settingsSchema = z.object({
   // BRL per 1 USD, used to display prices in USD (EN-US storefront) and to
   // charge PayPal orders. Editable in Admin.
   usdRate: z.number().min(0.5).max(100),
+  // Euros por US$ 1 (ex.: 0,92 = US$ 1 vale € 0,92), usado para exibir
+  // e cobrar via PayPal na zona do euro. Editável no Admin.
+  eurPerUsd: z.number().min(0.1).max(10).default(0.92),
   // Taxa (%) descontada de cada venda feita por afiliado (taxa de
   // gateway/plataforma), configurável no Admin. É descontada do ganho
   // do afiliado; o restante do preço base é o lucro do dono.
@@ -536,6 +539,7 @@ const DEFAULT_SETTINGS: StoreSettings = {
   appCouponPercent: 20,
   checkoutExitOfferEnabled: true,
   usdRate: 5.0,
+  eurPerUsd: 0.92,
   feePercent: 5,
   paypalEnvMigrated: false,
   bulkCatalogSeedVersion: 0,
@@ -695,6 +699,9 @@ async function loadSettings(ctx: Ctx): Promise<StoreSettings> {
     }
     if (typeof merged.usdRate !== "number" || merged.usdRate <= 0) {
       merged.usdRate = DEFAULT_SETTINGS.usdRate;
+    }
+    if (typeof merged.eurPerUsd !== "number" || merged.eurPerUsd <= 0) {
+      merged.eurPerUsd = DEFAULT_SETTINGS.eurPerUsd;
     }
     if (
       typeof merged.emailSmtpPort !== "number" ||
@@ -1073,10 +1080,18 @@ async function createPayPalPayment(
   orderCode: string,
   totalBrlCents: number,
   keySuffix = "",
+  currency: "USD" | "EUR" = "USD",
+  locale: "pt" | "en" | "es" = "en",
 ): Promise<PaymentResult> {
   const clientId = s.paypalClientId.trim();
   const secret = s.paypalSecret.trim();
-  const usdValue = (totalBrlCents / 100 / s.usdRate).toFixed(2);
+  // O valor cobrado é o mesmo que o cliente viu na loja: dólar nos
+  // países em dólar, euro na zona do euro (taxa do Admin).
+  const usdAmount = totalBrlCents / 100 / (s.usdRate > 0 ? s.usdRate : 5);
+  const amountValue = (
+    currency === "EUR" ? usdAmount * (s.eurPerUsd > 0 ? s.eurPerUsd : 0.92) : usdAmount
+  ).toFixed(2);
+  const amountLabel = currency === "EUR" ? `€ ${amountValue}` : `US$ ${amountValue}`;
   if (!clientId || !secret) {
     return {
       status: "aguardando",
@@ -1085,8 +1100,14 @@ async function createPayPalPayment(
         method: "paypal",
         copyPaste: "",
         payUrl: "",
-        amountUsd: usdValue,
-        note: "PayPal em modo de demonstração — salve o Client ID e o Secret do PayPal no Admin para processar pagamentos reais em dólar. / PayPal is in demo mode until the owner saves the PayPal credentials in Admin.",
+        amountUsd: amountValue,
+        currency,
+        note:
+          locale === "es"
+            ? "PayPal está en modo de demostración hasta que la tienda active los pagos reales. Tu pedido quedó registrado."
+            : locale === "pt"
+              ? "PayPal em modo de demonstração até a loja ativar os pagamentos reais. Seu pedido foi registrado."
+              : "PayPal is in demo mode until the store enables real payments. Your order was registered.",
       }),
     };
   }
@@ -1101,8 +1122,14 @@ async function createPayPalPayment(
       method: "paypal",
       copyPaste: "",
       payUrl: "",
-      amountUsd: usdValue,
-      note: `Não foi possível iniciar o pagamento no PayPal${detail ? ` (${detail})` : ""}. Seu pedido foi registrado, mas o pagamento ficou pendente — fale com a loja para concluir.`,
+      amountUsd: amountValue,
+      currency,
+      note:
+        locale === "es"
+          ? `No fue posible iniciar el pago en PayPal${detail ? ` (${detail})` : ""}. Tu pedido quedó registrado, pero el pago está pendiente: habla con la tienda para concluirlo.`
+          : locale === "pt"
+            ? `Não foi possível iniciar o pagamento no PayPal${detail ? ` (${detail})` : ""}. Seu pedido foi registrado, mas o pagamento ficou pendente — fale com a loja para concluir.`
+            : `We could not start the PayPal payment${detail ? ` (${detail})` : ""}. Your order was registered, but payment is pending — please contact the store to finish it.`,
     }),
   });
   const ctrl = new AbortController();
@@ -1136,7 +1163,7 @@ async function createPayPalPayment(
           {
             reference_id: orderCode,
             description: s.productTitle.slice(0, 127),
-            amount: { currency_code: "USD", value: usdValue },
+            amount: { currency_code: currency, value: amountValue },
           },
         ],
       }),
@@ -1155,7 +1182,7 @@ async function createPayPalPayment(
         break;
       }
     }
-    if (!payUrl) return fail("link de aprovação não retornado");
+    if (!payUrl) return fail(locale === "en" ? "approval link not returned" : "link de aprovação não retornado");
     return {
       status: "aguardando",
       info: JSON.stringify({
@@ -1164,8 +1191,14 @@ async function createPayPalPayment(
         copyPaste: "",
         payUrl,
         paymentId: asString(orderData.id),
-        amountUsd: usdValue,
-        note: `Toque no botão abaixo para pagar US$ ${usdValue} com PayPal — você conclui o pagamento na página segura do PayPal. / Tap below to pay US$ ${usdValue} on PayPal's secure page.`,
+        amountUsd: amountValue,
+        currency,
+        note:
+          locale === "es"
+            ? `Toca el botón de abajo para pagar ${amountLabel} con PayPal: concluyes el pago en la página segura de PayPal.`
+            : locale === "pt"
+              ? `Toque no botão abaixo para pagar ${amountLabel} com PayPal — você conclui o pagamento na página segura do PayPal.`
+              : `Tap below to pay ${amountLabel} with PayPal — you finish payment on PayPal's secure page.`,
       }),
     };
   } catch {
@@ -1387,9 +1420,11 @@ async function createPayment(
   buyer: BuyerInfo,
   keySuffix = "",
   card?: CardPaymentInput,
+  currency: "USD" | "EUR" = "USD",
+  locale: "pt" | "en" | "es" = "en",
 ): Promise<PaymentResult> {
   if (method === "paypal") {
-    return createPayPalPayment(s, orderCode, totalCents, keySuffix);
+    return createPayPalPayment(s, orderCode, totalCents, keySuffix, currency, locale);
   }
   // Appmax principal do Brasil (Admin): Pix/boleto/cartão por ela.
   // Sem credencial completa, segue no Mercado Pago como hoje.
@@ -1703,6 +1738,9 @@ const orderShape = z.object({
   paymentStatus: z.string(),
   paymentInfo: z.string(),
   affiliateCode: z.string(),
+  market: z.string(),
+  locale: z.string(),
+  currency: z.string(),
   status: z.string(),
   trackingCode: z.string(),
   stageTimestamps: z.record(z.string(), z.string()),
@@ -1754,6 +1792,9 @@ function toOrder(row: OrderRow): z.infer<typeof orderShape> {
     paymentStatus: row.paymentStatus,
     paymentInfo: row.paymentInfo,
     affiliateCode: row.affiliateCode,
+    market: row.market ?? "br",
+    locale: row.locale ?? "pt",
+    currency: row.currency ?? "BRL",
     status: row.status,
     trackingCode: row.trackingCode,
     stageTimestamps: stages,
@@ -8387,6 +8428,11 @@ export const Actions = {
       // boleto, cartão) ou "intl" (fora do Brasil — PayPal e cartão
       // pelo PayPal, em US$). Não se misturam meios nem moedas.
       market: z.enum(["br", "intl"]).default("br"),
+      // Idioma e moeda que o cliente viu na loja: o pedido guarda os
+      // dois para a página do pedido/e-mail mostrarem os valores na
+      // moeda certa (BRL no Brasil; USD ou EUR fora, via PayPal).
+      locale: z.enum(["pt", "en", "es"]).default("pt"),
+      currency: z.enum(["BRL", "USD", "EUR"]).default("BRL"),
       // IP do cliente coletado pelo Appmax JS (obrigatório na Appmax).
       customerIp: z.string().trim().max(60).default(""),
     }),
@@ -8394,6 +8440,9 @@ export const Actions = {
     async handler(ctx, args) {
       const s = await loadSettings(ctx);
       const market = args.market;
+      const orderCurrency =
+        market === "br" ? "BRL" : args.currency === "EUR" ? "EUR" : "USD";
+      const orderLocale = market === "br" ? "pt" : args.locale;
       const digitsOnly = (v: string) => v.replace(/\D/g, "");
       // Documento e endereço valem por mercado: no Brasil, CPF (11
       // dígitos), CEP (8 dígitos) e UF (2 letras); fora do Brasil não há
@@ -8432,7 +8481,12 @@ export const Actions = {
         market === "intl" && args.shippingId === "internacional"
           ? {
               id: "internacional",
-              name: "Envio internacional",
+              name:
+                orderLocale === "es"
+                  ? "Envío internacional"
+                  : orderLocale === "pt"
+                    ? "Envio internacional"
+                    : "International shipping",
               priceCents: s.intlShippingCents,
               eta: "5 a 15 dias úteis",
             }
@@ -8833,6 +8887,8 @@ export const Actions = {
             buyer,
             `-parte${i + 1}`,
             card,
+            orderCurrency === "EUR" ? "EUR" : "USD",
+            orderLocale,
           );
         }
         const parts = args.paymentParts.map((p, i) => {
@@ -8895,7 +8951,17 @@ export const Actions = {
           market === "br" && args.paymentMethod === "cartao"
             ? args.cardPayments.find((c) => c.partIndex === 0)
             : undefined;
-        const payment = await createPayment(sPay, payMethod, code, total, buyer, "", card);
+        const payment = await createPayment(
+          sPay,
+          payMethod,
+          code,
+          total,
+          buyer,
+          "",
+          card,
+          orderCurrency === "EUR" ? "EUR" : "USD",
+          orderLocale,
+        );
         // Cartão recusado: o pedido NÃO é criado — o erro volta para o
         // checkout com o motivo, e o cliente corrige os dados do cartão
         // ou troca a forma de pagamento, sem pedido duplicado.
@@ -8989,6 +9055,9 @@ export const Actions = {
           paymentStatus,
           paymentInfo,
           affiliateCode: affiliateUsed,
+          market,
+          locale: orderLocale,
+          currency: orderCurrency,
           // O pedido só nasce "confirmado" quando o pagamento já foi
           // aprovado na criação. Com o pagamento ainda pendente (Pix não
           // pago, cartão/boleto aguardando), ele nasce "pendente": a
@@ -9068,7 +9137,9 @@ export const Actions = {
           single,
           market,
           usdRate: s.usdRate,
-          locale: market === "intl" ? "en" : "pt",
+          eurPerUsd: s.eurPerUsd,
+          currency: orderCurrency,
+          locale: orderLocale,
         };
         void sendOrderEmail(s, emailData);
       }
