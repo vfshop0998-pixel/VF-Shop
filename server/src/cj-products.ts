@@ -21,6 +21,13 @@ export type CjProduct = {
   sourceUrl: string;
   specs: string[];
   photos: string[];
+  // Opcionais (leva 2026-12-16 roupas/aspiradores/limpeza/tecidos):
+  // variações tamanho/cor da fonte, par antes/depois SOMENTE quando
+  // coerente e honesto do próprio tipo de cena, e vídeo quando exposto.
+  variations?: Array<{ name: string; options: string[] }>;
+  beforeAfter?: { before: string; after: string } | null;
+  videoUrl?: string;
+  group?: string;
 };
 export const CJ_CATALOG_VERSION = 1;
 export const CJ_PRODUCTS: CjProduct[] = [

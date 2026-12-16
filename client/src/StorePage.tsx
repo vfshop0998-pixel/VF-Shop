@@ -29,6 +29,9 @@ Logo,
 WhatsAppSupport,
 PRODUCT_VIDEO,
 PRODUCT_VIDEO_POSTER,
+PRODUCT_VIDEO_EN,
+PRODUCT_VIDEO_EN_POSTER,
+resolveMediaLocale,
 Stars,
 beforeAfterPairs,
 BeforeAfterSlider,
@@ -153,6 +156,8 @@ const FALLBACK_STORIES: Review[] = [
     photoUrl: "asset:review-1",
     videoUrl: "",
     verified: true,
+    titleEn: "Arrived exactly as described, well packaged",
+    bodyEn: "The package arrived on time, nicely sealed. I opened it straight away and everything was there: the brush, the handle and the 9 brush heads. I've already tried it on my shower screen and it removed that slime I couldn't shift by hand. Highly recommend it!",
     createdAt: "2026-12-07T12:00:00.000Z",
   },
   {
@@ -164,6 +169,8 @@ const FALLBACK_STORIES: Review[] = [
     photoUrl: "asset:review-2",
     videoUrl: "",
     verified: true,
+    titleEn: "Original product, complete box",
+    bodyEn: "I bought it a bit suspicious, but the box came sealed with all the brush heads shown in the listing. The back of the box shows the uses and matches the product. Good power, I cleaned the kitchen grout effortlessly.",
     createdAt: "2026-12-04T12:00:00.000Z",
   },
   {
@@ -175,6 +182,8 @@ const FALLBACK_STORIES: Review[] = [
     photoUrl: "asset:review-3",
     videoUrl: "",
     verified: true,
+    titleEn: "All 9 brush heads come in the box",
+    bodyEn: "It came exactly like in the photo on the box: 9 different brush heads, including the polishing one and the pointed one for the little corners. I used the large round one on the bathroom tiles and they came up shining. Worth every penny.",
     createdAt: "2026-12-01T12:00:00.000Z",
   },
   {
@@ -186,6 +195,8 @@ const FALLBACK_STORIES: Review[] = [
     photoUrl: "asset:review-4",
     videoUrl: "",
     verified: true,
+    titleEn: "Charges fast and the power is great",
+    bodyEn: "The box says fast charging in 3 hours and maximum power of 25W, and it's true: I charged it in the morning and cleaned the whole house in the afternoon without it running out. The stove looked like new with the coarse fibre head.",
     createdAt: "2026-11-28T12:00:00.000Z",
   },
   {
@@ -197,6 +208,8 @@ const FALLBACK_STORIES: Review[] = [
     photoUrl: "asset:review-5",
     videoUrl: "",
     verified: true,
+    titleEn: "Very good, delivery took a little while",
+    bodyEn: "The brush is strong and the heads are good quality, everything came organised in the box. I just thought delivery was a bit slow in my area, but the tracking worked and everything arrived fine. I'd buy it again.",
     createdAt: "2026-11-25T12:00:00.000Z",
   },
   {
@@ -208,6 +221,8 @@ const FALLBACK_STORIES: Review[] = [
     photoUrl: "asset:review-6",
     videoUrl: "",
     verified: true,
+    titleEn: "Made my cleaning so much easier",
+    bodyEn: "I opened the box and straight away assembled it with the extended handle to clean the top of the shower screen without a ladder. The heads swap easily and the battery lasts a long time. My Saturday clean became much lighter work. Excellent product!",
     createdAt: "2026-11-21T12:00:00.000Z",
   },
 ];
@@ -223,7 +238,7 @@ export function StoryBubble({
   // reserva da escova — a bolinha simplesmente não aparece.
   fallback?: boolean;
 }) {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   // Candidatas: avaliações com foto/vídeo primeiro (a bolinha mostra a
   // foto do cliente). Se nenhuma avaliação tiver mídia, usa as demais
   // avaliações mesmo assim — a bolinha mostra a inicial do nome — para
@@ -476,7 +491,7 @@ export function StoryBubble({
             <Stars value={current.rating} size={11} />
           </span>
           <span className="mt-0.5 line-clamp-2 block text-xs leading-snug text-[var(--dim)]">
-            {current.title || current.body}
+            {(locale !== "pt" && current.titleEn ? current.titleEn : current.title) || (locale !== "pt" && current.bodyEn ? current.bodyEn : current.body)}
           </span>
         </button>
       </div>
@@ -571,11 +586,11 @@ export function StoryBubble({
           </div>
           <div className="px-5 pb-safe pt-3">
             <Stars value={current.rating} size={16} />
-            {current.title && (
-              <p className="mt-1.5 font-display text-lg font-bold leading-snug text-white">{current.title}</p>
+            {(locale !== "pt" && current.titleEn ? current.titleEn : current.title) && (
+              <p className="mt-1.5 font-display text-lg font-bold leading-snug text-white">{locale !== "pt" && current.titleEn ? current.titleEn : current.title}</p>
             )}
             <p className="mt-1 max-h-32 overflow-y-auto whitespace-pre-wrap text-[15px] leading-relaxed text-white/85">
-              {current.body}
+              {locale !== "pt" && current.bodyEn ? current.bodyEn : current.body}
             </p>
           </div>
         </div>
@@ -630,7 +645,7 @@ export function ReviewsSection({ reviews }: { reviews: Review[] }) {
   return (
     <section aria-label={t("reviews.sectionAria")} className="mx-auto max-w-3xl px-4">
       <h2 className="font-display text-2xl font-extrabold">{t("reviews.title")}</h2>
-      {locale !== "pt" && t("reviews.originalNote") ? (
+      {locale !== "pt" && reviews.some((r) => !(r.bodyEn ?? "").trim()) && t("reviews.originalNote") ? (
         <p className="mt-1 text-sm text-[var(--dim)]">{t("reviews.originalNote")}</p>
       ) : null}
       {total === 0 ? (
@@ -645,7 +660,7 @@ export function ReviewsSection({ reviews }: { reviews: Review[] }) {
         <>
           <div className="mt-4 flex flex-col gap-5 rounded-2xl bg-[var(--surface)] p-5 shadow-sm sm:flex-row sm:items-center">
             <div className="text-center sm:w-40">
-              <p className="font-display text-5xl font-black">{avg.toFixed(1).replace(".", ",")}</p>
+              <p className="font-display text-5xl font-black">{locale === "en" ? avg.toFixed(1) : avg.toFixed(1).replace(".", ",")}</p>
               <div className="mt-1 flex justify-center">
                 <Stars value={avg} size={18} />
               </div>
@@ -745,8 +760,8 @@ export function ReviewsSection({ reviews }: { reviews: Review[] }) {
                     <Stars value={r.rating} size={14} />
                   </span>
                 </div>
-                {r.title && <p className="mt-3 font-display font-bold">{r.title}</p>}
-                <p className="mt-1 whitespace-pre-wrap text-[15px] leading-relaxed">{r.body}</p>
+                {(locale !== "pt" && r.titleEn ? r.titleEn : r.title) && <p className="mt-3 font-display font-bold">{locale !== "pt" && r.titleEn ? r.titleEn : r.title}</p>}
+                <p className="mt-1 whitespace-pre-wrap text-[15px] leading-relaxed">{locale !== "pt" && r.bodyEn ? r.bodyEn : r.body}</p>
                 {(reviewVideoOf(r.videoUrl) || photoList(r.photoUrl).length > 0) && (
                   <div className="mt-3 flex flex-wrap gap-2">
                     {(() => {
@@ -911,8 +926,10 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
           ? baseSettings.descriptionBlocksEs
           : baseSettings.descriptionBlocks,
   };
-  const reviews: Review[] = copy ? copy.importedReviews.map((r, i) => ({ id: i + 1, name: r.name || t("reviews.customerFallback"), rating: Math.min(5, Math.max(1, Math.round(r.rating) || 5)), title: "", body: r.body, photoUrl: r.photoUrl, videoUrl: r.videoUrl, verified: false, createdAt: r.date || "" })) : baseReviews;
-  const copyVideoSrc = copy ? (copy.videoUrl === "asset:demo-video" ? PRODUCT_VIDEO : copy.videoUrl ? resolveMedia(copy.videoUrl) : "") : PRODUCT_VIDEO;
+  const reviews: Review[] = copy ? copy.importedReviews.map((r, i) => ({ id: i + 1, name: r.name || t("reviews.customerFallback"), rating: Math.min(5, Math.max(1, Math.round(r.rating) || 5)), title: r.title ?? "", body: r.body, titleEn: r.titleEn ?? "", bodyEn: r.bodyEn ?? "", photoUrl: r.photoUrl, videoUrl: r.videoUrl, verified: false, createdAt: r.date || "" })) : baseReviews;
+  const mainVideo = locale !== "pt" ? PRODUCT_VIDEO_EN : PRODUCT_VIDEO;
+  const mainVideoPoster = locale !== "pt" ? PRODUCT_VIDEO_EN_POSTER : PRODUCT_VIDEO_POSTER;
+  const copyVideoSrc = copy ? (copy.videoUrl === "asset:demo-video" ? mainVideo : copy.videoUrl ? resolveMedia(copy.videoUrl) : "") : mainVideo;
   const copySpecs = copy ? (locale !== "pt" && copy.specsEn.length > 0 ? copy.specsEn : copy.specs) : [];
   const copyDescription = copy ? (locale !== "pt" && copy.descriptionEn ? copy.descriptionEn : copy.description) : "";
   // Métrica simples e privada do Admin: 1 clique na página da escova
@@ -927,7 +944,7 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
     void api.trackProductClick({ slug: "escova", title: settings.productTitle }).catch(() => undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const gallery = copy ? copy.photos.map((u) => resolveMedia(u)) : galleryOf(settings);
+  const gallery = copy ? copy.photos.map((u) => resolveMediaLocale(u, locale)) : galleryOf(settings, locale);
   // Inline carousel (owner's choice): the product video is the first media
   // and every gallery photo follows it, switchable through the thumbnail
   // strip right below the main viewer — no separate gallery page.
@@ -1108,7 +1125,7 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
               {copyVideoSrc && photoIdx === 0 ? (
                 <video
                   src={copyVideoSrc}
-                  poster={PRODUCT_VIDEO_POSTER}
+                  poster={mainVideoPoster}
                   controls
                   playsInline
                   preload="metadata"
@@ -1153,7 +1170,7 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
                 aria-pressed={photoIdx === 0}
                 className={`relative h-16 w-16 shrink-0 overflow-hidden rounded-lg border-2 ${photoIdx === 0 ? "border-[var(--accent)]" : "border-transparent opacity-70"}`}
               >
-                <img src={PRODUCT_VIDEO_POSTER} alt="" className="h-full w-full object-cover" loading="lazy" />
+                <img src={mainVideoPoster} alt="" className="h-full w-full object-cover" loading="lazy" />
                 <span className="absolute inset-0 flex items-center justify-center bg-black/35 text-white">
                   <Play size={22} className="fill-white" />
                 </span>

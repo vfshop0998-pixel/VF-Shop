@@ -27,9 +27,11 @@ import { createHash } from "node:crypto";
 import { and, desc, eq } from "drizzle-orm";
 import * as schema from "./schema";
 import { REVIEWS_143, REVIEWS_143_SENTINEL } from "./reviews143";
+import { REVIEW_TRANSLATIONS_EN } from "./reviews-en";
 import { BULK_PRODUCTS, BULK_CATALOG_VERSION, BULK_BEFORE_AFTER_FIXES, BULK_PHOTO_FIXES, DUPLICATE_PRODUCTS_TO_UNPUBLISH, type BulkProduct } from "./bulk-products";
 import { CJ_PRODUCTS, CJ_CATALOG_VERSION, type CjProduct } from "./cj-products";
 import { CJ_SEASONAL_PRODUCTS, CJ_SEASONAL_VERSION } from "./cj-seasonal-products";
+import { CJ_NEW_PRODUCTS, CJ_NEW_VERSION } from "./cj-new-products";
 import {
   buildOrderEmail,
   sendMailSmtp,
@@ -160,6 +162,7 @@ const DEFAULT_CATEGORIES: StoreCategory[] = [
   { slug: "ferramentas-e-utilidades", namePt: "Ferramentas e Utilidades", nameEn: "Tools & Utilities", nameEs: "Herramientas y Utilidades", icon: "wrench", imageUrl: "", sortOrder: 60, enabled: true },
   { slug: "esporte-e-lazer", namePt: "Esporte e Lazer", nameEn: "Sports & Leisure", nameEs: "Deporte y Ocio", icon: "dumbbell", imageUrl: "", sortOrder: 70, enabled: true },
   { slug: "infantil", namePt: "Infantil", nameEn: "Kids", nameEs: "Infantil", icon: "baby", imageUrl: "", sortOrder: 80, enabled: true },
+  { slug: "moda-e-vestuario", namePt: "Moda e Vestuário", nameEn: "Fashion & Clothing", nameEs: "Moda y Ropa", icon: "shirt", imageUrl: "", sortOrder: 90, enabled: true },
 ];
 const CATEGORY_KEYWORDS: Record<string, string[]> = {
   "utensilios-de-cozinha": ["cozinha","kitchen","cocina","panela","frigideira","faca","talher","garfo","colher","copo","garrafa termica","air fryer","liquidificador","cafeteira","utensilio","cookware","knife","pan ","pot ","blender","coffee maker","espatula","tabua de corte","churrasco","fogao"],
@@ -170,6 +173,7 @@ const CATEGORY_KEYWORDS: Record<string, string[]> = {
   "ferramentas-e-utilidades": ["ferramenta","tool","herramienta","furadeira","parafusadeira","chave de fenda","alicate","martelo","trena","utilidade","utility","organizacao","suporte","gancho","fita adesiva","cola","jardim","garden","mangueira","lanterna","flashlight"],
   "esporte-e-lazer": ["esporte","sport","deporte","fitness","academia","gym","yoga","bicicleta","bike","camping","acampamento","pesca","fishing","futebol","corrida","running","halter","dumbbell","treino","workout","lazer","leisure","praia","beach"],
   "infantil": ["infantil","kids","crianca","bebe","baby","bebe","brinquedo","toy","juguete","escolar","mamadeira","fralda","carrinho de bebe","pelucia","plush","boneca","doll"],
+  "moda-e-vestuario": ["roupa","moda","vestuario","clothing","fashion","ropa","leggings","dress","vestido","jacket","jaqueta","swimwear","biquini","kimono","thermal","termica","fleece","pajamas","pijama","shorts","tights","meia-calca"],
 };
 function normalizeCategoryText(v: string): string {
   return v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -442,6 +446,7 @@ const settingsSchema = z.object({
   bulkCatalogSeedVersion: z.number().int().min(0).max(1000).default(0),
   cjCatalogSeedVersion: z.number().int().min(0).max(1000).default(0),
   cjSeasonalSeedVersion: z.number().int().min(0).max(1000).default(0),
+  cjNewSeedVersion: z.number().int().min(0).max(1000).default(0),
   // Última importação automática de avaliações reais da CJ (epoch ms).
   // Marcador interno: com chave salva e fornecedor ligado, o servidor
   // importa no máximo 1x por dia, sem duplicar avaliação.
@@ -667,6 +672,7 @@ const DEFAULT_SETTINGS: StoreSettings = {
   bulkCatalogSeedVersion: 0,
   cjCatalogSeedVersion: 0,
   cjSeasonalSeedVersion: 0,
+  cjNewSeedVersion: 0,
   cjReviewsLastAutoImportAt: 0,
   offerCountdown30Migrated: false,
   whatsappTemplates: DEFAULT_WHATSAPP_TEMPLATES.map((t) => ({ ...t })),
@@ -784,6 +790,13 @@ async function loadSettings(ctx: Ctx): Promise<StoreSettings> {
     // nichos padrão automaticamente; edição do dono é preservada.
     if (!Array.isArray(parsed.storeCategories) || parsed.storeCategories.length === 0) {
       merged.storeCategories = DEFAULT_CATEGORIES.map((c) => ({ ...c }));
+    } else {
+      // Categoria padrão nova (ex.: Moda e Vestuário, 2026-12-16)
+      // entra sozinha sem apagar edição/ordem do dono.
+      const have = new Set(merged.storeCategories.map((c) => c.slug));
+      for (const c of DEFAULT_CATEGORIES) {
+        if (!have.has(c.slug)) merged.storeCategories.push({ ...c });
+      }
     }
     // Ofertas: configuração antiga (sem o campo) ganha o padrão novo
     // OFERTA DO DIA; edição já feita pelo dono é preservada campo a
@@ -2023,6 +2036,8 @@ const reviewShape = z.object({
   rating: z.number(),
   title: z.string(),
   body: z.string(),
+  titleEn: z.string().default(""),
+  bodyEn: z.string().default(""),
   photoUrl: z.string(),
   videoUrl: z.string(),
   verified: z.boolean(),
@@ -2397,7 +2412,10 @@ type Variation = z.infer<typeof variationShape>;
 const importedReviewShape = z.object({
   name: z.string(),
   rating: z.number(),
+  title: z.string().default(""),
   body: z.string(),
+  titleEn: z.string().default(""),
+  bodyEn: z.string().default(""),
   photoUrl: z.string(),
   videoUrl: z.string(),
   date: z.string(),
@@ -2430,6 +2448,22 @@ const isImportedReview = (v: unknown): v is ImportedReview =>
   v !== null &&
   typeof (v as { name?: unknown }).name === "string" &&
   typeof (v as { body?: unknown }).body === "string";
+
+/** Avaliações gravadas antes dos campos EN ganham title/titleEn/bodyEn
+ * vazios na leitura — nunca quebra resposta nem apaga o original. */
+function parseImportedReviews(raw: string): ImportedReview[] {
+  return parseJsonList(raw, isImportedReview).map((r) => ({
+    name: r.name ?? "",
+    rating: r.rating ?? 5,
+    title: r.title ?? "",
+    body: r.body ?? "",
+    titleEn: r.titleEn ?? "",
+    bodyEn: r.bodyEn ?? "",
+    photoUrl: r.photoUrl ?? "",
+    videoUrl: r.videoUrl ?? "",
+    date: r.date ?? "",
+  }));
+}
 
 const isVariation = (v: unknown): v is Variation =>
   typeof v === "object" &&
@@ -2621,7 +2655,7 @@ function toImported(row: ImportedRow): z.infer<typeof importedShape> {
     specs: parseJsonList(row.specs ?? "[]", isSpecItem),
     descriptionImage: row.descriptionImage ?? "",
     beforeAfter: parseBeforeAfter(row.beforeAfter ?? ""),
-    importedReviews: parseJsonList(row.importedReviews ?? "[]", isImportedReview),
+    importedReviews: parseImportedReviews(row.importedReviews ?? "[]"),
     subtitle: row.subtitle ?? "",
     category: row.category ?? "",
     videoUrl: row.videoUrl ?? "",
@@ -2784,7 +2818,7 @@ function toCatalog(row: CatalogRow): z.infer<typeof catalogShape> {
     specs: parseJsonList(row.specs ?? "[]", isSpecItem),
     descriptionImage: row.descriptionImage ?? "",
     beforeAfter: parseBeforeAfter(row.beforeAfter ?? ""),
-    importedReviews: parseJsonList(row.importedReviews ?? "[]", isImportedReview),
+    importedReviews: parseImportedReviews(row.importedReviews ?? "[]"),
     badges: parseStringList(row.badges ?? "[]"),
     category: row.category ?? "",
     variations: parseJsonList(row.variations ?? "[]", isVariation),
@@ -2819,7 +2853,7 @@ function catalogRowToSellable(row: CatalogRow): SellableProduct {
     specs: parseJsonList(row.specs ?? "[]", isSpecItem),
     descriptionImage: row.descriptionImage ?? "",
     beforeAfter: parseBeforeAfter(row.beforeAfter ?? ""),
-    importedReviews: parseJsonList(row.importedReviews ?? "[]", isImportedReview),
+    importedReviews: parseImportedReviews(row.importedReviews ?? "[]"),
     badges: parseStringList(row.badges ?? "[]"),
     category: row.category ?? "",
     variations: parseJsonList(row.variations ?? "[]", isVariation),
@@ -3209,7 +3243,7 @@ function applyOverride(p: SellableProduct, ov?: AffiliateOverride) {
 async function mainReviewsAsImported(ctx: Ctx): Promise<ImportedReview[]> {
   const db = ctx.db<typeof schema>();
   const rows = await db.select().from(schema.reviews).orderBy(desc(schema.reviews.id)).limit(200);
-  return rows.map((r) => ({ name: r.name, rating: r.rating, body: r.body, photoUrl: r.photoUrl, videoUrl: r.videoUrl, date: r.createdAt.toISOString().slice(0, 10) }));
+  return rows.map((r) => ({ name: r.name, rating: r.rating, title: r.title, body: r.body, titleEn: r.titleEn, bodyEn: r.bodyEn, photoUrl: r.photoUrl, videoUrl: r.videoUrl, date: r.createdAt.toISOString().slice(0, 10) }));
 }
 
 /** Cópia do afiliado que vale para o cliente: produto pausado por ele
@@ -3687,7 +3721,10 @@ function extractEmbeddedJsonReviews(
       out.push({
         name: author && author.length <= 60 ? author : "Cliente do fornecedor",
         rating,
-        body: body.slice(0, 1000),
+        title: "",
+      body: body.slice(0, 1000),
+      titleEn: "",
+      bodyEn: "",
         photoUrl: photo,
         videoUrl: video,
         date: date.slice(0, 30),
@@ -5398,7 +5435,10 @@ export function parseProductPage(html: string, pageUrl: string) {
     pushReview({
       name: cleanText(name) || "Cliente do fornecedor",
       rating: Number.isFinite(rRating) && rRating > 0 ? rRating : 0,
+      title: "",
       body: body.slice(0, 1000),
+      titleEn: "",
+      bodyEn: "",
       photoUrl: photoUrl ? abs(photoUrl) : "",
       videoUrl:
         revVideoUrl && /\.(mp4|webm|mov)(\?|#|$)/i.test(revVideoUrl)
@@ -5424,7 +5464,10 @@ export function parseProductPage(html: string, pageUrl: string) {
       pushReview({
         name: name || "Cliente do fornecedor",
         rating: Number.isFinite(rRating) && rRating > 0 ? rRating : 0,
-        body: body.slice(0, 1000),
+        title: "",
+      body: body.slice(0, 1000),
+      titleEn: "",
+      bodyEn: "",
         photoUrl: photoRaw ? abs(decodeEntities(photoRaw)) : "",
         videoUrl: "",
         date: microdataValue(block, "datePublished"),
@@ -5495,7 +5538,10 @@ export function parseProductPage(html: string, pageUrl: string) {
       pushReview({
         name: author || "Cliente do fornecedor",
         rating: Number.isFinite(rRating) && rRating > 0 ? rRating : 0,
-        body: body.slice(0, 1000),
+        title: "",
+      body: body.slice(0, 1000),
+      titleEn: "",
+      bodyEn: "",
         photoUrl:
           photoRaw && !isJunkImageUrl(abs(decodeEntities(photoRaw)))
             ? abs(decodeEntities(photoRaw))
@@ -6290,6 +6336,27 @@ export async function fetchAliExpressOfficialProduct(
 // processo semeiem duas vezes; depois de semeado, a checagem é só
 // uma leitura barata (limit 1) por acesso.
 let reviewsSeeding: Promise<void> | null = null;
+let reviewTranslationsDone = false;
+/** Preenche title_en/body_en das avaliações da escova a partir das
+ * traduções fiéis em reviews-en.ts (casando pelo título original).
+ * Só preenche campo vazio: edição do dono no Admin nunca é
+ * sobrescrita e o original em português fica intacto. */
+async function ensureReviewTranslations(ctx: Ctx): Promise<void> {
+  if (reviewTranslationsDone) return;
+  try {
+    const db = ctx.db<typeof schema>();
+    const rows = await db.select().from(schema.reviews);
+    for (const r of rows) {
+      if (r.titleEn && r.bodyEn) continue;
+      const tr = REVIEW_TRANSLATIONS_EN[r.title];
+      if (!tr) continue;
+      await db.update(schema.reviews)
+        .set({ titleEn: r.titleEn || tr.titleEn, bodyEn: r.bodyEn || tr.bodyEn })
+        .where(eq(schema.reviews.id, r.id));
+    }
+    reviewTranslationsDone = true;
+  } catch { /* tenta de novo no próximo acesso */ }
+}
 async function ensureReviewsSeeded(ctx: Ctx): Promise<void> {
   if (reviewsSeeding) {
     await reviewsSeeding;
@@ -7527,7 +7594,7 @@ async function assistantTargetReviews(
       .from(schema.catalogProducts)
       .where(eq(schema.catalogProducts.id, target.id))
       .limit(1);
-    return parseJsonList(rows[0]?.importedReviews ?? "[]", isImportedReview);
+    return parseImportedReviews(rows[0]?.importedReviews ?? "[]");
   }
   if (target.kind === "draft") {
     const rows = await db
@@ -7535,7 +7602,7 @@ async function assistantTargetReviews(
       .from(schema.importedProducts)
       .where(eq(schema.importedProducts.id, target.id))
       .limit(1);
-    return parseJsonList(rows[0]?.importedReviews ?? "[]", isImportedReview);
+    return parseImportedReviews(rows[0]?.importedReviews ?? "[]");
   }
   if (target.kind === "affiliateImport" && actor.kind === "affiliate") {
     const rows = await db
@@ -7548,7 +7615,7 @@ async function assistantTargetReviews(
         ),
       )
       .limit(1);
-    return parseJsonList(rows[0]?.importedReviews ?? "[]", isImportedReview);
+    return parseImportedReviews(rows[0]?.importedReviews ?? "[]");
   }
   if (target.kind === "affiliateCopy" && actor.kind === "affiliate") {
     const overrides = await loadAffiliateOverrides(ctx, actor.code);
@@ -7562,7 +7629,7 @@ async function assistantTargetReviews(
       .from(schema.catalogProducts)
       .where(eq(schema.catalogProducts.slug, target.slug))
       .limit(1);
-    return parseJsonList(catalog[0]?.importedReviews ?? "[]", isImportedReview);
+    return parseImportedReviews(catalog[0]?.importedReviews ?? "[]");
   }
   return [];
 }
@@ -8620,6 +8687,17 @@ let cjSeeding: Promise<void> | null = null;
  * dono não volta (marcador de versão); edição do dono nunca é
  * sobrescrita (slug existente é pulado).
  */
+function cjSpecItems(specs: string[]): SpecItem[] {
+  return specs.map((raw) => {
+    const text = raw.trim();
+    const cut = text.search(/[,;:]/);
+    if (cut > 8 && cut <= 42) {
+      return { label: text.slice(0, cut).trim(), value: text.slice(cut + 1).trim() };
+    }
+    return { label: "Detail", value: text };
+  });
+}
+
 async function ensureCjProductsSeeded(ctx: Ctx): Promise<void> {
   if (cjSeeding) {
     await cjSeeding;
@@ -8630,6 +8708,7 @@ async function ensureCjProductsSeeded(ctx: Ctx): Promise<void> {
     const pending: CjProduct[] = [
       ...((s.cjCatalogSeedVersion ?? 0) >= CJ_CATALOG_VERSION ? [] : CJ_PRODUCTS),
       ...((s.cjSeasonalSeedVersion ?? 0) >= CJ_SEASONAL_VERSION ? [] : CJ_SEASONAL_PRODUCTS),
+      ...((s.cjNewSeedVersion ?? 0) >= CJ_NEW_VERSION ? [] : CJ_NEW_PRODUCTS),
     ];
     if (pending.length === 0) return;
     const db = ctx.db<typeof schema>();
@@ -8642,6 +8721,41 @@ async function ensureCjProductsSeeded(ctx: Ctx): Promise<void> {
     const existingSlugs = new Set(existing.map((r) => r.slug));
     let nextSort = existing.reduce((m, r) => Math.max(m, r.sortOrder), 0);
     const usdRate = s.usdRate > 0 ? s.usdRate : 5;
+    // Padronização gringa dos internacionais já cadastrados (uma vez,
+    // junto da leva nova): rótulo "Detalhe" (PT) vira "Detail" e a
+    // descrição antiga ganha o bloco Shipping & returns. Só mexe onde
+    // o texto ainda é exatamente o modelo da semeadura — edição do
+    // dono nunca é sobrescrita.
+    if ((s.cjNewSeedVersion ?? 0) < CJ_NEW_VERSION) {
+      const intlRows = await db.select().from(schema.catalogProducts);
+      for (const row of intlRows) {
+        if (row.market !== "intl") continue;
+        const patch: Record<string, string> = {};
+        for (const field of ["specs", "specsEn"] as const) {
+          try {
+            const items = JSON.parse(row[field] || "[]") as Array<{ label?: string; value?: string }>;
+            if (Array.isArray(items) && items.some((i) => i?.label === "Detalhe")) {
+              patch[field] = JSON.stringify(items.map((i) => i?.label === "Detalhe" ? { ...i, label: "Detail" } : i));
+            }
+          } catch { /* mantém como está */ }
+        }
+        for (const field of ["descriptionBlocks", "descriptionBlocksEn"] as const) {
+          try {
+            const blocks = JSON.parse(row[field] || "[]") as Array<{ type?: string; content?: string }>;
+            const isOldTemplate = Array.isArray(blocks) && blocks.some((b) => typeof b?.content === "string" && b.content.startsWith("Sold and shipped by VF Shop with the store guarantee. Delivery estimate"));
+            const hasShipping = Array.isArray(blocks) && blocks.some((b) => b?.content === "Shipping & returns");
+            if (isOldTemplate && !hasShipping) {
+              patch[field] = JSON.stringify([...blocks,
+                { type: "heading", content: "Shipping & returns" },
+                { type: "text", content: "The delivery estimate and shipping cost for your country are shown at checkout before you pay — no surprise charges after payment. If something arrives damaged or different from your order, contact VF Shop support and we will make it right." }]);
+            }
+          } catch { /* mantém como está */ }
+        }
+        if (Object.keys(patch).length > 0) {
+          await db.update(schema.catalogProducts).set(patch).where(eq(schema.catalogProducts.slug, row.slug));
+        }
+      }
+    }
     for (const p of pending) {
       if (existingSlugs.has(p.slug) || p.photos.length === 0) continue;
       nextSort += 10;
@@ -8661,11 +8775,21 @@ async function ensureCjProductsSeeded(ctx: Ctx): Promise<void> {
           ? [{ type: "image" as const, content: p.photos[2] }]
           : []),
         {
+          type: "heading" as const,
+          content: "Shipping & returns",
+        },
+        {
           type: "text" as const,
           content:
-            "Sold and shipped by VF Shop with the store guarantee. Delivery estimate and shipping are shown at checkout before you pay.",
+            "Sold and shipped by VF Shop with the store guarantee. The delivery estimate and shipping cost for your country are shown at checkout before you pay — no surprise charges after payment. If something arrives damaged or different from your order, contact VF Shop support and we will make it right.",
         },
       ];
+      const cjVariations = (p.variations ?? [])
+        .filter((v) => v.name.trim() && v.options.length > 0)
+        .map((v) => ({
+          name: v.name,
+          options: v.options.map((label) => ({ label, priceDeltaCents: 0, photo: "" })),
+        }));
       await db.insert(schema.catalogProducts).values({
         slug: p.slug,
         supplier: "CJ Dropshipping",
@@ -8680,37 +8804,37 @@ async function ensureCjProductsSeeded(ctx: Ctx): Promise<void> {
         rating: "",
         reviewsCount: 0,
         active: 1,
-        specs: JSON.stringify(bulkSpecItems(p.specs)),
+        specs: JSON.stringify(cjSpecItems(p.specs)),
         descriptionImage: p.photos[1] ?? "",
-        beforeAfter: "",
+        beforeAfter: p.beforeAfter ? JSON.stringify(p.beforeAfter) : "",
         importedReviews: "[]",
         market: "intl",
         language: "en",
         sortOrder: nextSort,
         badges: "[]",
         category: p.category,
-        variations: "[]",
+        variations: JSON.stringify(cjVariations),
         quantityTiers: JSON.stringify([
           { minQty: 1, percent: 0 },
           { minQty: 2, percent: 10 },
           { minQty: 3, percent: 20 },
         ]),
         freeShipping: 0,
-        videoUrl: "",
+        videoUrl: p.videoUrl ?? "",
         descriptionBlocks: JSON.stringify(blocks),
         commissionType: "percent",
         commissionValue: 0,
         titleEn: p.title,
         subtitleEn: p.subtitle,
         descriptionEn: `${p.subtitle}. ${p.specs.join(". ")}.`,
-        specsEn: JSON.stringify(bulkSpecItems(p.specs)),
-        variationsEn: "[]",
+        specsEn: JSON.stringify(cjSpecItems(p.specs)),
+        variationsEn: JSON.stringify(cjVariations),
         descriptionBlocksEn: JSON.stringify(blocks),
         priceUsdCents,
         compareAtUsdCents: 0,
       });
     }
-    await saveSettings(ctx, { ...s, cjCatalogSeedVersion: CJ_CATALOG_VERSION, cjSeasonalSeedVersion: CJ_SEASONAL_VERSION });
+    await saveSettings(ctx, { ...s, cjCatalogSeedVersion: CJ_CATALOG_VERSION, cjSeasonalSeedVersion: CJ_SEASONAL_VERSION, cjNewSeedVersion: CJ_NEW_VERSION });
   })();
   try {
     await cjSeeding;
@@ -8780,6 +8904,7 @@ export const Actions = {
       // com a tabela vazia, roda os seeds de avaliações (idempotentes:
       // nunca duplicam nem apagam avaliações reais que já existam).
       await ensureReviewsSeeded(ctx);
+      await ensureReviewTranslations(ctx);
       const rows = await db
         .select()
         .from(schema.reviews)
@@ -8877,6 +9002,8 @@ export const Actions = {
           rating: r.rating,
           title: r.title,
           body: r.body,
+          titleEn: r.titleEn,
+          bodyEn: r.bodyEn,
           photoUrl: r.photoUrl,
           videoUrl: r.videoUrl,
           verified: r.verified === 1,
@@ -9200,10 +9327,7 @@ export const Actions = {
             specs: parseJsonList(imp.specs ?? "[]", isSpecItem),
             descriptionImage: imp.descriptionImage ?? "",
             beforeAfter: parseBeforeAfter(imp.beforeAfter ?? ""),
-            importedReviews: parseJsonList(
-              imp.importedReviews ?? "[]",
-              isImportedReview,
-            ),
+            importedReviews: parseImportedReviews(imp.importedReviews ?? "[]"),
             badges: parseStringList(imp.badges ?? "[]"),
             category: imp.category ?? "",
             variations: parseJsonList(imp.variations ?? "[]", isVariation),
@@ -10227,6 +10351,9 @@ export const Actions = {
           s.bulkCatalogSeedVersion ?? 0,
           args.settings.bulkCatalogSeedVersion ?? 0,
         ),
+        cjCatalogSeedVersion: Math.max(s.cjCatalogSeedVersion ?? 0, args.settings.cjCatalogSeedVersion ?? 0),
+        cjSeasonalSeedVersion: Math.max(s.cjSeasonalSeedVersion ?? 0, args.settings.cjSeasonalSeedVersion ?? 0),
+        cjNewSeedVersion: Math.max(s.cjNewSeedVersion ?? 0, args.settings.cjNewSeedVersion ?? 0),
         cjReviewsLastAutoImportAt: Math.max(
           s.cjReviewsLastAutoImportAt ?? 0,
           args.settings.cjReviewsLastAutoImportAt ?? 0,
@@ -10422,6 +10549,8 @@ export const Actions = {
       rating: z.number().int().min(1).max(5),
       title: z.string().max(120).default(""),
       body: z.string().trim().min(1).max(2000),
+      titleEn: z.string().max(160).default(""),
+      bodyEn: z.string().max(2500).default(""),
       photoUrl: z.string().max(2000).default(""),
       videoUrl: z.string().max(2000).default(""),
       verified: z.boolean().default(true),
@@ -10447,6 +10576,8 @@ export const Actions = {
         rating: args.rating,
         title: args.title,
         body: args.body,
+        titleEn: args.titleEn,
+        bodyEn: args.bodyEn,
         photoUrl: args.photoUrl,
         videoUrl: args.videoUrl,
         verified: args.verified ? 1 : 0,
@@ -14393,10 +14524,7 @@ export const Actions = {
               specs: parseJsonList(imp.specs ?? "[]", isSpecItem),
               descriptionImage: imp.descriptionImage ?? "",
               beforeAfter: parseBeforeAfter(imp.beforeAfter ?? ""),
-              importedReviews: parseJsonList(
-                imp.importedReviews ?? "[]",
-                isImportedReview,
-              ),
+              importedReviews: parseImportedReviews(imp.importedReviews ?? "[]"),
               badges: parseStringList(imp.badges ?? "[]"),
               category: imp.category ?? "",
               variations: parseJsonList(imp.variations ?? "[]", isVariation),

@@ -20,6 +20,7 @@ import {
   Check,
   Search,
   ShieldCheck,
+  Shirt,
   ShoppingCart,
   Smartphone,
   Sofa,
@@ -53,6 +54,7 @@ const ICONS: Record<string, LucideIcon> = {
   wrench: Wrench,
   dumbbell: Dumbbell,
   baby: Baby,
+  shirt: Shirt,
   "layout-grid": LayoutGrid,
 };
 

@@ -24,6 +24,7 @@ import { Pool } from "pg";
 import { z } from "zod";
 import { Actions, handleAppmaxWebhook, runCjReviewsAutoImport } from "./actions";
 import { PG_SCHEMA_SQL } from "./pg-schema";
+import { MEDIA_EN } from "./media-en";
 import { createCtx, readBlobMeta } from "./sdk";
 import {
   PWA_ICON_ROUTES,
@@ -223,6 +224,23 @@ const server = createServer(async (req, res) => {
     }
     if (req.method === "POST" && url.pathname === "/api/actions") {
       await handleActions(req, res);
+      return;
+    }
+    if (req.method === "GET" && url.pathname.startsWith("/media-en/")) {
+      const name = decodeURIComponent(url.pathname.slice("/media-en/".length));
+      const media = MEDIA_EN[name];
+      if (!media) { res.writeHead(404); res.end(); return; }
+      const data = Buffer.from(media.base64, "base64");
+      const range = req.headers.range?.match(/bytes=(\d+)-(\d*)/);
+      if (range) {
+        const start = Number(range[1]);
+        const end = range[2] ? Math.min(Number(range[2]), data.length - 1) : data.length - 1;
+        res.writeHead(206, { "Content-Type": media.mime, "Content-Range": `bytes ${start}-${end}/${data.length}`, "Accept-Ranges": "bytes", "Content-Length": end - start + 1, "Cache-Control": "public, max-age=31536000, immutable" });
+        res.end(data.subarray(start, end + 1));
+        return;
+      }
+      res.writeHead(200, { "Content-Type": media.mime, "Accept-Ranges": "bytes", "Content-Length": data.length, "Cache-Control": "public, max-age=31536000, immutable" });
+      res.end(data);
       return;
     }
     if (req.method === "GET" && url.pathname.startsWith("/blobs/")) {

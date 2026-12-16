@@ -261,8 +261,10 @@ export function ProductPage({
         id: i + 1,
         name: r.name || tr("reviews.customerFallback"),
         rating: Math.min(5, Math.max(1, Math.round(r.rating) || 5)),
-        title: "",
+        title: r.title ?? "",
         body: r.body,
+        titleEn: r.titleEn ?? "",
+        bodyEn: r.bodyEn ?? "",
         photoUrl: r.photoUrl,
         videoUrl: r.videoUrl,
         verified: false,
@@ -554,7 +556,7 @@ export function ProductPage({
                   >
                     <Stars value={avg} />
                     <span className="font-semibold text-[var(--accent)]">
-                      {avg.toFixed(1).replace(".", ",")}
+                      {locale === "en" ? avg.toFixed(1) : avg.toFixed(1).replace(".", ",")}
                       {reviewsTotal > 0
                         ? ` · ${tr("store.reviewsCount", { n: reviewsTotal })}`
                         : ""}

@@ -199,6 +199,29 @@ export function resolveMedia(content: string): string {
   return content;
 }
 
+/** Galeria/vídeo da escova em inglês (2026-12-16): visitante fora do
+ * Brasil vê as imagens com texto traduzido e o vídeo EN servidos em
+ * /media-en/; Brasil continua com as imagens/vídeo PT originais.
+ * Imagem sem texto (hero) é reaproveitada. */
+const MEDIA_EN_BY_ASSET: Record<string, string> = {
+  heads: "/media-en/heads-en.jpg",
+  speeds: "/media-en/speeds-en.jpg",
+  battery: "/media-en/battery-en.jpg",
+  sizes: "/media-en/sizes-en.jpg",
+  rotation: "/media-en/rotation-en.jpg",
+  uses: "/media-en/uses-en.jpg",
+  specs: "/media-en/specs-en.jpg",
+};
+export function resolveMediaLocale(content: string, locale: Locale): string {
+  if (locale !== "pt" && content.startsWith("asset:")) {
+    const en = MEDIA_EN_BY_ASSET[content.slice(6)];
+    if (en) return en;
+  }
+  return resolveMedia(content);
+}
+export const PRODUCT_VIDEO_EN = "/media-en/product-video-en.mp4";
+export const PRODUCT_VIDEO_EN_POSTER = "/media-en/product-video-en-poster.jpg";
+
 /**
  * A review's photo field can hold several photos of the same place grouped
  * into one comment, separated by "|" (e.g. "asset:review-10|asset:review-11").
@@ -225,9 +248,12 @@ export const DEFAULT_GALLERY_ASSETS: string[] = [
   "asset:specs",
 ];
 
-export function galleryOf(s: Settings): string[] {
+export function galleryOf(s: Settings, locale: Locale = "pt"): string[] {
   const urls = s.photos.map((p) => p.trim()).filter(Boolean);
-  return urls.length > 0 ? urls.map((u) => resolveMedia(u)) : DEFAULT_GALLERY;
+  if (urls.length > 0) return urls.map((u) => resolveMediaLocale(u, locale));
+  return locale === "pt"
+    ? DEFAULT_GALLERY
+    : DEFAULT_GALLERY_ASSETS.map((u) => resolveMediaLocale(u, locale));
 }
 
 /** Bundled default Before/After halves (Admin preview fallback). */
@@ -657,12 +683,14 @@ export function withNoTranslate(text: string, token: string): ReactNode {
 /** Faixinha rolante do topo ("ledzinho"): itens editáveis no Admin
  *  (Configurações > Ofertas), nos três idiomas. */
 export function OfferMarquee({ settings }: { settings: Settings }) {
-  const { t, locale } = useLocale();
+  const { t, locale, isIntl, money } = useLocale();
   if (settings.offer?.showMarquee === false) return null;
   const configured = offerMarqueeItems(settings, locale);
   const items = configured.length > 0
     ? configured
-    : [t("mq.1"), t("mq.2"), t("mq.3"), t("mq.4"), t("mq.5")];
+    : [t("mq.1"), t("mq.2"), t("mq.3"), t("mq.4"),
+       // Frete do ledzinho na moeda do visitante (US$/€), nunca fixo.
+       isIntl ? t("mq.5intl", { price: money(settings.intlShippingCents) }) : t("mq.5")];
   const row = (ariaHidden: boolean) => (
     <div aria-hidden={ariaHidden} className="flex shrink-0 items-center">
       {items.concat(items).map((item, i) => (
@@ -1530,6 +1558,9 @@ export function DeliveryEstimate({ settings }: { settings: Settings }) {
   const arrives = t("store.deliveryArrives", { from: range.from, to: range.to });
 
   useEffect(() => {
+    // Fora do Brasil não pede localização brasileira: o bloco
+    // internacional não usa cidade/UF.
+    if (isIntl) { setDone(true); return; }
     let cancelled = false;
     // Cidade já detectada nesta sessão: não pede de novo.
     try {
@@ -1744,8 +1775,8 @@ export function Footer({ settings, branding, market, localeOverride }: { setting
       ) : null}
       <p className="mx-auto max-w-xl text-sm leading-relaxed text-white/92">
         © {branding && branding.storeName !== "VF Shop" ? branding.storeName : t("footer.institutional")} | 2026 - {t("footer.rights").replace(/^© 2026 VF Shop\.?\s*/i, "")}
-        {cnpj ? <> | CNPJ: {cnpj}</> : null}
-        {address ? (
+        {!intl && cnpj ? <> | CNPJ: {cnpj}</> : null}
+        {!intl && address ? (
           <>
             <br />
             {address}

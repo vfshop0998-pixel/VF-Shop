@@ -44,6 +44,10 @@ export const reviews = pgTable("reviews", {
   rating: integer("rating").notNull(),
   title: text("title").notNull().default(""),
   body: text("body").notNull(),
+  // Tradução EN da avaliação (2026-12-16): separada do original PT,
+  // que nunca é alterado. Visitante EN/ES vê a tradução; PT vê o original.
+  titleEn: text("title_en").notNull().default(""),
+  bodyEn: text("body_en").notNull().default(""),
   photoUrl: text("photo_url").notNull().default(""),
   videoUrl: text("video_url").notNull().default(""),
   verified: integer("verified").notNull().default(1),

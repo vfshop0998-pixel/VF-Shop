@@ -737,6 +737,13 @@ export const FIELDS = {
         "min": 0,
         "max": 1000
       },
+      "cjNewSeedVersion": {
+        "name": "cjNewSeedVersion",
+        "type": "number",
+        "step": 1,
+        "min": 0,
+        "max": 1000
+      },
       "cjReviewsLastAutoImportAt": {
         "name": "cjReviewsLastAutoImportAt",
         "type": "number",
@@ -1032,6 +1039,14 @@ export const FIELDS = {
       "minLength": 1,
       "required": true,
       "maxLength": 2000
+    },
+    "titleEn": {
+      "name": "titleEn",
+      "maxLength": 160
+    },
+    "bodyEn": {
+      "name": "bodyEn",
+      "maxLength": 2500
     },
     "photoUrl": {
       "name": "photoUrl",
@@ -1634,8 +1649,17 @@ export const FIELDS = {
         "type": "number",
         "step": "any"
       },
+      "title": {
+        "name": "title"
+      },
       "body": {
         "name": "body"
+      },
+      "titleEn": {
+        "name": "titleEn"
+      },
+      "bodyEn": {
+        "name": "bodyEn"
       },
       "photoUrl": {
         "name": "photoUrl"
@@ -1951,8 +1975,17 @@ export const FIELDS = {
         "type": "number",
         "step": "any"
       },
+      "title": {
+        "name": "title"
+      },
       "body": {
         "name": "body"
+      },
+      "titleEn": {
+        "name": "titleEn"
+      },
+      "bodyEn": {
+        "name": "bodyEn"
       },
       "photoUrl": {
         "name": "photoUrl"
@@ -2345,8 +2378,17 @@ export const FIELDS = {
         "type": "number",
         "step": "any"
       },
+      "title": {
+        "name": "title"
+      },
       "body": {
         "name": "body"
+      },
+      "titleEn": {
+        "name": "titleEn"
+      },
+      "bodyEn": {
+        "name": "bodyEn"
       },
       "photoUrl": {
         "name": "photoUrl"
@@ -2439,8 +2481,17 @@ export const FIELDS = {
         "type": "number",
         "step": "any"
       },
+      "title": {
+        "name": "title"
+      },
       "body": {
         "name": "body"
+      },
+      "titleEn": {
+        "name": "titleEn"
+      },
+      "bodyEn": {
+        "name": "bodyEn"
       },
       "photoUrl": {
         "name": "photoUrl"
@@ -2813,8 +2864,17 @@ export const FIELDS = {
         "type": "number",
         "step": "any"
       },
+      "title": {
+        "name": "title"
+      },
       "body": {
         "name": "body"
+      },
+      "titleEn": {
+        "name": "titleEn"
+      },
+      "bodyEn": {
+        "name": "bodyEn"
       },
       "photoUrl": {
         "name": "photoUrl"

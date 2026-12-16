@@ -2332,6 +2332,8 @@ function ReviewsManager({ pin }: { pin: string }) {
   const [rating, setRating] = useState(5);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
+  const [titleEn, setTitleEn] = useState("");
+  const [bodyEn, setBodyEn] = useState("");
   const [photoUrl, setPhotoUrl] = useState("");
   const [videoUrl, setVideoUrl] = useState("");
   const [verified, setVerified] = useState(true);
@@ -2344,6 +2346,8 @@ function ReviewsManager({ pin }: { pin: string }) {
     setRating(5);
     setTitle("");
     setBody("");
+    setTitleEn("");
+    setBodyEn("");
     setPhotoUrl("");
     setVideoUrl("");
     setVerified(true);
@@ -2353,8 +2357,8 @@ function ReviewsManager({ pin }: { pin: string }) {
   const upsert = useMutation({
     mutationFn: async () =>
       editingId
-        ? await api.upsertReview({ pin, id: editingId, name, rating, title, body, photoUrl, videoUrl, verified, createdAt })
-        : await api.upsertReview({ pin, name, rating, title, body, photoUrl, videoUrl, verified, createdAt }),
+        ? await api.upsertReview({ pin, id: editingId, name, rating, title, body, titleEn, bodyEn, photoUrl, videoUrl, verified, createdAt })
+        : await api.upsertReview({ pin, name, rating, title, body, titleEn, bodyEn, photoUrl, videoUrl, verified, createdAt }),
     onSuccess: () => {
       setMsg("Avaliação salva.");
       reset();
@@ -2399,6 +2403,14 @@ function ReviewsManager({ pin }: { pin: string }) {
       <div className="mt-4">
         <label htmlFor="r-body" className={labelCls}>Texto da avaliação</label>
         <textarea {...FIELDS.upsertReview.body} id="r-body" value={body} onChange={(e) => setBody(e.target.value)} rows={3} className={inputCls} />
+      </div>
+      <div className="mt-4">
+        <label htmlFor="r-title-en" className={labelCls}>Título em inglês (visitante da gringa vê este; original em português fica guardado)</label>
+        <input id="r-title-en" value={titleEn} onChange={(e) => setTitleEn(e.target.value)} className={inputCls} />
+      </div>
+      <div className="mt-4">
+        <label htmlFor="r-body-en" className={labelCls}>Texto em inglês (tradução da avaliação)</label>
+        <textarea id="r-body-en" value={bodyEn} onChange={(e) => setBodyEn(e.target.value)} rows={3} className={inputCls} />
       </div>
       <div className="mt-4">
         <span className={labelCls}>Fotos da avaliação (opcional — envie da galeria ou cole o link; várias fotos do mesmo lugar ficam juntas nesta avaliação)</span>
@@ -2488,6 +2500,8 @@ function ReviewsManager({ pin }: { pin: string }) {
                 setRating(r.rating);
                 setTitle(r.title);
                 setBody(r.body);
+                setTitleEn(r.titleEn ?? "");
+                setBodyEn(r.bodyEn ?? "");
                 setPhotoUrl(r.photoUrl);
                 setVideoUrl(r.videoUrl);
                 setVerified(r.verified);
