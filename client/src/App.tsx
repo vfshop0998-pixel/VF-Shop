@@ -20,7 +20,12 @@ import { AppInstallCoupon, CookieBanner, WelcomePopup } from "./WelcomePopup";
  * (localStorage) and count one click per code per browser session.
  */
 function captureAffiliateRef(route: string) {
-  const m = route.match(/[?&]ref=([A-Za-z0-9_-]{2,40})/i);
+  // O ref pode vir no hash (#/?ref=CODIGO) ou na query do link de
+  // instalação compartilhado (?ref=CODIGO&instalar=1): o crédito do
+  // afiliado vale nos dois jeitos.
+  const m =
+    route.match(/[?&]ref=([A-Za-z0-9_-]{2,40})/i) ??
+    window.location.search.match(/[?&]ref=([A-Za-z0-9_-]{2,40})/i);
   if (!m?.[1]) return;
   const code = m[1].toUpperCase();
   try {

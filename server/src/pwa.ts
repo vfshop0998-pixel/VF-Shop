@@ -41,6 +41,18 @@ export const PWA_MANIFEST = {
       url: "/#/rastrear",
       icons: [{ src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" }],
     },
+    {
+      name: "Painel do afiliado",
+      short_name: "Afiliado",
+      url: "/#/afiliado",
+      icons: [{ src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" }],
+    },
+    {
+      name: "Admin VF Shop",
+      short_name: "Admin",
+      url: "/#/admin",
+      icons: [{ src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" }],
+    },
   ],
 };
 

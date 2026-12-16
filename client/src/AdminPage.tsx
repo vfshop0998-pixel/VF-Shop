@@ -45,6 +45,7 @@ import {
 DEFAULT_AFTER,
 DEFAULT_BEFORE,
 DEFAULT_GALLERY_ASSETS,
+InstallAppButton,
 Logo,
 Stars,
 fmtBRL,
@@ -4928,6 +4929,11 @@ export function AdminPage() {
       </header>
 
       <main className="mx-auto max-w-5xl px-4 pb-12 pt-5">
+        {/* Baixar o aplicativo da loja: mesmo app, com atalho Admin;
+            some quando já aberto pelo ícone. */}
+        <div className="mb-5 rounded-3xl bg-[var(--surface)] p-4 shadow-sm">
+          <InstallAppButton variant="light" />
+        </div>
         {tab === "assistant" && <AssistantBox pin={pin} />}
         {tab === "dashboard" && <DashboardPanel pin={pin} onNavigate={setTab} />}
         {tab === "whatsapp" && <WhatsAppPanel pin={pin} settings={login.data.settings} />}

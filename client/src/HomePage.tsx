@@ -32,7 +32,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { api } from "./api";
-import { Footer, Logo, OfferTopBar, offerName, offerSubtitle, resolveMedia, useCountdown, WhatsAppSupport, type Settings } from "./lib";
+import { Footer, InstallAppButton, Logo, OfferTopBar, offerName, offerSubtitle, resolveMedia, useCountdown, WhatsAppSupport, type Settings } from "./lib";
 import { canInstallWithPrompt, isIOS, isStandaloneApp, promptInstall } from "./pwa";
 import { useLocale } from "./i18n";
 
@@ -753,6 +753,61 @@ function StoreHeader({
   );
 }
 
+/** Convite de instalação do link compartilhável (?instalar=1): cartão
+ *  no topo da inicial, sem popup cobrindo a compra. Android abre o
+ *  prompt quando disponível; iPhone mostra o passo a passo. Some
+ *  quando já aberto pelo ícone ou quando a pessoa fecha. */
+function InstallInviteCard({ settings }: { settings: Settings }) {
+  const { t } = useLocale();
+  const [hidden, setHidden] = useState(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      return (
+        params.get("instalar") !== "1" ||
+        isStandaloneApp() ||
+        sessionStorage.getItem("vf-install-invite-closed") === "1"
+      );
+    } catch {
+      return true;
+    }
+  });
+  if (hidden) return null;
+  return (
+    <section
+      aria-label={t("app.install")}
+      className="relative mt-4 rounded-3xl bg-[#07507e] p-5 text-white shadow-sm"
+    >
+      <button
+        type="button"
+        aria-label="×"
+        onClick={() => {
+          try {
+            sessionStorage.setItem("vf-install-invite-closed", "1");
+          } catch {
+            /* fecha só nesta tela */
+          }
+          setHidden(true);
+        }}
+        className="absolute right-3 top-3 flex h-10 w-10 items-center justify-center rounded-full bg-white/12"
+      >
+        <X size={18} />
+      </button>
+      <div className="flex items-start gap-3 pr-10">
+        <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[var(--orange)]">
+          <Download size={24} />
+        </span>
+        <div className="min-w-0">
+          <h2 className="font-display text-lg font-black leading-tight">{t("app.install")}</h2>
+          <p className="mt-0.5 text-sm leading-relaxed text-white/85">{t("app.installHint")}</p>
+        </div>
+      </div>
+      <div className="mt-4 rounded-2xl bg-[var(--surface)] p-3">
+        <InstallAppButton variant="light" settings={settings} />
+      </div>
+    </section>
+  );
+}
+
 export function HomePage({ settings }: { settings: Settings }) {
   const { t, locale } = useLocale();
   const [sheet, setSheet] = useState<Sheet>(null);
@@ -796,6 +851,7 @@ export function HomePage({ settings }: { settings: Settings }) {
     <div className="min-h-screen pb-20">
       <StoreHeader settings={settings} categories={categories} openSheet={setSheet} />
       <main className="mx-auto max-w-6xl px-4 pb-12">
+        <InstallInviteCard settings={settings} />
         {/* Banner da oferta + destaque (a escova) */}
         {settings.offer?.showOfferBar !== false && (
         <section id="oferta-do-dia" className="mt-4 scroll-mt-40 overflow-hidden rounded-3xl bg-gradient-to-r from-[#7a0d0d] to-[#b91c1c] text-white shadow-sm">

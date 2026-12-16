@@ -1526,8 +1526,11 @@ export function DeliveryEstimate({ settings }: { settings: Settings }) {
  *  popup cobrindo a compra — mora no rodapé. */
 export function InstallAppButton({
   settings,
+  variant = "dark",
 }: {
   settings?: Settings;
+  /** "dark" = rodapé azul; "light" = painel do afiliado/Admin. */
+  variant?: "dark" | "light";
 } = {}) {
   const { t } = useLocale();
   const [, setTick] = useState(0);
@@ -1553,31 +1556,36 @@ export function InstallAppButton({
     }
     setShowSteps((v) => !v);
   };
+  const light = variant === "light";
   return (
-    <div className="mx-auto mt-6 flex max-w-md flex-col items-center gap-2">
+    <div className={`mx-auto flex max-w-md flex-col items-center gap-2 ${light ? "" : "mt-6"}`}>
       <button
         type="button"
         onClick={onClick}
-        className="flex items-center justify-center gap-2 rounded-lg border border-white/30 bg-white/10 px-4 py-2.5 text-xs font-semibold text-white/90"
+        className={
+          light
+            ? "font-display flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-[#07507e] px-5 font-black text-white active:scale-[0.98]"
+            : "flex items-center justify-center gap-2 rounded-lg border border-white/30 bg-white/10 px-4 py-2.5 text-xs font-semibold text-white/90"
+        }
       >
-        <Download size={16} className="text-white/80" /> {t("app.install")}
+        <Download size={16} className={light ? "" : "text-white/80"} /> {t("app.install")}
       </button>
-      <p className="text-xs leading-relaxed text-white/70">{t("app.installHint")}</p>
+      <p className={`text-center text-xs leading-relaxed ${light ? "text-[var(--dim)]" : "text-white/70"}`}>{t("app.installHint")}</p>
       {couponEnabled && !installed ? (
-        <p className="text-xs font-bold leading-relaxed text-emerald-300">
+        <p className={`text-center text-xs font-bold leading-relaxed ${light ? "text-emerald-600" : "text-emerald-300"}`}>
           {t("app.couponHint", { p: couponPercent, code: APP_COUPON_CODE })}
         </p>
       ) : null}
       {couponEnabled && installed ? (
         <div className="w-full text-left">
-          <p className="mb-2 text-center text-sm font-black text-white">
+          <p className={`mb-2 text-center text-sm font-black ${light ? "" : "text-white"}`}>
             {t("app.couponTitle", { p: couponPercent })}
           </p>
           <CouponReveal code={APP_COUPON_CODE} dark />
         </div>
       ) : null}
       {showSteps ? (
-        <p className="rounded-lg border border-white/30 bg-white/10 px-4 py-2.5 text-xs leading-relaxed text-white/90">
+        <p className={light ? "rounded-lg bg-[var(--space-surface-alt)] px-4 py-2.5 text-center text-xs leading-relaxed text-[var(--dim)]" : "rounded-lg border border-white/30 bg-white/10 px-4 py-2.5 text-xs leading-relaxed text-white/90"}>
           {isIOS() ? t("app.iosSteps") : t("app.androidSteps")}
         </p>
       ) : null}

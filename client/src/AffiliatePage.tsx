@@ -40,7 +40,7 @@ import {
 import { api, type ApiResponse } from "./api";
 import { actionFields } from "./fields";
 import type { Actions } from "../../server/src/actions";
-import { Logo, fmtBRL, resolveMedia } from "./lib";
+import { InstallAppButton, Logo, fmtBRL, resolveMedia } from "./lib";
 import { useLocale } from "./i18n";
 import { validateAdPixels, type AdPixels } from "./pixels";
 import {
@@ -2873,6 +2873,11 @@ export function AffiliatePage({ initialCode }: { initialCode: string }) {
                 </button>
               ))}
             </nav>
+            {/* Baixar o aplicativo da loja: mesmo app, com atalho para
+                este painel; some quando já aberto pelo ícone. */}
+            <div className="mt-4 rounded-3xl bg-[var(--surface)] p-4 shadow-sm">
+              <InstallAppButton variant="light" />
+            </div>
             <div className="mt-4 flex items-center gap-3 rounded-3xl bg-[var(--surface)] p-4 shadow-sm">
               <span className="font-display flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[var(--orange)] font-black text-white">
                 {aff.name
