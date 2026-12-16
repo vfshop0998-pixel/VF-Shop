@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
   BadgeCheck,
+  BellRing,
   Bot,
   Check,
   ChevronRight,
@@ -42,6 +43,14 @@ import { actionFields } from "./fields";
 import type { Actions } from "../../server/src/actions";
 import { InstallAppButton, Logo, fmtBRL, resolveMedia } from "./lib";
 import { useLocale } from "./i18n";
+import {
+  currentPushSubscription,
+  isIOS,
+  isStandaloneApp,
+  pushSupported,
+  subscribeToPush,
+  unsubscribeFromPush,
+} from "./pwa";
 import { validateAdPixels, type AdPixels } from "./pixels";
 import {
   SingleImageControl,
@@ -1732,6 +1741,128 @@ function ChipRow({
  * decomposição, pedidos e menu Mais — marca e cores da VF Shop, dados
  * reais do afiliado, nada inventado.
  */
+/** Notificações de venda do afiliado neste aparelho: só as vendas
+ *  creditadas a ele (pedido pelo link dele e pagamento confirmado),
+ *  com produto, valor e comissão. Tocando, abre este painel. */
+function AffiliatePushPanel({ code }: { code: string }) {
+  const queryClient = useQueryClient();
+  const [msg, setMsg] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [thisDevice, setThisDevice] = useState<boolean | null>(null);
+  const status = useQuery({
+    queryKey: ["affiliate-push-status", code],
+    queryFn: () => api.getAffiliatePushStatus({ code }),
+  });
+  useEffect(() => {
+    let alive = true;
+    currentPushSubscription()
+      .then((sub) => alive && setThisDevice(!!sub))
+      .catch(() => alive && setThisDevice(false));
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const refresh = () =>
+    queryClient.invalidateQueries({ queryKey: ["affiliate-push-status", code] });
+  const activate = async () => {
+    setBusy(true); setMsg(""); setError("");
+    try {
+      const { publicKey } = status.data ?? (await api.getAffiliatePushStatus({ code }));
+      const sub = await subscribeToPush(publicKey);
+      await api.subscribeAffiliatePush({
+        code,
+        endpoint: sub.endpoint,
+        p256dh: sub.p256dh,
+        auth: sub.auth,
+        userAgent: navigator.userAgent,
+      });
+      setThisDevice(true);
+      setMsg("Notificações das suas vendas ativadas neste aparelho. Manda um teste para conferir.");
+      refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Não foi possível ativar neste aparelho.");
+    } finally { setBusy(false); }
+  };
+  const deactivate = async () => {
+    setBusy(true); setMsg(""); setError("");
+    try {
+      const endpoint = await unsubscribeFromPush();
+      if (endpoint) await api.unsubscribeAffiliatePush({ code, endpoint });
+      setThisDevice(false);
+      setMsg("Notificações desativadas neste aparelho.");
+      refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Não foi possível desativar.");
+    } finally { setBusy(false); }
+  };
+  const test = async () => {
+    setBusy(true); setMsg(""); setError("");
+    try {
+      const r = await api.sendAffiliateTestPush({ code });
+      setMsg(r.sent > 0
+        ? `Teste enviado para ${r.sent} aparelho(s). Confere a notificação aí.`
+        : "Nenhum aparelho recebeu. Ative as notificações neste aparelho primeiro.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Falha ao enviar o teste.");
+    } finally { setBusy(false); }
+  };
+  return (
+    <div className="mt-4 rounded-3xl bg-[var(--surface)] p-4 shadow-sm">
+      <h2 className="font-display flex items-center gap-2 text-lg font-black">
+        <BellRing size={20} className="text-[var(--accent)]" /> Notificações das suas vendas
+      </h2>
+      <p className="mt-1 text-sm text-[var(--dim)]">
+        Receba um aviso no celular a cada venda pelo seu link e a cada
+        pagamento confirmado, com produto, valor e sua comissão. Só as
+        suas vendas — nunca as de outro afiliado.
+      </p>
+      {isIOS() && !isStandaloneApp() && (
+        <p className="mt-3 rounded-xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800">
+          No iPhone, primeiro instale a VF Shop na tela de início
+          (Compartilhar &gt; Adicionar à Tela de Início) e abra pelo
+          ícone, entrando neste painel. Só assim o iPhone libera as
+          notificações.
+        </p>
+      )}
+      {!pushSupported() && (
+        <p className="mt-3 rounded-xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800">
+          Este navegador não suporta notificações. Abra a VF Shop no
+          Chrome (Android) ou pelo ícone instalado na tela de início
+          (iPhone).
+        </p>
+      )}
+      <p className="mt-3 text-sm text-[var(--dim)]">
+        {thisDevice
+          ? "Este aparelho está recebendo os avisos das suas vendas."
+          : "Este aparelho ainda não está recebendo os avisos das suas vendas."}
+        {status.data ? ` Aparelhos inscritos: ${status.data.subscriptions}.` : ""}
+      </p>
+      {msg && <p className="mt-2 text-sm font-semibold text-emerald-700">{msg}</p>}
+      {error && <p role="alert" className="mt-2 text-sm font-semibold text-red-600">{error}</p>}
+      <div className="mt-4 flex flex-wrap gap-2">
+        {!thisDevice ? (
+          <button type="button" onClick={activate} disabled={busy}
+            className="flex min-h-11 items-center gap-2 rounded-full bg-[var(--accent)] px-4 text-sm font-extrabold text-white disabled:opacity-60">
+            <BellRing size={17} /> Ativar notificações de vendas neste aparelho
+          </button>
+        ) : (
+          <>
+            <button type="button" onClick={test} disabled={busy}
+              className="flex min-h-11 items-center gap-2 rounded-full bg-[var(--accent)] px-4 text-sm font-extrabold text-white disabled:opacity-60">
+              <BellRing size={17} /> Enviar notificação de teste
+            </button>
+            <button type="button" onClick={deactivate} disabled={busy}
+              className="flex min-h-11 items-center gap-2 rounded-full border border-[var(--border)] px-4 text-sm font-extrabold disabled:opacity-60">
+              Desativar neste aparelho
+            </button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function AffiliatePage({ initialCode }: { initialCode: string }) {
   const { t, dateTime } = useLocale();
   const queryClient = useQueryClient();
@@ -2149,6 +2280,7 @@ export function AffiliatePage({ initialCode }: { initialCode: string }) {
               </p>
             </div>
 
+            <AffiliatePushPanel code={aff.code} />
             <div className="mt-4">
               <label htmlFor="aff-period" className="sr-only">
                 Período
@@ -2800,6 +2932,7 @@ export function AffiliatePage({ initialCode }: { initialCode: string }) {
             <div className="mt-4 rounded-3xl bg-[var(--surface)] p-4 shadow-sm">
               <InstallAppButton variant="light" />
             </div>
+            <AffiliatePushPanel code={aff.code} />
             <div className="mt-4 flex items-center gap-3 rounded-3xl bg-[var(--surface)] p-4 shadow-sm">
               <span className="font-display flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[var(--orange)] font-black text-white">
                 {aff.name

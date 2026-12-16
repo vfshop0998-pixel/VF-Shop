@@ -1877,14 +1877,23 @@ function fmtBRLPush(cents: number): string {
   });
 }
 
-/** Dispara push para todos os aparelhos inscritos; limpa inscrição morta. */
+/**
+ * Dispara push só para os aparelhos do dono certo: affiliateCode ""
+ * (padrão) = aparelhos do Admin; código = aparelhos daquele afiliado.
+ * Nunca mistura: venda de um afiliado não avisa outro, e aparelho de
+ * afiliado não recebe venda da loja sem ele. Limpa inscrição morta.
+ */
 async function notifySalePush(
   ctx: Ctx,
   payload: PushPayload,
+  affiliateCode = "",
 ): Promise<{ sent: number; failed: number }> {
   try {
     const db = ctx.db<typeof schema>();
-    const subs = await db.select().from(schema.pushSubscriptions);
+    const subs = await db
+      .select()
+      .from(schema.pushSubscriptions)
+      .where(eq(schema.pushSubscriptions.affiliateCode, affiliateCode));
     if (subs.length === 0) return { sent: 0, failed: 0 };
     const keys = await ensureVapidKeys(ctx);
     let sent = 0;
@@ -1941,6 +1950,62 @@ function salePushPayload(
       };
 }
 
+
+/** Push para o afiliado: só venda dele, com a comissão dele. */
+function affiliateSalePushPayload(
+  kind: "created" | "paid" | "test",
+  order: {
+    code: string;
+    productTitle: string;
+    quantity: number;
+    totalCents: number;
+    affiliateGainCents: number;
+  },
+): PushPayload {
+  if (kind === "test") {
+    return {
+      title: "VF Shop — notificação de teste",
+      body: "Funcionou! É assim que você vai receber os avisos das suas vendas neste aparelho.",
+      url: "/#/afiliado",
+      tag: "vf-shop-afiliado-teste",
+    };
+  }
+  const item = `${order.quantity}x ${order.productTitle}`;
+  const total = fmtBRLPush(order.totalCents);
+  const gain =
+    order.affiliateGainCents > 0
+      ? ` · Sua comissão: ${fmtBRLPush(order.affiliateGainCents)}`
+      : "";
+  return kind === "paid"
+    ? {
+        title: `Pagamento confirmado — ${total}`,
+        body: `${item} · Pedido ${order.code}${gain}`,
+        url: "/#/afiliado",
+        tag: `vf-shop-afiliado-pago-${order.code}`,
+      }
+    : {
+        title: `Nova venda pelo seu link — ${total}`,
+        body: `${item} · Pedido ${order.code}${gain}`,
+        url: "/#/afiliado",
+        tag: `vf-shop-afiliado-pedido-${order.code}`,
+      };
+}
+
+/** Avisa Admin e, se a venda é de um afiliado, só aquele afiliado. */
+function notifyOrderPush(
+  ctx: Ctx,
+  kind: "created" | "paid",
+  order: z.infer<typeof orderShape>,
+): void {
+  void notifySalePush(ctx, salePushPayload(kind, order));
+  if (order.affiliateCode) {
+    void notifySalePush(
+      ctx,
+      affiliateSalePushPayload(kind, order),
+      order.affiliateCode,
+    );
+  }
+}
 
 const affiliateAdminShape = z.object({
   id: z.number(),
@@ -9148,9 +9213,9 @@ export const Actions = {
       // o pedido segue normal.
       {
         const order = toOrder(row);
-        void notifySalePush(ctx, salePushPayload("created", order));
+        notifyOrderPush(ctx, "created", order);
         if (order.paymentStatus === "aprovado") {
-          void notifySalePush(ctx, salePushPayload("paid", order));
+          notifyOrderPush(ctx, "paid", order);
         }
       }
       return { order: toOrder(row) };
@@ -9875,7 +9940,8 @@ export const Actions = {
       const db = ctx.db<typeof schema>();
       const subs = await db
         .select({ id: schema.pushSubscriptions.id })
-        .from(schema.pushSubscriptions);
+        .from(schema.pushSubscriptions)
+        .where(eq(schema.pushSubscriptions.affiliateCode, ""));
       return { publicKey: keys.publicKey, subscriptions: subs.length };
     },
   }),
@@ -9904,6 +9970,7 @@ export const Actions = {
           p256dh: args.p256dh,
           auth: args.auth,
           userAgent: args.userAgent,
+          affiliateCode: "",
           lastSeenAt: now,
         })
         .onConflictDoUpdate({
@@ -9912,12 +9979,14 @@ export const Actions = {
             p256dh: args.p256dh,
             auth: args.auth,
             userAgent: args.userAgent,
+            affiliateCode: "",
             lastSeenAt: now,
           },
         });
       const subs = await db
         .select({ id: schema.pushSubscriptions.id })
-        .from(schema.pushSubscriptions);
+        .from(schema.pushSubscriptions)
+        .where(eq(schema.pushSubscriptions.affiliateCode, ""));
       return { ok: true as const, subscriptions: subs.length };
     },
   }),
@@ -9939,7 +10008,8 @@ export const Actions = {
         .where(eq(schema.pushSubscriptions.endpoint, args.endpoint));
       const subs = await db
         .select({ id: schema.pushSubscriptions.id })
-        .from(schema.pushSubscriptions);
+        .from(schema.pushSubscriptions)
+        .where(eq(schema.pushSubscriptions.affiliateCode, ""));
       return { ok: true as const, subscriptions: subs.length };
     },
   }),
@@ -9960,6 +10030,146 @@ export const Actions = {
           quantity: 0,
           totalCents: 0,
         }),
+      );
+    },
+  }),
+
+  getAffiliatePushStatus: defineAction({
+    description:
+      "Status das notificações de venda do afiliado aprovado: chave pública VAPID e quantos aparelhos dele estão inscritos. Pendente não ativa.",
+    request: z.object({ code: z.string().trim().min(2).max(40) }),
+    response: z.object({
+      publicKey: z.string(),
+      subscriptions: z.number(),
+    }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const code = args.code.trim().toUpperCase();
+      const rows = await db
+        .select()
+        .from(schema.affiliates)
+        .where(eq(schema.affiliates.code, code))
+        .limit(1);
+      const aff = rows[0];
+      if (!aff || aff.approved !== 1 || aff.active !== 1) {
+        throw new Error("Afiliado não aprovado.");
+      }
+      const keys = await ensureVapidKeys(ctx);
+      const subs = await db
+        .select({ id: schema.pushSubscriptions.id })
+        .from(schema.pushSubscriptions)
+        .where(eq(schema.pushSubscriptions.affiliateCode, code));
+      return { publicKey: keys.publicKey, subscriptions: subs.length };
+    },
+  }),
+
+  subscribeAffiliatePush: defineAction({
+    description:
+      "Guarda a inscrição de push do aparelho do afiliado aprovado, vinculada ao código dele: só recebe as vendas creditadas a ele.",
+    request: z.object({
+      code: z.string().trim().min(2).max(40),
+      endpoint: z.string().url().max(2000),
+      p256dh: z.string().min(10).max(300),
+      auth: z.string().min(5).max(100),
+      userAgent: z.string().max(300).default(""),
+    }),
+    response: z.object({ ok: z.literal(true), subscriptions: z.number() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const code = args.code.trim().toUpperCase();
+      const rows = await db
+        .select()
+        .from(schema.affiliates)
+        .where(eq(schema.affiliates.code, code))
+        .limit(1);
+      const aff = rows[0];
+      if (!aff || aff.approved !== 1 || aff.active !== 1) {
+        throw new Error("Afiliado não aprovado.");
+      }
+      await ensureVapidKeys(ctx);
+      const now = new Date();
+      await db
+        .insert(schema.pushSubscriptions)
+        .values({
+          endpoint: args.endpoint,
+          p256dh: args.p256dh,
+          auth: args.auth,
+          userAgent: args.userAgent,
+          affiliateCode: code,
+          lastSeenAt: now,
+        })
+        .onConflictDoUpdate({
+          target: schema.pushSubscriptions.endpoint,
+          set: {
+            p256dh: args.p256dh,
+            auth: args.auth,
+            userAgent: args.userAgent,
+            affiliateCode: code,
+            lastSeenAt: now,
+          },
+        });
+      const subs = await db
+        .select({ id: schema.pushSubscriptions.id })
+        .from(schema.pushSubscriptions)
+        .where(eq(schema.pushSubscriptions.affiliateCode, code));
+      return { ok: true as const, subscriptions: subs.length };
+    },
+  }),
+
+  unsubscribeAffiliatePush: defineAction({
+    description:
+      "Remove a inscrição de push deste aparelho do afiliado (só a dele).",
+    request: z.object({
+      code: z.string().trim().min(2).max(40),
+      endpoint: z.string().url().max(2000),
+    }),
+    response: z.object({ ok: z.literal(true), subscriptions: z.number() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const code = args.code.trim().toUpperCase();
+      await db
+        .delete(schema.pushSubscriptions)
+        .where(
+          and(
+            eq(schema.pushSubscriptions.endpoint, args.endpoint),
+            eq(schema.pushSubscriptions.affiliateCode, code),
+          ),
+        );
+      const subs = await db
+        .select({ id: schema.pushSubscriptions.id })
+        .from(schema.pushSubscriptions)
+        .where(eq(schema.pushSubscriptions.affiliateCode, code));
+      return { ok: true as const, subscriptions: subs.length };
+    },
+  }),
+
+  sendAffiliateTestPush: defineAction({
+    description:
+      "Notificação de teste só para os aparelhos do afiliado aprovado.",
+    request: z.object({ code: z.string().trim().min(2).max(40) }),
+    response: z.object({ sent: z.number(), failed: z.number() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const code = args.code.trim().toUpperCase();
+      const rows = await db
+        .select()
+        .from(schema.affiliates)
+        .where(eq(schema.affiliates.code, code))
+        .limit(1);
+      const aff = rows[0];
+      if (!aff || aff.approved !== 1 || aff.active !== 1) {
+        throw new Error("Afiliado não aprovado.");
+      }
+      return notifySalePush(
+        ctx,
+        affiliateSalePushPayload("test", {
+          code: "",
+          productTitle: "",
+          quantity: 0,
+          totalCents: 0,
+          affiliateGainCents: 0,
+        }),
+        code,
       );
     },
   }),
@@ -10046,7 +10256,7 @@ export const Actions = {
       // Confirmou o pedido agora (antes estava pendente): avisa o
       // aparelho do dono que o pagamento foi confirmado.
       if (args.status === "confirmado" && row.status !== "confirmado") {
-        void notifySalePush(ctx, salePushPayload("paid", toOrder(u)));
+        notifyOrderPush(ctx, "paid", toOrder(u));
       }
       return { order: toOrder(u) };
     },
@@ -14022,7 +14232,7 @@ export async function handleAppmaxWebhook(
   }).where(eq(schema.orders.id, row.id));
   if (allPaid) {
     const updated = { ...row, paymentInfo, paymentStatus: "aprovado", status: row.status === "pendente" ? "confirmado" : row.status, stageTimestamps: JSON.stringify(stages) };
-    void notifySalePush(ctx, salePushPayload("paid", toOrder(updated as OrderRow)));
+    notifyOrderPush(ctx, "paid", toOrder(updated as OrderRow));
     void sendOrderEmail(s, {
       code: row.code, customerName: row.customerName, email: row.email,
       productTitle: row.productTitle, quantity: row.quantity,

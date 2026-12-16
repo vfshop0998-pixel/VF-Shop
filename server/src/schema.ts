@@ -449,6 +449,9 @@ export const pushSubscriptions = pgTable("push_subscriptions", {
   p256dh: text("p256dh").notNull(),
   auth: text("auth").notNull(),
   userAgent: text("user_agent").notNull().default(""),
+  // Dono da inscrição: "" = Admin (Flavio, recebe todas as vendas);
+  // código do afiliado = só as vendas creditadas a ele.
+  affiliateCode: text("affiliate_code").notNull().default(""),
   createdAt: timestamp("created_at", { mode: "date", withTimezone: true })
     .notNull()
     .defaultNow(),

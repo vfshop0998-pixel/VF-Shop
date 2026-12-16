@@ -971,6 +971,66 @@ export const FIELDS = {
       "maxLength": 40
     }
   },
+  "getAffiliatePushStatus": {
+    "code": {
+      "name": "code",
+      "minLength": 2,
+      "required": true,
+      "maxLength": 40
+    }
+  },
+  "subscribeAffiliatePush": {
+    "code": {
+      "name": "code",
+      "minLength": 2,
+      "required": true,
+      "maxLength": 40
+    },
+    "endpoint": {
+      "name": "endpoint",
+      "maxLength": 2000,
+      "type": "url",
+      "required": true
+    },
+    "p256dh": {
+      "name": "p256dh",
+      "minLength": 10,
+      "required": true,
+      "maxLength": 300
+    },
+    "auth": {
+      "name": "auth",
+      "minLength": 5,
+      "required": true,
+      "maxLength": 100
+    },
+    "userAgent": {
+      "name": "userAgent",
+      "maxLength": 300
+    }
+  },
+  "unsubscribeAffiliatePush": {
+    "code": {
+      "name": "code",
+      "minLength": 2,
+      "required": true,
+      "maxLength": 40
+    },
+    "endpoint": {
+      "name": "endpoint",
+      "maxLength": 2000,
+      "type": "url",
+      "required": true
+    }
+  },
+  "sendAffiliateTestPush": {
+    "code": {
+      "name": "code",
+      "minLength": 2,
+      "required": true,
+      "maxLength": 40
+    }
+  },
   "listOrders": {
     "pin": {
       "name": "pin",
