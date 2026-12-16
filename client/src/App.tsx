@@ -134,7 +134,10 @@ export function App() {
     );
   } else {
     const { settings, reviews } = store.data;
-    if (route.startsWith("#/categoria/")) {
+    if (route.startsWith("#/ofertas")) {
+      // Aba Ofertas da barra de baixo: inicial rolada até as ofertas.
+      content = <HomePage settings={settings} />;
+    } else if (route.startsWith("#/categoria/")) {
       const slug = decodeURIComponent(route.slice("#/categoria/".length)).split(/[?&]/)[0] ?? "";
       content = <CategoryPage settings={settings} slug={slug} />;
     } else if (route.startsWith("#/busca")) {
@@ -186,7 +189,7 @@ export function App() {
                 percent={store.data.settings.appCouponPercent ?? 20}
               />
             )}
-          <CookieBanner pixels={allPixels} />
+          <CookieBanner pixels={allPixels} lifted={route === "#/" || route.startsWith("#/ofertas") || route.startsWith("#/categoria/") || route.startsWith("#/busca")} />
         </>
       ) : null}
     </LocaleProvider>

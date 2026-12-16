@@ -1,23 +1,39 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   Baby,
+  Bell,
   ChefHat,
+  Copy,
+  Download,
   Dumbbell,
+  Flame,
+  Home,
   LayoutGrid,
+  MapPin,
+  Menu,
+  MessageCircle,
+  PackageSearch,
   PawPrint,
+  Percent,
   Search,
+  ShieldCheck,
+  ShoppingCart,
   Smartphone,
   Sofa,
   Sparkles,
   Star,
   Store,
+  TicketPercent,
   Truck,
+  Users,
   Wrench,
+  X,
   type LucideIcon,
 } from "lucide-react";
 import { api } from "./api";
-import { Footer, Logo, OfferTopBar, offerName, offerSubtitle, resolveMedia, WhatsAppSupport, type Settings } from "./lib";
+import { Footer, Logo, OfferTopBar, offerName, offerSubtitle, resolveMedia, useCountdown, WhatsAppSupport, type Settings } from "./lib";
+import { canInstallWithPrompt, isIOS, isStandaloneApp, promptInstall } from "./pwa";
 import { useLocale } from "./i18n";
 
 // Loja grande da VF Shop (2026-12-15): página inicial com busca, menu
@@ -173,87 +189,582 @@ function ProductCard({
   );
 }
 
-function StoreHeader({ settings }: { settings: Settings }) {
-  const { t } = useLocale();
-  const [q, setQ] = useState("");
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const term = q.trim();
-    if (term) go(`#/busca?q=${encodeURIComponent(term)}`);
+// ---------------------------------------------------------------------------
+// Visual estilo aplicativo (pedido do dono, 2026-12-16, a partir de print
+// circulado): menu em cima e menu embaixo, nas cores e na marca da
+// VF Shop. Topo: ledzinho + faixa da oferta (OfferTopBar, sem duplicar),
+// cabeçalho azul fixo com logo, busca grande arredondada e sino,
+// localização detectada de verdade (nunca inventada), abas de
+// categorias, atalhos redondos e faixa verde de benefício real.
+// Embaixo: barra fixa Início/Categorias/Carrinho/Ofertas/Mais, só nas
+// páginas de catálogo (inicial, categoria, busca) — página de produto
+// continua com a barra Comprar Agora mandando e o checkout sem barra.
+// ---------------------------------------------------------------------------
+
+type Sheet = "coupons" | "categories" | "more" | "cart" | "install" | null;
+
+function useBagQty(): number {
+  const read = () => {
+    try {
+      const n = Number(sessionStorage.getItem("vf-qty") ?? "0");
+      return Number.isFinite(n) && n > 0 ? Math.min(99, Math.floor(n)) : 0;
+    } catch {
+      return 0;
+    }
   };
+  const [qty, setQty] = useState(read);
+  useEffect(() => {
+    const tick = () => setQty(read());
+    const id = window.setInterval(tick, 800);
+    window.addEventListener("focus", tick);
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener("focus", tick);
+    };
+  }, []);
+  return qty;
+}
+
+/** Cidade real do visitante: cache da sessão (mesma chave da página de
+ *  produto) ou localização por IP. Sem cidade confiável, null e o texto
+ *  fica genérico. Nunca pede permissão de geolocalização na inicial. */
+function useDeliveryCity(): string | null {
+  const { isIntl } = useLocale();
+  const [city, setCity] = useState<string | null>(null);
+  useEffect(() => {
+    if (isIntl) return;
+    try {
+      const cached = sessionStorage.getItem("vf-delivery-city");
+      if (cached) {
+        const parsed = JSON.parse(cached) as { city?: string; uf?: string };
+        if (parsed?.city) {
+          setCity(parsed.uf ? `${parsed.city} (${parsed.uf})` : parsed.city);
+          return;
+        }
+      }
+    } catch {
+      /* cache corrompido — tenta por IP */
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await fetch("https://ipapi.co/json/", {
+          headers: { Accept: "application/json" },
+        });
+        const ip = (await res.json()) as Record<string, unknown>;
+        if (cancelled) return;
+        if (String(ip.country_code ?? "").toUpperCase() !== "BR") return;
+        const name = String(ip.city ?? "").trim();
+        if (!/^[\p{L}][\p{L}\s'-]{1,40}$/u.test(name)) return;
+        const uf = String(ip.region_code ?? "").trim().toUpperCase();
+        const loc = { city: name, uf: /^[A-Z]{2}$/.test(uf) ? uf : "" };
+        try {
+          sessionStorage.setItem("vf-delivery-city", JSON.stringify(loc));
+        } catch {
+          /* sem storage — vale só nesta visita */
+        }
+        setCity(loc.uf ? `${loc.city} (${loc.uf})` : loc.city);
+      } catch {
+        /* sem cidade confiável: texto genérico */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isIntl]);
+  return city;
+}
+
+function scrollToId(id: string) {
+  document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function SheetShell({
+  title,
+  onClose,
+  children,
+}: {
+  title: string;
+  onClose: () => void;
+  children: React.ReactNode;
+}) {
   return (
-    <>
-      <OfferTopBar settings={settings} />
-      <header className="border-b border-[var(--border)] bg-[var(--surface)]">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-3 px-4 py-3">
-          <a href="#/" aria-label={t("common.homeAria")} className="shrink-0">
-            <Logo height={44} />
-          </a>
-          <form onSubmit={submit} className="order-3 w-full sm:order-2 sm:w-auto sm:flex-1" role="search">
-            <label className="relative block">
-              <span className="sr-only">{t("home.searchAria")}</span>
-              <Search
-                size={18}
-                className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--dim)]"
-              />
-              <input
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-                placeholder={t("home.searchPlaceholder")}
-                className="min-h-11 w-full rounded-full border border-[var(--border)] bg-[var(--space-surface-alt)] py-2.5 pl-10 pr-4 text-[15px] outline-none focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent)]/25"
-              />
-            </label>
-          </form>
-          <nav className="order-2 ml-auto sm:order-3 sm:ml-0">
-            <button
-              type="button"
-              onClick={() => go("#/rastrear")}
-              className="flex min-h-11 items-center gap-1.5 rounded-full px-3 text-sm font-semibold text-[var(--accent)] hover:bg-[var(--space-surface-alt)]"
-            >
-              <Search size={17} /> {t("common.trackShort")}
-            </button>
-          </nav>
+    <div className="fixed inset-0 z-[60]" role="dialog" aria-modal="true" aria-label={title}>
+      <button
+        type="button"
+        aria-label={title}
+        onClick={onClose}
+        className="absolute inset-0 h-full w-full cursor-default bg-black/55"
+      />
+      <div className="vf-slide-up absolute inset-x-0 bottom-0 max-h-[85vh] overflow-y-auto rounded-t-3xl bg-[var(--surface)] px-5 pb-safe pt-4 shadow-2xl sm:inset-x-auto sm:left-1/2 sm:w-[440px] sm:-translate-x-1/2">
+        <div className="mb-3 flex items-center justify-between gap-3">
+          <h2 className="font-display text-lg font-black">{title}</h2>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="×"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--space-surface-alt)] text-[var(--dim)]"
+          >
+            <X size={20} />
+          </button>
         </div>
-      </header>
-    </>
+        {children}
+      </div>
+    </div>
   );
 }
 
-function CategoryMenu({ categories }: { categories: CatalogCategory[] }) {
+function CouponSheet({ settings, onClose }: { settings: Settings; onClose: () => void }) {
+  const { t } = useLocale();
+  const [copied, setCopied] = useState("");
+  const rows: Array<{ code: string; label: string }> = [
+    { code: "VFSHOP10", label: t("coupons.first") },
+  ];
+  if (settings.showWelcomePopup) {
+    rows.push({
+      code: "VF15",
+      label: t("coupons.signup", { p: settings.signupCouponPercent ?? 15 }),
+    });
+  }
+  if (settings.appCouponEnabled !== false) {
+    rows.push({
+      code: "VFAPP20",
+      label: t("coupons.app", { p: settings.appCouponPercent ?? 20 }),
+    });
+  }
+  return (
+    <SheetShell title={t("coupons.title")} onClose={onClose}>
+      <div className="space-y-2.5 pb-4">
+        {rows.map((r) => (
+          <div
+            key={r.code}
+            className="flex items-center gap-3 rounded-2xl border border-dashed border-[var(--accent)]/50 bg-[var(--space-surface-alt)] p-3"
+          >
+            <TicketPercent size={26} className="shrink-0 text-[var(--accent)]" />
+            <div className="min-w-0 flex-1">
+              <p translate="no" className="notranslate font-display text-base font-black tracking-wide">
+                {r.code}
+              </p>
+              <p className="text-sm text-[var(--dim)]">{r.label}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                void navigator.clipboard?.writeText(r.code).catch(() => undefined);
+                setCopied(r.code);
+              }}
+              className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-full bg-[var(--accent)] px-4 text-sm font-bold text-white active:scale-[0.98]"
+            >
+              <Copy size={15} /> {copied === r.code ? t("common.copied") : t("common.copy")}
+            </button>
+          </div>
+        ))}
+        <p className="pt-1 text-center text-xs text-[var(--dim)]">{t("coupons.note")}</p>
+      </div>
+    </SheetShell>
+  );
+}
+
+function CategoriesSheet({
+  categories,
+  onClose,
+}: {
+  categories: CatalogCategory[];
+  onClose: () => void;
+}) {
   const { t, locale } = useLocale();
   return (
-    <nav aria-label={t("home.categories")} className="mx-auto max-w-6xl px-4 pt-4">
-      <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+    <SheetShell title={t("home.categories")} onClose={onClose}>
+      <div className="grid grid-cols-2 gap-2.5 pb-4">
         {categories.map((c) => {
           const Icon = ICONS[c.icon] ?? LayoutGrid;
           return (
             <button
               key={c.slug}
               type="button"
-              onClick={() => go(`#/categoria/${c.slug}`)}
-              className="flex min-h-11 shrink-0 items-center gap-2 rounded-full bg-[var(--surface)] px-4 text-sm font-bold shadow-sm ring-1 ring-[var(--border)] active:scale-[0.98]"
+              onClick={() => {
+                onClose();
+                go(`#/categoria/${c.slug}`);
+              }}
+              className="flex min-h-14 items-center gap-2.5 rounded-2xl bg-[var(--space-surface-alt)] px-3.5 text-left text-sm font-bold active:scale-[0.98]"
             >
               {c.imageUrl ? (
-                <img
-                  src={resolveMedia(c.imageUrl)}
-                  alt=""
-                  className="h-6 w-6 rounded-full object-cover"
-                  loading="lazy"
-                />
+                <img src={resolveMedia(c.imageUrl)} alt="" className="h-8 w-8 rounded-full object-cover" loading="lazy" />
               ) : (
-                <Icon size={18} className="text-[var(--accent)]" />
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--accent)]/12 text-[var(--accent)]">
+                  <Icon size={19} />
+                </span>
               )}
-              {categoryName(c, locale)}
+              <span className="min-w-0">{categoryName(c, locale)}</span>
             </button>
           );
         })}
+      </div>
+    </SheetShell>
+  );
+}
+
+function MoreSheet({
+  onClose,
+  openSheet,
+}: {
+  onClose: () => void;
+  openSheet: (s: Sheet) => void;
+}) {
+  const { t } = useLocale();
+  const item =
+    "flex min-h-14 w-full items-center gap-3 rounded-2xl bg-[var(--space-surface-alt)] px-4 text-left text-[15px] font-bold active:scale-[0.99]";
+  const iconWrap =
+    "flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--accent)]/12 text-[var(--accent)]";
+  return (
+    <SheetShell title={t("more.title")} onClose={onClose}>
+      <div className="space-y-2.5 pb-4">
+        <button type="button" className={item} onClick={() => { onClose(); go("#/rastrear"); }}>
+          <span className={iconWrap}><PackageSearch size={20} /></span> {t("common.track")}
+        </button>
+        <button type="button" className={item} onClick={() => openSheet("coupons")}>
+          <span className={iconWrap}><TicketPercent size={20} /></span> {t("shortcut.coupons")}
+        </button>
+        {!isStandaloneApp() && (
+          <button
+            type="button"
+            className={item}
+            onClick={async () => {
+              if (canInstallWithPrompt()) {
+                const ok = await promptInstall();
+                if (ok) onClose();
+                else openSheet("install");
+              } else {
+                openSheet("install");
+              }
+            }}
+          >
+            <span className={iconWrap}><Download size={20} /></span> {t("app.install")}
+          </button>
+        )}
+        <a
+          className={item}
+          href="https://wa.me/message/54QPUFUTYUZAE1"
+          target="_blank"
+          rel="noreferrer"
+        >
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-600">
+            <MessageCircle size={20} />
+          </span>
+          {t("common.whatsappSupport")}
+        </a>
+        <button type="button" className={item} onClick={() => { onClose(); go("#/afiliado/cadastro"); }}>
+          <span className={iconWrap}><Users size={20} /></span> {t("common.affiliates")}
+        </button>
+      </div>
+    </SheetShell>
+  );
+}
+
+function InstallSheet({ onClose }: { onClose: () => void }) {
+  const { t } = useLocale();
+  return (
+    <SheetShell title={t("app.install")} onClose={onClose}>
+      <p className="pb-5 text-[15px] leading-relaxed text-[var(--dim)]">
+        {isIOS() ? t("app.iosSteps") : t("app.androidSteps")}
+      </p>
+    </SheetShell>
+  );
+}
+
+function CartSheet({ onClose }: { onClose: () => void }) {
+  const { t } = useLocale();
+  return (
+    <SheetShell title={t("store.bagTitle")} onClose={onClose}>
+      <div className="pb-5 text-center">
+        <ShoppingCart size={36} className="mx-auto text-[var(--dim)]" />
+        <p className="mt-2 text-[15px] font-semibold text-[var(--dim)]">{t("cart.empty")}</p>
+        <button
+          type="button"
+          onClick={() => {
+            onClose();
+            go("#/ofertas");
+          }}
+          className="font-display mt-4 min-h-12 rounded-full bg-[var(--accent)] px-6 font-black text-white active:scale-[0.98]"
+        >
+          {t("cart.seeOffers")}
+        </button>
+      </div>
+    </SheetShell>
+  );
+}
+
+function Sheets({
+  sheet,
+  setSheet,
+  settings,
+  categories,
+}: {
+  sheet: Sheet;
+  setSheet: (s: Sheet) => void;
+  settings: Settings;
+  categories: CatalogCategory[];
+}) {
+  if (!sheet) return null;
+  const close = () => setSheet(null);
+  if (sheet === "coupons") return <CouponSheet settings={settings} onClose={close} />;
+  if (sheet === "categories") return <CategoriesSheet categories={categories} onClose={close} />;
+  if (sheet === "more")
+    return <MoreSheet onClose={close} openSheet={setSheet} />;
+  if (sheet === "install") return <InstallSheet onClose={close} />;
+  return <CartSheet onClose={close} />;
+}
+
+/** Barra de navegação fixa de baixo, estilo aplicativo. */
+function BottomNav({
+  active,
+  openSheet,
+}: {
+  active: "home" | "offers" | "other";
+  openSheet: (s: Sheet) => void;
+}) {
+  const { t } = useLocale();
+  const bagQty = useBagQty();
+  const item = (isActive: boolean) =>
+    `relative flex min-h-[56px] flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-bold ${
+      isActive ? "text-[var(--orange)]" : "text-[var(--dim)]"
+    }`;
+  return (
+    <nav
+      aria-label={t("more.title")}
+      className="fixed inset-x-0 bottom-0 z-50 border-t border-[var(--border)] bg-[var(--surface)]/97 pb-safe shadow-[0_-4px_18px_rgba(7,80,126,0.10)] backdrop-blur"
+    >
+      <div className="mx-auto flex max-w-2xl">
+        <button type="button" className={item(active === "home")} onClick={() => go("#/")}>
+          <Home size={23} /> {t("nav.home")}
+        </button>
+        <button type="button" className={item(false)} onClick={() => openSheet("categories")}>
+          <LayoutGrid size={23} /> {t("home.categories")}
+        </button>
+        <button
+          type="button"
+          className={item(false)}
+          onClick={() => (bagQty > 0 ? go("#/checkout") : openSheet("cart"))}
+        >
+          <span className="relative">
+            <ShoppingCart size={23} />
+            {bagQty > 0 && (
+              <span className="absolute -right-2.5 -top-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[var(--orange)] px-1 text-[10px] font-black text-white">
+                {bagQty}
+              </span>
+            )}
+          </span>
+          {t("nav.cart")}
+        </button>
+        <button type="button" className={item(active === "offers")} onClick={() => go("#/ofertas")}>
+          <Percent size={23} /> {t("nav.offers")}
+        </button>
+        <button type="button" className={item(false)} onClick={() => openSheet("more")}>
+          <Menu size={23} /> {t("nav.more")}
+        </button>
       </div>
     </nav>
   );
 }
 
+function StoreHeader({
+  settings,
+  categories,
+  activeCategory,
+  openSheet,
+}: {
+  settings: Settings;
+  categories: CatalogCategory[];
+  activeCategory?: string;
+  openSheet: (s: Sheet) => void;
+}) {
+  const { t, locale, isIntl } = useLocale();
+  const [q, setQ] = useState("");
+  const [bellOpen, setBellOpen] = useState(false);
+  const city = useDeliveryCity();
+  const countdown = useCountdown(settings);
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const term = q.trim();
+    if (term) go(`#/busca?q=${encodeURIComponent(term)}`);
+  };
+  const tab = (isActive: boolean) =>
+    `flex min-h-10 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-sm font-bold active:scale-[0.98] ${
+      isActive
+        ? "bg-[var(--orange)] text-white"
+        : "bg-white/12 text-white hover:bg-white/20"
+    }`;
+  const shortcuts: Array<{ icon: LucideIcon; label: string; onClick: () => void }> = [
+    {
+      icon: TicketPercent,
+      label: "VF15",
+      onClick: () => openSheet("coupons"),
+    },
+    {
+      icon: Flame,
+      label: offerName(settings, locale),
+      onClick: () => go("#/ofertas"),
+    },
+    {
+      icon: Percent,
+      label: t("shortcut.coupons"),
+      onClick: () => openSheet("coupons"),
+    },
+    {
+      icon: LayoutGrid,
+      label: t("home.categories"),
+      onClick: () => openSheet("categories"),
+    },
+    {
+      icon: PackageSearch,
+      label: t("common.track"),
+      onClick: () => go("#/rastrear"),
+    },
+  ];
+  if (!isStandaloneApp()) {
+    shortcuts.push({
+      icon: Download,
+      label: t("app.install"),
+      onClick: async () => {
+        if (canInstallWithPrompt()) {
+          const ok = await promptInstall();
+          if (!ok) openSheet("install");
+        } else {
+          openSheet("install");
+        }
+      },
+    });
+  }
+  return (
+    <>
+      {/* Ledzinho + faixa da oferta com cronômetro, como em todas as
+          páginas (sem duplicar); o cabeçalho azul abaixo é o fixo. */}
+      <OfferTopBar settings={settings} sticky={false} />
+      <header className="sticky top-0 z-40 bg-[#07507e] text-white shadow-md">
+        <div className="mx-auto max-w-6xl px-3 pb-2.5 pt-2.5 sm:px-4">
+          <div className="flex items-center gap-2.5">
+            <a href="#/" aria-label={t("common.homeAria")} className="shrink-0 rounded-xl bg-white px-1.5 py-0.5">
+              <Logo height={34} />
+            </a>
+            <form onSubmit={submit} className="min-w-0 flex-1" role="search">
+              <label className="relative block">
+                <span className="sr-only">{t("home.searchAria")}</span>
+                <Search
+                  size={18}
+                  className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--dim)]"
+                />
+                <input
+                  value={q}
+                  onChange={(e) => setQ(e.target.value)}
+                  placeholder={t("home.searchPlaceholder")}
+                  className="min-h-11 w-full rounded-full border-0 bg-white py-2.5 pl-10 pr-4 text-[15px] text-slate-800 outline-none placeholder:text-slate-500 focus:ring-2 focus:ring-[var(--orange)]"
+                />
+              </label>
+            </form>
+            <div className="relative shrink-0">
+              <button
+                type="button"
+                aria-label={t("home.bell")}
+                aria-expanded={bellOpen}
+                onClick={() => setBellOpen((v) => !v)}
+                className="relative flex h-11 w-11 items-center justify-center rounded-full bg-white/12 active:scale-[0.97]"
+              >
+                <Bell size={21} />
+                <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-[var(--orange)] ring-2 ring-[#07507e]" />
+              </button>
+              {bellOpen && (
+                <div className="absolute right-0 top-[52px] z-50 w-[280px] rounded-2xl bg-[var(--surface)] p-4 text-[var(--text)] shadow-2xl ring-1 ring-[var(--border)]">
+                  <p className="font-display flex items-center gap-2 font-black">
+                    <Flame size={18} className="text-[#b91c1c]" />
+                    <span translate="no" className="notranslate">{offerName(settings, locale)}</span>
+                  </p>
+                  <p className="mt-1.5 text-sm leading-relaxed text-[var(--dim)]">
+                    {t("home.bellBody", { time: countdown })}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBellOpen(false);
+                      go("#/ofertas");
+                    }}
+                    className="font-display mt-3 min-h-11 w-full rounded-full bg-[var(--orange)] font-black text-white active:scale-[0.98]"
+                  >
+                    {t("nav.offers")}
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+          <p className="mt-2 flex items-center gap-1.5 px-1 text-[13px] font-semibold text-white/90">
+            <MapPin size={15} className="shrink-0 text-[var(--orange)]" />
+            {isIntl
+              ? t("home.deliverWorld")
+              : city
+                ? t("home.deliverTo", { city })
+                : t("home.deliverAll")}
+          </p>
+          <nav aria-label={t("home.categories")} className="-mx-3 mt-2 overflow-x-auto px-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:-mx-4 sm:px-4">
+            <div className="flex gap-2 pb-0.5">
+              <button type="button" className={tab(!activeCategory)} onClick={() => go("#/")}>
+                {t("home.all")}
+              </button>
+              {categories.map((c) => {
+                const Icon = ICONS[c.icon] ?? LayoutGrid;
+                return (
+                  <button
+                    key={c.slug}
+                    type="button"
+                    className={tab(activeCategory === c.slug)}
+                    onClick={() => go(`#/categoria/${c.slug}`)}
+                  >
+                    <Icon size={16} /> {categoryName(c, locale)}
+                  </button>
+                );
+              })}
+            </div>
+          </nav>
+        </div>
+      </header>
+      {/* Atalhos redondos + faixa verde de benefício real */}
+      <div className="mx-auto max-w-6xl px-3 sm:px-4">
+        <div className="-mx-3 flex gap-1 overflow-x-auto px-3 pb-1 pt-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:-mx-4 sm:justify-center sm:gap-3 sm:px-4">
+          {shortcuts.map((s) => (
+            <button
+              key={s.label}
+              type="button"
+              onClick={s.onClick}
+              className="flex w-[76px] shrink-0 flex-col items-center gap-1.5 active:scale-[0.97]"
+            >
+              <span className="flex h-14 w-14 items-center justify-center rounded-full bg-[var(--surface)] text-[var(--accent)] shadow-sm ring-1 ring-[var(--border)]">
+                <s.icon size={25} />
+              </span>
+              <span className="line-clamp-2 min-h-8 text-center text-[11px] font-bold leading-tight">
+                {s.label}
+              </span>
+            </button>
+          ))}
+        </div>
+        <p className="mt-1 flex items-center justify-center gap-2 rounded-full bg-emerald-600 px-4 py-2 text-center text-[13px] font-bold text-white">
+          <ShieldCheck size={17} className="shrink-0" />
+          {isIntl ? t("home.benefitIntl") : t("home.benefit")}
+        </p>
+      </div>
+    </>
+  );
+}
+
 export function HomePage({ settings }: { settings: Settings }) {
   const { t, locale } = useLocale();
+  const [sheet, setSheet] = useState<Sheet>(null);
+  const countdown = useCountdown(settings);
+  const isOffersRoute =
+    typeof window !== "undefined" && window.location.hash.startsWith("#/ofertas");
+  useEffect(() => {
+    if (isOffersRoute) {
+      const id = window.setTimeout(() => scrollToId("ofertas"), 350);
+      return () => window.clearTimeout(id);
+    }
+  }, [isOffersRoute]);
   const catalog = useCatalog();
   const categories = catalog.data?.categories ?? [];
   const products = catalog.data?.products ?? [];
@@ -269,15 +780,25 @@ export function HomePage({ settings }: { settings: Settings }) {
     return map;
   }, [products]);
   const uncategorized = products.filter((p) => !p.categorySlug && !p.featured);
+  const offers = useMemo(
+    () =>
+      products
+        .filter((p) => p.compareAtCents > p.priceCents && p.priceCents > 0)
+        .sort(
+          (a, b) =>
+            1 - b.priceCents / b.compareAtCents - (1 - a.priceCents / a.compareAtCents),
+        )
+        .slice(0, 10),
+    [products],
+  );
 
   return (
-    <div className="min-h-screen">
-      <StoreHeader settings={settings} />
-      <CategoryMenu categories={categories} />
+    <div className="min-h-screen pb-20">
+      <StoreHeader settings={settings} categories={categories} openSheet={setSheet} />
       <main className="mx-auto max-w-6xl px-4 pb-12">
         {/* Banner da oferta + destaque (a escova) */}
         {settings.offer?.showOfferBar !== false && (
-        <section className="mt-4 overflow-hidden rounded-3xl bg-gradient-to-r from-[#7a0d0d] to-[#b91c1c] text-white shadow-sm">
+        <section id="oferta-do-dia" className="mt-4 scroll-mt-40 overflow-hidden rounded-3xl bg-gradient-to-r from-[#7a0d0d] to-[#b91c1c] text-white shadow-sm">
           <div className="grid items-center gap-4 p-5 sm:grid-cols-[1fr_auto] sm:p-7">
             <div className="min-w-0">
               <p
@@ -288,6 +809,9 @@ export function HomePage({ settings }: { settings: Settings }) {
               </p>
               <p className="mt-1 text-sm font-semibold text-white/90">
                 {offerSubtitle(settings, locale) || t("home.christmasSub")}
+              </p>
+              <p className="font-display mt-3 inline-flex items-center gap-2 rounded-full bg-black/30 px-3.5 py-1.5 text-sm font-black tabular-nums">
+                <Flame size={16} className="vf-pulse text-[var(--orange)]" /> {countdown}
               </p>
               {featured && (
                 <button
@@ -314,6 +838,21 @@ export function HomePage({ settings }: { settings: Settings }) {
             )}
           </div>
         </section>
+        )}
+
+        {offers.length > 0 && (
+          <section id="ofertas" className="mt-8 scroll-mt-40" aria-label={t("home.offers")}>
+            <h2 className="font-display mb-3 flex items-center gap-2 text-xl font-black">
+              <Percent size={21} className="text-[#b91c1c]" /> {t("home.offers")}
+            </h2>
+            <div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              {offers.map((p) => (
+                <div key={p.slug} className="w-[168px] shrink-0 sm:w-[200px]">
+                  <ProductCard p={p} settings={settings} />
+                </div>
+              ))}
+            </div>
+          </section>
         )}
 
         {catalog.isPending && (
@@ -369,7 +908,9 @@ export function HomePage({ settings }: { settings: Settings }) {
         )}
       </main>
       <Footer settings={settings} />
-      <WhatsAppSupport />
+      <WhatsAppSupport lifted />
+      <BottomNav active={isOffersRoute ? "offers" : "home"} openSheet={setSheet} />
+      <Sheets sheet={sheet} setSheet={setSheet} settings={settings} categories={categories} />
     </div>
   );
 }
@@ -385,6 +926,7 @@ export function CategoryPage({
 }) {
   const { t, locale } = useLocale();
   const catalog = useCatalog();
+  const [sheet, setSheet] = useState<Sheet>(null);
   const [sort, setSort] = useState<"relevance" | "low" | "high">("relevance");
   const categories = catalog.data?.categories ?? [];
   const category = slug ? categories.find((c) => c.slug === slug) : undefined;
@@ -410,9 +952,13 @@ export function CategoryPage({
     : t("home.resultsFor", { q: query ?? "" });
 
   return (
-    <div className="min-h-screen">
-      <StoreHeader settings={settings} />
-      <CategoryMenu categories={categories} />
+    <div className="min-h-screen pb-20">
+      <StoreHeader
+        settings={settings}
+        categories={categories}
+        activeCategory={slug}
+        openSheet={setSheet}
+      />
       <main className="mx-auto max-w-6xl px-4 pb-12 pt-5">
         <button
           type="button"
@@ -455,7 +1001,9 @@ export function CategoryPage({
         )}
       </main>
       <Footer settings={settings} />
-      <WhatsAppSupport />
+      <WhatsAppSupport lifted />
+      <BottomNav active="other" openSheet={setSheet} />
+      <Sheets sheet={sheet} setSheet={setSheet} settings={settings} categories={categories} />
     </div>
   );
 }
