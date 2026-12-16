@@ -1791,7 +1791,7 @@ function SettingsForm({ pin, initial }: { pin: string; initial: AdminSettings })
                 scope: "Nacional e internacional — Estados Unidos, Europa e mundo",
                 keyLabel: "Chave de API (API Key)",
                 secretLabel: "Senha da API / Secret",
-                storeLabel: "E-mail da conta CJ (opcional)",
+                storeLabel: "E-mail da conta CJ (necessário para avaliações)",
               },
               {
                 key: "dropi",
@@ -1848,7 +1848,7 @@ function SettingsForm({ pin, initial }: { pin: string; initial: AdminSettings })
                     <button type="button" onClick={() => cjReviewsMut.mutate()} disabled={cjReviewsMut.isPending} className="font-display min-h-11 rounded-full bg-[#0b7ab8] px-5 font-bold text-white disabled:opacity-60">
                       {cjReviewsMut.isPending ? "Importando avaliações da CJ…" : "Importar avaliações reais da CJ"}
                     </button>
-                    <p className="mt-2 text-xs text-[var(--dim)]">Usa a chave de API e o e-mail da conta CJ salvos acima (salve as configurações antes). Só entra avaliação real da CJ; sem chave, nada é inventado.</p>
+                    <p className="mt-2 text-xs text-[var(--dim)]">Usa a chave de API e o e-mail da conta CJ salvos acima (salve as configurações antes). Só entra avaliação real da CJ, sem duplicar; sem chave, nada é inventado. Com a chave salva e o fornecedor ligado, a loja importa avaliações novas sozinha 1x por dia — o botão importa na hora.</p>
                     {cjReviews ? <p className="mt-2 text-sm font-semibold">{cjReviews.message}</p> : null}
                   </div>
                 ) : null}

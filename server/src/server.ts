@@ -22,7 +22,7 @@ import { extname, join, normalize, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Pool } from "pg";
 import { z } from "zod";
-import { Actions, handleAppmaxWebhook } from "./actions";
+import { Actions, handleAppmaxWebhook, runCjReviewsAutoImport } from "./actions";
 import { PG_SCHEMA_SQL } from "./pg-schema";
 import { createCtx, readBlobMeta } from "./sdk";
 import {
@@ -290,4 +290,18 @@ async function ensureSchema(): Promise<void> {
 await ensureSchema();
 server.listen(PORT, "0.0.0.0", () => {
   console.log(`[vf-shop] Ouvindo em http://0.0.0.0:${PORT}`);
+  // Avaliações reais da CJ: com chave salva e fornecedor ligado no
+  // Admin, importa automática no máximo 1x por dia (marcador no banco),
+  // sem duplicar. Sem chave, a rotina não faz nada. A primeira
+  // conferência espera 1 minuto para não pesar a abertura da loja;
+  // depois confere a cada 6 horas (o marcador limita a 1x/dia).
+  const cjTimer = setTimeout(() => {
+    void runCjReviewsAutoImport(createCtx());
+    const cjInterval = setInterval(
+      () => void runCjReviewsAutoImport(createCtx()),
+      6 * 60 * 60 * 1000,
+    );
+    cjInterval.unref?.();
+  }, 60_000);
+  cjTimer.unref?.();
 });

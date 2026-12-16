@@ -718,6 +718,12 @@ export const FIELDS = {
         "min": 0,
         "max": 1000
       },
+      "cjReviewsLastAutoImportAt": {
+        "name": "cjReviewsLastAutoImportAt",
+        "type": "number",
+        "step": 1,
+        "min": 0
+      },
       "whatsappTemplates": {
         "id": {
           "name": "id",

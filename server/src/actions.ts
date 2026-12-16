@@ -434,6 +434,10 @@ const settingsSchema = z.object({
   bulkCatalogSeedVersion: z.number().int().min(0).max(1000).default(0),
   cjCatalogSeedVersion: z.number().int().min(0).max(1000).default(0),
   cjSeasonalSeedVersion: z.number().int().min(0).max(1000).default(0),
+  // Última importação automática de avaliações reais da CJ (epoch ms).
+  // Marcador interno: com chave salva e fornecedor ligado, o servidor
+  // importa no máximo 1x por dia, sem duplicar avaliação.
+  cjReviewsLastAutoImportAt: z.number().int().min(0).default(0),
   // Mensagens prontas de WhatsApp (Admin > WhatsApp / Atendimento).
   // Os modelos NÃO vão para o cliente público (ver getStore); só a
   // mensagem de boas-vindas do botão de suporte é pública.
@@ -645,6 +649,7 @@ const DEFAULT_SETTINGS: StoreSettings = {
   bulkCatalogSeedVersion: 0,
   cjCatalogSeedVersion: 0,
   cjSeasonalSeedVersion: 0,
+  cjReviewsLastAutoImportAt: 0,
   whatsappTemplates: DEFAULT_WHATSAPP_TEMPLATES.map((t) => ({ ...t })),
   whatsappWelcomeMessage: DEFAULT_WHATSAPP_WELCOME,
   adminPin: "1234",
@@ -914,6 +919,182 @@ async function saveSettings(ctx: Ctx, s: StoreSettings) {
 function assertAdmin(s: StoreSettings, pin: string) {
   if (!pin || pin !== s.adminPin) {
     throw new Error("PIN de administrador incorreto.");
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Avaliações reais da CJ Dropshipping (API oficial)
+// ---------------------------------------------------------------------------
+// Usado pelo botão do Admin e pela rotina automática diária do servidor.
+// Só entra avaliação real devolvida pela API; avaliação existente no
+// produto é preservada e duplicada (mesmo autor+data+texto) não entra
+// de novo. Avaliação que cita o fornecedor é descartada para o cliente
+// nunca ver nome de fornecedor na página.
+type CjReviewImportResult = {
+  status: "empty" | "ok" | "invalid" | "error" | "skipped";
+  message: string;
+  productsUpdated: number;
+  reviewsImported: number;
+};
+
+async function importCjReviewsInternal(
+  ctx: Ctx,
+  s: StoreSettings,
+): Promise<CjReviewImportResult> {
+  const cred = s.suppliers.cj;
+  const apiKey = cred.apiKey.trim();
+  const email = cred.storeId.trim();
+  if (!apiKey || !email) {
+    return {
+      status: "empty",
+      productsUpdated: 0,
+      reviewsImported: 0,
+      message:
+        "Falta a chave da API da CJ e/ou o e-mail da conta CJ. Na CJ: My CJ > Authorization > API > Add API (tipo API Key). Depois salve a chave e o e-mail aqui em Admin > Produto & Loja > Fornecedores > CJ Dropshipping, ligue o fornecedor, salve e aperte este botão de novo. Nunca mande a chave no chat.",
+    };
+  }
+  try {
+    const authRes = await fetch(
+      "https://developers.cjdropshipping.com/api2.0/v1/authentication/getAccessToken",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, apiKey }),
+      },
+    );
+    const auth = (await authRes.json().catch(() => ({}))) as Record<string, unknown>;
+    const token = asString(asRecord(auth.data).accessToken);
+    if (!token) {
+      return {
+        status: "invalid",
+        productsUpdated: 0,
+        reviewsImported: 0,
+        message: `A CJ recusou a autenticação (${asString(auth.message) || authRes.status}). Confira se a chave é do tipo API Key, se o e-mail salvo é o da conta CJ e se o aplicativo API está instalado na CJ (Apps > Install App > API).`,
+      };
+    }
+    const db = ctx.db<typeof schema>();
+    const rows = await db.select().from(schema.catalogProducts);
+    const cjRows = rows.filter((r) => /cjdropshipping\.com/i.test(r.sourceUrl ?? ""));
+    let productsUpdated = 0;
+    let reviewsImported = 0;
+    for (const row of cjRows) {
+      const pid = (row.sourceUrl ?? "").match(/-p-([A-Za-z0-9-]+)\.html/i)?.[1] ?? "";
+      if (!pid) continue;
+      const url = `https://developers.cjdropshipping.com/api2.0/v1/product/productComments?pid=${encodeURIComponent(pid)}&pageNum=1&pageSize=50`;
+      const res = await fetch(url, { headers: { "CJ-Access-Token": token } });
+      const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+      const listRaw = asRecord(data.data).list ?? data.data;
+      const list = Array.isArray(listRaw) ? listRaw : [];
+      const fetched = list
+        .map((item) => {
+          const r = asRecord(item);
+          const urls = Array.isArray(r.commentUrls)
+            ? r.commentUrls.map((u) => asString(u)).filter(Boolean)
+            : [];
+          return {
+            name: asString(r.commentUser) || "Customer",
+            rating: Math.min(5, Math.max(1, Number(r.score) || 5)),
+            body: asString(r.comment),
+            photoUrl: urls[0] ?? "",
+            videoUrl: "",
+            date: asString(r.commentDate),
+          };
+        })
+        .filter(
+          (r) =>
+            r.body.trim().length > 0 &&
+            !/cjdropshipping|CJ Dropshipping/i.test(r.body),
+        )
+        .slice(0, 50);
+      if (fetched.length > 0) {
+        let existing: typeof fetched = [];
+        try {
+          const parsed = JSON.parse(row.importedReviews || "[]") as unknown;
+          if (Array.isArray(parsed)) {
+            existing = parsed
+              .map((item) => {
+                const r = asRecord(item);
+                return {
+                  name: asString(r.name) || "Customer",
+                  rating: Math.min(5, Math.max(1, Number(r.rating) || 5)),
+                  body: asString(r.body),
+                  photoUrl: asString(r.photoUrl),
+                  videoUrl: asString(r.videoUrl),
+                  date: asString(r.date),
+                };
+              })
+              .filter((r) => r.body.trim().length > 0);
+          }
+        } catch {
+          existing = [];
+        }
+        const keyOf = (r: (typeof fetched)[number]) =>
+          `${r.name.trim().toLowerCase()}|${r.date.trim()}|${r.body.trim().toLowerCase()}`;
+        const seen = new Set(existing.map(keyOf));
+        const fresh = fetched.filter((r) => !seen.has(keyOf(r)));
+        if (fresh.length > 0) {
+          const merged = [...fresh, ...existing].slice(0, 100);
+          const avg = merged.reduce((a, r) => a + r.rating, 0) / merged.length;
+          await db
+            .update(schema.catalogProducts)
+            .set({
+              importedReviews: JSON.stringify(merged),
+              rating: avg.toFixed(1),
+              reviewsCount: merged.length,
+            })
+            .where(eq(schema.catalogProducts.id, row.id));
+          productsUpdated += 1;
+          reviewsImported += fresh.length;
+        }
+      }
+      // CJ limita ~1 requisição por segundo.
+      await new Promise((resolve) => setTimeout(resolve, 1100));
+    }
+    return {
+      status: "ok",
+      productsUpdated,
+      reviewsImported,
+      message:
+        reviewsImported > 0
+          ? `Avaliações reais da CJ importadas: ${reviewsImported} nova(s) em ${productsUpdated} produto(s), sem duplicar as que já estavam. Confira na página internacional do produto.`
+          : "A CJ autenticou, mas não devolveu avaliação nova para os produtos CJ da loja (produto sem avaliação na CJ ou avaliações já importadas). Nada foi inventado.",
+    };
+  } catch (e) {
+    return {
+      status: "error",
+      productsUpdated: 0,
+      reviewsImported: 0,
+      message: `Sem resposta da CJ (${e instanceof Error ? e.message : "erro"}). Tente de novo em alguns minutos.`,
+    };
+  }
+}
+
+/**
+ * Rotina automática: com a chave salva e o fornecedor CJ ligado no
+ * Admin, importa avaliações reais novas no máximo 1x por dia. Sem
+ * chave/e-mail ou desligado, não faz nada. Nunca lança erro para o
+ * servidor (falha de importação não pode derrubar a loja).
+ */
+export async function runCjReviewsAutoImport(ctx: Ctx): Promise<void> {
+  try {
+    const s = await loadSettings(ctx);
+    const cred = s.suppliers.cj;
+    if (!cred.enabled || !cred.apiKey.trim() || !cred.storeId.trim()) return;
+    const now = Date.now();
+    const last = s.cjReviewsLastAutoImportAt ?? 0;
+    if (now - last < 24 * 60 * 60 * 1000) return;
+    // Marca antes de importar: duas rotinas ao mesmo tempo não rodam
+    // juntas e uma falha não vira tentativa a cada reinício.
+    await saveSettings(ctx, { ...s, cjReviewsLastAutoImportAt: now });
+    const r = await importCjReviewsInternal(ctx, s);
+    console.log(
+      `[vf-shop] Avaliações CJ (automático): ${r.status}, ${r.reviewsImported} nova(s) em ${r.productsUpdated} produto(s).`,
+    );
+  } catch (e) {
+    console.error(
+      "[vf-shop] Importação automática de avaliações CJ falhou:",
+      e instanceof Error ? e.message : e,
+    );
   }
 }
 
@@ -9770,7 +9951,7 @@ export const Actions = {
 
   importCjReviews: defineAction({
     description:
-      "Importa avaliações REAIS da CJ Dropshipping pela API oficial (GET /product/productComments) para os produtos CJ do catálogo, usando a chave salva em Admin > Fornecedores > CJ (PIN required). Sem chave, não inventa nada e explica onde salvar.",
+      "Importa avaliações REAIS da CJ Dropshipping pela API oficial (GET /product/productComments) para os produtos CJ do catálogo, usando a chave salva em Admin > Fornecedores > CJ (PIN required). Sem chave, não inventa nada e explica onde salvar. Com chave salva e fornecedor ligado, a mesma importação também roda automática 1x por dia no servidor, sem duplicar avaliação.",
     request: z.object({ pin: z.string().min(1).max(40) }),
     response: z.object({
       status: z.enum(["empty", "ok", "invalid", "error"]),
@@ -9781,66 +9962,13 @@ export const Actions = {
     async handler(ctx, args) {
       const s = await loadSettings(ctx);
       assertAdmin(s, args.pin);
-      const cred = s.suppliers.cj;
-      const apiKey = cred.apiKey.trim();
-      const email = cred.storeId.trim();
-      if (!apiKey) {
-        return { status: "empty" as const, productsUpdated: 0, reviewsImported: 0, message: "Falta a chave da API da CJ. Na CJ: My CJ > Authorization > API > Add API (tipo API Key). Depois salve a chave e o e-mail da conta CJ aqui em Admin > Produto & Loja > Fornecedores > CJ Dropshipping, ligue o fornecedor, salve e aperte este botão de novo. Nunca mande a chave no chat." };
-      }
-      try {
-        // Autenticação oficial CJ: e-mail + API Key viram access token.
-        const authRes = await fetch("https://developers.cjdropshipping.com/api2.0/v1/authentication/getAccessToken", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ email, apiKey }),
-        });
-        const auth = (await authRes.json().catch(() => ({}))) as Record<string, unknown>;
-        const token = asString(asRecord(auth.data).accessToken);
-        if (!token) {
-          return { status: "invalid" as const, productsUpdated: 0, reviewsImported: 0, message: `A CJ recusou a autenticação (${asString(auth.message) || authRes.status}). Confira se a chave é do tipo API Key, se o e-mail salvo é o da conta CJ e se o aplicativo API está instalado na CJ (Apps > Install App > API).` };
-        }
-        const db = ctx.db<typeof schema>();
-        const rows = await db.select().from(schema.catalogProducts);
-        const cjRows = rows.filter((r) => /cjdropshipping\.com/i.test(r.sourceUrl ?? ""));
-        let productsUpdated = 0;
-        let reviewsImported = 0;
-        for (const row of cjRows) {
-          const pid = (row.sourceUrl ?? "").match(/-p-([A-Za-z0-9-]+)\.html/i)?.[1] ?? "";
-          if (!pid || !/^\d+$/.test(pid)) continue;
-          const url = `https://developers.cjdropshipping.com/api2.0/v1/product/productComments?pid=${encodeURIComponent(pid)}&pageNum=1&pageSize=50`;
-          const res = await fetch(url, { headers: { "CJ-Access-Token": token } });
-          const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-          const listRaw = asRecord(data.data).list ?? data.data;
-          const list = Array.isArray(listRaw) ? listRaw : [];
-          const reviews = list
-            .map((item) => {
-              const r = asRecord(item);
-              const urls = Array.isArray(r.commentUrls) ? r.commentUrls.map((u) => asString(u)).filter(Boolean) : [];
-              return {
-                name: asString(r.commentUser) || "Customer",
-                rating: Math.min(5, Math.max(1, Number(r.score) || 5)),
-                body: asString(r.comment),
-                photoUrl: urls[0] ?? "",
-                videoUrl: "",
-                date: asString(r.commentDate),
-              };
-            })
-            .filter((r) => r.body.trim().length > 0)
-            .slice(0, 50);
-          if (reviews.length === 0) continue;
-          const avg = reviews.reduce((a, r) => a + r.rating, 0) / reviews.length;
-          await db.update(schema.catalogProducts)
-            .set({ importedReviews: JSON.stringify(reviews), rating: avg.toFixed(1), reviewsCount: reviews.length })
-            .where(eq(schema.catalogProducts.id, row.id));
-          productsUpdated += 1;
-          reviewsImported += reviews.length;
-          // CJ limita ~1 requisição por segundo.
-          await new Promise((resolve) => setTimeout(resolve, 1100));
-        }
-        return { status: "ok" as const, productsUpdated, reviewsImported, message: reviewsImported > 0 ? `Avaliações reais da CJ importadas: ${reviewsImported} em ${productsUpdated} produto(s). Confira na página internacional do produto.` : "A CJ autenticou, mas não devolveu avaliação individual para os produtos CJ da loja (pode ser produto sem avaliação na CJ ou pid diferente do link). Nada foi inventado." };
-      } catch (e) {
-        return { status: "error" as const, productsUpdated: 0, reviewsImported: 0, message: `Sem resposta da CJ (${e instanceof Error ? e.message : "erro"}). Tente de novo em alguns minutos.` };
-      }
+      const r = await importCjReviewsInternal(ctx, s);
+      return {
+        status: r.status === "skipped" ? ("error" as const) : r.status,
+        message: r.message,
+        productsUpdated: r.productsUpdated,
+        reviewsImported: r.reviewsImported,
+      };
     },
   }),
 
@@ -10031,6 +10159,10 @@ export const Actions = {
           },
           cj: {
             ...args.settings.suppliers.cj,
+            apiKey: keepSecret(
+              args.settings.suppliers.cj.apiKey,
+              s.suppliers.cj.apiKey,
+            ),
             apiSecret: keepSecret(
               args.settings.suppliers.cj.apiSecret,
               s.suppliers.cj.apiSecret,
@@ -10051,6 +10183,10 @@ export const Actions = {
         bulkCatalogSeedVersion: Math.max(
           s.bulkCatalogSeedVersion ?? 0,
           args.settings.bulkCatalogSeedVersion ?? 0,
+        ),
+        cjReviewsLastAutoImportAt: Math.max(
+          s.cjReviewsLastAutoImportAt ?? 0,
+          args.settings.cjReviewsLastAutoImportAt ?? 0,
         ),
         whatsappTemplates:
           args.settings.whatsappTemplates && args.settings.whatsappTemplates.length > 0
