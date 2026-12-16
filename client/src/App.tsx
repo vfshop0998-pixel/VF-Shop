@@ -177,6 +177,7 @@ export function App() {
               <WelcomePopup
                 pixels={allPixels}
                 percent={store.data.settings.signupCouponPercent ?? 15}
+                delaySeconds={store.data.settings.welcomePopupDelaySeconds ?? 8}
               />
             )}
           {store.data.settings.appCouponEnabled !== false &&

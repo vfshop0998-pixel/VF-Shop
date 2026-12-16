@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { api } from "./api";
 import {
 BadgeCheck,
 BatteryCharging,
@@ -854,6 +855,18 @@ export function ReviewsSection({ reviews }: { reviews: Review[] }) {
 
 export function StorePage({ settings, reviews }: { settings: Settings; reviews: Review[] }) {
   const { t, money, locale, isIntl } = useLocale();
+  // Métrica simples e privada do Admin: 1 clique na página da escova
+  // por sessão (só slug e título, nenhum dado do visitante).
+  useEffect(() => {
+    try {
+      if (sessionStorage.getItem("vf-click-escova")) return;
+      sessionStorage.setItem("vf-click-escova", "1");
+    } catch {
+      /* storage indisponível: conta mesmo assim */
+    }
+    void api.trackProductClick({ slug: "escova", title: settings.productTitle }).catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const gallery = galleryOf(settings);
   // Inline carousel (owner's choice): the product video is the first media
   // and every gallery photo follows it, switchable through the thumbnail

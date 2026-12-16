@@ -273,6 +273,33 @@ const DEFAULT_OFFER: StoreOffer = {
   countdownEndsAt: "",
 };
 
+// Mensagens prontas de WhatsApp (Admin > WhatsApp / Atendimento,
+// pedido do dono em 2026-12-15): modelos editáveis para ele copiar e
+// colar quando o cliente chamar no WhatsApp. A loja NÃO lê nem
+// responde o WhatsApp dele sozinha. Variáveis entre chaves são
+// preenchidas na tela do Admin: {nome} {produto} {preco} {cupom}
+// {link_loja} {link_rastreio} {codigo_pedido}.
+const whatsappTemplate = z.object({
+  id: z.string().min(1).max(60),
+  title: z.string().min(1).max(80),
+  body: z.string().min(1).max(2000),
+});
+type WhatsAppTemplate = z.infer<typeof whatsappTemplate>;
+const DEFAULT_WHATSAPP_WELCOME =
+  "Olá! Preciso de ajuda com minha compra na VF Shop.";
+const DEFAULT_WHATSAPP_TEMPLATES: WhatsAppTemplate[] = [
+  { id: "boas-vindas", title: "Boas-vindas e apresentação", body: "Olá, {nome}! Seja bem-vindo(a) à VF Shop. Aqui você encontra produtos selecionados com frete grátis na Entrega Padrão e compra garantida. Me conta: o que você está procurando hoje? Se quiser, veja a loja aqui: {link_loja}" },
+  { id: "preco-oferta", title: "Preço e oferta do dia com cupom", body: "Oi, {nome}! O {produto} está na oferta do dia por {preco}. E tem cupom: usando {cupom} no checkout você ganha desconto na primeira compra. A oferta é só hoje, tá? Garanta o seu aqui: {link_loja}" },
+  { id: "como-comprar", title: "Como comprar passo a passo", body: "É rapidinho, {nome}: 1) Abra a loja: {link_loja} 2) Escolha o {produto} e toque em Comprar Agora. 3) Preencha seus dados e o endereço de entrega. 4) Escolha como pagar (Pix, cartão em até 12x ou boleto) e finalize. Pronto! Você recebe o código do pedido para acompanhar. Qualquer dúvida, me chama aqui." },
+  { id: "pagamento", title: "Formas de pagamento", body: "Oi, {nome}! Na VF Shop você paga do jeito que preferir: Pix (com desconto), cartão de crédito em até 12x ou boleto. O pagamento é feito no checkout seguro da loja: {link_loja}" },
+  { id: "prazo-frete", title: "Prazo e frete grátis", body: "Oi, {nome}! A Entrega Padrão é com frete grátis e o prazo é de 3 a 8 dias úteis, podendo haver variações conforme a sua cidade. No checkout você vê a data estimada certinha para o seu endereço: {link_loja}" },
+  { id: "rastreio", title: "Rastreio do pedido", body: "Oi, {nome}! Para acompanhar seu pedido {codigo_pedido}, é só abrir este link e informar o código do pedido, seu e-mail ou CPF: {link_rastreio} Assim que o pagamento é confirmado, o pedido entra em preparação e depois sai para entrega." },
+  { id: "esgotado", title: "Produto esgotado / volto já", body: "Oi, {nome}! O {produto} esgotou no momento, mas já estamos repondo. Quer que eu te avise aqui assim que voltar? Enquanto isso, dá uma olhada nas outras ofertas da loja: {link_loja}" },
+  { id: "pos-venda", title: "Pós-venda e pedido de avaliação", body: "Oi, {nome}! Seu pedido {codigo_pedido} chegou direitinho? Espero que esteja gostando do {produto}. Se puder, deixa uma avaliação na página do produto — ajuda muito a VF Shop e outros clientes. Qualquer problema, me chama aqui que a gente resolve." },
+  { id: "afiliado", title: "Convite para afiliado", body: "Oi, {nome}! Você sabia que dá para ganhar comissão vendendo os produtos da VF Shop, sem estoque e sem investir nada? Você se cadastra, pega seu link de divulgação e ganha por cada venda. Cadastro grátis aqui: {link_loja}#/afiliado/cadastro" },
+  { id: "carrinho", title: "Recuperação de carrinho abandonado", body: "Oi, {nome}! Vi que você quase finalizou a compra do {produto} por {preco} e parou no caminho. A oferta do dia ainda está valendo e o cupom {cupom} continua ativo para você. Finaliza aqui rapidinho: {link_loja} Se travou em alguma parte, me conta que eu te ajudo." },
+];
+
 const settingsSchema = z.object({
   productTitle: z.string().min(1).max(200),
   productSubtitle: z.string().max(300),
@@ -327,6 +354,10 @@ const settingsSchema = z.object({
   // valem só na primeira compra e não acumulam um com o outro
   // (o checkout aceita um cupom por pedido).
   signupCouponPercent: z.number().int().min(1).max(90).default(15),
+  // Atraso do popup de cadastro (segundos depois que a página
+  // carrega; padrão 8, pedido do dono em 2026-12-15 — não abrir de
+  // cara). Editável no Admin junto do popup.
+  welcomePopupDelaySeconds: z.number().int().min(0).max(120).default(8),
   appCouponEnabled: z.boolean().default(true),
   appCouponPercent: z.number().int().min(1).max(90).default(20),
   // Aviso de saída do checkout (estilo Mercado Livre): ao tentar
@@ -348,6 +379,11 @@ const settingsSchema = z.object({
   // versão já semeada no banco. Depois de semear, produto apagado
   // pelo dono NÃO volta em redeploy. Não aparece no Admin.
   bulkCatalogSeedVersion: z.number().int().min(0).max(1000).default(0),
+  // Mensagens prontas de WhatsApp (Admin > WhatsApp / Atendimento).
+  // Os modelos NÃO vão para o cliente público (ver getStore); só a
+  // mensagem de boas-vindas do botão de suporte é pública.
+  whatsappTemplates: z.array(whatsappTemplate).max(30).default(DEFAULT_WHATSAPP_TEMPLATES),
+  whatsappWelcomeMessage: z.string().max(500).default(DEFAULT_WHATSAPP_WELCOME),
 });
 
 type StoreSettings = z.infer<typeof settingsSchema> & {
@@ -483,6 +519,7 @@ const DEFAULT_SETTINGS: StoreSettings = {
   showStoryBubble: true,
   showWelcomePopup: true,
   signupCouponPercent: 15,
+  welcomePopupDelaySeconds: 8,
   appCouponEnabled: true,
   appCouponPercent: 20,
   checkoutExitOfferEnabled: true,
@@ -490,6 +527,8 @@ const DEFAULT_SETTINGS: StoreSettings = {
   feePercent: 5,
   paypalEnvMigrated: false,
   bulkCatalogSeedVersion: 0,
+  whatsappTemplates: DEFAULT_WHATSAPP_TEMPLATES.map((t) => ({ ...t })),
+  whatsappWelcomeMessage: DEFAULT_WHATSAPP_WELCOME,
   adminPin: "1234",
   mpPublicKey: "",
   mpAccessToken: "",
@@ -672,6 +711,13 @@ async function loadSettings(ctx: Ctx): Promise<StoreSettings> {
       merged.checkoutExitOfferEnabled = true;
     }
     if (
+      typeof merged.welcomePopupDelaySeconds !== "number" ||
+      merged.welcomePopupDelaySeconds < 0 ||
+      merged.welcomePopupDelaySeconds > 120
+    ) {
+      merged.welcomePopupDelaySeconds = DEFAULT_SETTINGS.welcomePopupDelaySeconds;
+    }
+    if (
       typeof merged.signupCouponPercent !== "number" ||
       merged.signupCouponPercent < 1 ||
       merged.signupCouponPercent > 90
@@ -684,6 +730,12 @@ async function loadSettings(ctx: Ctx): Promise<StoreSettings> {
       merged.appCouponPercent > 90
     ) {
       merged.appCouponPercent = DEFAULT_SETTINGS.appCouponPercent;
+    }
+    if (!Array.isArray(merged.whatsappTemplates) || merged.whatsappTemplates.length === 0) {
+      merged.whatsappTemplates = DEFAULT_WHATSAPP_TEMPLATES.map((t) => ({ ...t }));
+    }
+    if (typeof merged.whatsappWelcomeMessage !== "string" || !merged.whatsappWelcomeMessage.trim()) {
+      merged.whatsappWelcomeMessage = DEFAULT_WHATSAPP_WELCOME;
     }
     merged.appCouponEnabled = merged.appCouponEnabled !== false;
     merged.checkoutExitOfferEnabled =
@@ -1347,7 +1399,7 @@ async function createPayment(
 // Response shapes
 // ---------------------------------------------------------------------------
 
-const publicSettings = settingsSchema.extend({
+const publicSettings = settingsSchema.omit({ whatsappTemplates: true }).extend({
   mpConfigured: z.boolean(),
   paypalConfigured: z.boolean(),
   // Public Key do Mercado Pago: é a chave DO FRONTEND, feita para ficar
@@ -7886,6 +7938,7 @@ export const Actions = {
         emailSmtpPort: _emailPort,
         emailSmtpUser: _emailUser,
         emailSmtpPass: _emailPass,
+        whatsappTemplates: _whatsappTemplates,
         ...pub
       } = s;
       void _pin;
@@ -7901,6 +7954,7 @@ export const Actions = {
       void _emailPort;
       void _emailUser;
       void _emailPass;
+      void _whatsappTemplates;
       return {
         settings: {
           ...pub,
@@ -9135,6 +9189,12 @@ export const Actions = {
           s.bulkCatalogSeedVersion ?? 0,
           args.settings.bulkCatalogSeedVersion ?? 0,
         ),
+        whatsappTemplates:
+          args.settings.whatsappTemplates && args.settings.whatsappTemplates.length > 0
+            ? args.settings.whatsappTemplates
+            : s.whatsappTemplates,
+        whatsappWelcomeMessage:
+          args.settings.whatsappWelcomeMessage?.trim() || s.whatsappWelcomeMessage,
       };
       await saveSettings(ctx, next);
       // Comissão geral: trocar a porcentagem aqui vale para TODOS os
@@ -11828,6 +11888,64 @@ export const Actions = {
     },
   }),
 
+  trackProductClick: defineAction({
+    description:
+      "Counts one view of a product page (slug + title only, no visitor data) for the Admin metrics panel. Called once per session per product.",
+    request: z.object({
+      slug: z.string().trim().min(1).max(120),
+      title: z.string().trim().max(200).default(""),
+    }),
+    response: z.object({ ok: z.literal(true) }),
+    handler: async (ctx, args): Promise<{ ok: true }> => {
+      const db = ctx.db<typeof schema>();
+      const slug = args.slug.trim().toLowerCase();
+      const rows = await db
+        .select()
+        .from(schema.productClicks)
+        .where(eq(schema.productClicks.slug, slug))
+        .limit(1);
+      if (rows[0]) {
+        await db
+          .update(schema.productClicks)
+          .set({
+            clicks: rows[0].clicks + 1,
+            title: args.title.trim() || rows[0].title,
+            lastClickAt: new Date(),
+          })
+          .where(eq(schema.productClicks.slug, slug));
+      } else {
+        await db.insert(schema.productClicks).values({
+          slug,
+          title: args.title.trim(),
+          clicks: 1,
+        });
+      }
+      return { ok: true as const };
+    },
+  }),
+
+  updateWhatsAppTemplates: defineAction({
+    description:
+      "Saves the WhatsApp ready-message templates and the support-button welcome message from Admin > WhatsApp / Atendimento (PIN required). Merges into the stored settings without touching anything else.",
+    request: z.object({
+      pin: z.string().min(1).max(40),
+      templates: z.array(whatsappTemplate).min(1).max(30),
+      welcomeMessage: z.string().trim().min(1).max(500),
+    }),
+    response: okResponse,
+    handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
+      const s = await loadSettings(ctx);
+      assertAdmin(s, args.pin);
+      await saveSettings(ctx, {
+        ...s,
+        whatsappTemplates: args.templates,
+        whatsappWelcomeMessage: args.welcomeMessage.trim(),
+      });
+      ctx.invalidateQueries();
+      return { ok: true as const };
+    },
+  }),
+
   getDashboard: defineAction({
     description:
       "Admin earnings dashboard: revenue, orders, items, average ticket and affiliate commissions for a date range (from/to as YYYY-MM-DD in America/Sao_Paulo; empty = all time), with a per-day breakdown and the orders in range (PIN required).",
@@ -11865,6 +11983,41 @@ export const Actions = {
         }),
       ),
       orders: z.array(orderShape),
+      // Painel de controle completo (2026-12-15): só número real do
+      // banco. Receita confirmada = pagamento aprovado; o restante
+      // separa pendente, status, pagamento, cupom, produto, categoria,
+      // afiliado, leads, cliques e avisos de configuração (sem segredo).
+      metrics: z.object({
+        confirmedRevenueCents: z.number(),
+        confirmedOrders: z.number(),
+        confirmedItems: z.number(),
+        confirmedTicketCents: z.number(),
+        pendingOrders: z.number(),
+        pendingRevenueCents: z.number(),
+        statusCounts: z.array(z.object({ status: z.string(), count: z.number() })),
+        paymentMethods: z.array(z.object({ method: z.string(), count: z.number(), revenueCents: z.number() })),
+        coupons: z.array(z.object({ code: z.string(), count: z.number(), discountCents: z.number() })),
+        couponDiscountCents: z.number(),
+        leadsPeriod: z.number(),
+        leadsTotal: z.number(),
+        pushDevices: z.number(),
+        topProducts: z.array(z.object({ slug: z.string(), title: z.string(), quantity: z.number(), ordersCount: z.number(), revenueCents: z.number() })),
+        topClicked: z.array(z.object({ slug: z.string(), title: z.string(), clicks: z.number() })),
+        categories: z.array(z.object({ slug: z.string(), name: z.string(), quantity: z.number(), revenueCents: z.number() })),
+        affiliateClicks: z.number(),
+        commissionPendingCents: z.number(),
+        commissionPaidCents: z.number(),
+        affiliatesTotal: z.number(),
+        affiliatesPending: z.number(),
+        productsPublished: z.number(),
+        config: z.object({
+          mpConfigured: z.boolean(),
+          mpTokenKind: z.enum(["none", "test", "access", "public_key", "unknown"]),
+          paypalConfigured: z.boolean(),
+          emailEnabled: z.boolean(),
+          welcomePopupEnabled: z.boolean(),
+        }),
+      }),
     }),
     async handler(ctx, args) {
       const s = await loadSettings(ctx);
@@ -11906,7 +12059,7 @@ export const Actions = {
       };
       const revenue = inRange.reduce((a, o) => a + o.totalCents, 0);
       const daysMap = new Map<string, { revenueCents: number; ordersCount: number }>();
-      for (const o of inRange) {
+      for (const o of inRange.filter((x) => x.paymentStatus === "aprovado")) {
         const day = dayKeySP(o.createdAt);
         const cur = daysMap.get(day) ?? { revenueCents: 0, ordersCount: 0 };
         cur.revenueCents += o.totalCents;
@@ -11936,6 +12089,61 @@ export const Actions = {
         affMap.set(o.affiliateCode, cur);
       }
       const affiliateOrders = inRange.filter((o) => o.affiliateCode);
+      // Métricas do painel de controle: confirmado = pagamento
+      // aprovado; pendente = aguardando pagamento (carrinho que não
+      // pagou). Nada aqui é estimado: tudo sai dos pedidos, leads,
+      // cliques e inscrições reais do banco.
+      const confirmed = inRange.filter((o) => o.paymentStatus === "aprovado");
+      const pending = inRange.filter((o) => o.paymentStatus === "aguardando");
+      const confirmedRevenue = confirmed.reduce((a, o) => a + o.totalCents, 0);
+      const statusMap = new Map<string, number>();
+      for (const o of inRange) statusMap.set(o.status, (statusMap.get(o.status) ?? 0) + 1);
+      const payMap = new Map<string, { method: string; count: number; revenueCents: number }>();
+      for (const o of confirmed) {
+        const cur = payMap.get(o.paymentMethod) ?? { method: o.paymentMethod, count: 0, revenueCents: 0 };
+        cur.count += 1; cur.revenueCents += o.totalCents;
+        payMap.set(o.paymentMethod, cur);
+      }
+      const couponMap = new Map<string, { code: string; count: number; discountCents: number }>();
+      for (const o of inRange) {
+        if (!o.couponCode) continue;
+        const cur = couponMap.get(o.couponCode) ?? { code: o.couponCode, count: 0, discountCents: 0 };
+        cur.count += 1; cur.discountCents += o.discountCents;
+        couponMap.set(o.couponCode, cur);
+      }
+      const prodMap = new Map<string, { slug: string; title: string; quantity: number; ordersCount: number; revenueCents: number }>();
+      for (const o of confirmed) {
+        const cur = prodMap.get(o.productSlug) ?? { slug: o.productSlug, title: o.productTitle, quantity: 0, ordersCount: 0, revenueCents: 0 };
+        cur.quantity += o.quantity; cur.ordersCount += 1; cur.revenueCents += o.totalCents;
+        cur.title = o.productTitle;
+        prodMap.set(o.productSlug, cur);
+      }
+      const catalogRows = await db.select().from(schema.catalogProducts);
+      const catBySlug = new Map(catalogRows.map((c) => [c.slug, c.category]));
+      const catName = new Map(s.storeCategories.map((c) => [c.slug, c.namePt]));
+      const catMap = new Map<string, { slug: string; name: string; quantity: number; revenueCents: number }>();
+      for (const o of confirmed) {
+        const rawCat = o.productSlug === "escova" ? "casa-e-decoracao" : (catBySlug.get(o.productSlug) ?? "");
+        const slug = categorySlugOf(rawCat, s.storeCategories, o.productTitle) || "sem-categoria";
+        const cur = catMap.get(slug) ?? { slug, name: catName.get(slug) ?? "Sem categoria", quantity: 0, revenueCents: 0 };
+        cur.quantity += o.quantity; cur.revenueCents += o.totalCents;
+        catMap.set(slug, cur);
+      }
+      const leadRows = await db.select().from(schema.couponLeads);
+      const leadsPeriod = leadRows.filter((l) => {
+        const day = dayKeySP(l.createdAt);
+        if (from && day < from) return false;
+        if (to && day > to) return false;
+        return true;
+      }).length;
+      const pushRows = await db.select().from(schema.pushSubscriptions);
+      const clickRows = await db.select().from(schema.productClicks);
+      const commissionPending = rows
+        .filter((o) => o.affiliateCode && o.paymentStatus === "aprovado" && o.commissionPaid !== 1)
+        .reduce((a, o) => a + commissionOf(o), 0);
+      const commissionPaidTotal = rows
+        .filter((o) => o.affiliateCode && o.paymentStatus === "aprovado" && o.commissionPaid === 1)
+        .reduce((a, o) => a + commissionOf(o), 0);
       return {
         totals: {
           revenueCents: revenue,
@@ -11944,7 +12152,9 @@ export const Actions = {
           avgTicketCents: inRange.length
             ? Math.round(revenue / inRange.length)
             : 0,
-          commissionsCents: inRange.reduce((a, o) => a + commissionOf(o), 0),
+          commissionsCents: inRange
+            .filter((o) => o.paymentStatus === "aprovado")
+            .reduce((a, o) => a + commissionOf(o), 0),
           feesCents: affiliateOrders.reduce((a, o) => a + feeOf(o), 0),
           ownerProfitCents: affiliateOrders.reduce(
             (a, o) => a + ownerProfitOf(o),
@@ -11958,6 +12168,40 @@ export const Actions = {
           (a, b) => b.revenueCents - a.revenueCents,
         ),
         orders: inRange.slice(0, 300).map(toOrder),
+        metrics: {
+          confirmedRevenueCents: confirmedRevenue,
+          confirmedOrders: confirmed.length,
+          confirmedItems: confirmed.reduce((a, o) => a + o.quantity, 0),
+          confirmedTicketCents: confirmed.length ? Math.round(confirmedRevenue / confirmed.length) : 0,
+          pendingOrders: pending.length,
+          pendingRevenueCents: pending.reduce((a, o) => a + o.totalCents, 0),
+          statusCounts: [...statusMap.entries()].map(([status, count]) => ({ status, count })),
+          paymentMethods: [...payMap.values()].sort((a, b) => b.revenueCents - a.revenueCents),
+          coupons: [...couponMap.values()].sort((a, b) => b.count - a.count),
+          couponDiscountCents: inRange.reduce((a, o) => a + o.discountCents, 0),
+          leadsPeriod,
+          leadsTotal: leadRows.length,
+          pushDevices: pushRows.length,
+          topProducts: [...prodMap.values()].sort((a, b) => b.quantity - a.quantity || b.revenueCents - a.revenueCents).slice(0, 10),
+          topClicked: clickRows
+            .map((c) => ({ slug: c.slug, title: c.title, clicks: c.clicks }))
+            .sort((a, b) => b.clicks - a.clicks)
+            .slice(0, 10),
+          categories: [...catMap.values()].sort((a, b) => b.revenueCents - a.revenueCents),
+          affiliateClicks: affs.reduce((a, x) => a + (x.clicks ?? 0), 0),
+          commissionPendingCents: commissionPending,
+          commissionPaidCents: commissionPaidTotal,
+          affiliatesTotal: affs.length,
+          affiliatesPending: affs.filter((a) => a.approved !== 1).length,
+          productsPublished: catalogRows.filter((c) => c.active === 1 && c.priceCents > 0).length + 1,
+          config: {
+            mpConfigured: s.mpAccessToken.trim().length > 0,
+            mpTokenKind: classifyMpToken(s.mpAccessToken).kind,
+            paypalConfigured: s.paypalClientId.trim().length > 0 && s.paypalSecret.trim().length > 0,
+            emailEnabled: s.emailEnabled,
+            welcomePopupEnabled: s.showWelcomePopup,
+          },
+        },
       };
     },
   }),

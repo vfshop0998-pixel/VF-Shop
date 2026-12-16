@@ -217,9 +217,12 @@ export function AppInstallCoupon({ percent }: { percent: number }) {
 export function WelcomePopup({
   pixels,
   percent = 15,
+  delaySeconds = 8,
 }: {
   pixels: AdPixels | AdPixels[];
   percent?: number;
+  // Atraso editável no Admin (padrão 8s): o popup não abre de cara.
+  delaySeconds?: number;
 }) {
   const { t } = useLocale();
   const [visible, setVisible] = useState(false);
@@ -231,24 +234,31 @@ export function WelcomePopup({
   const [couponCode, setCouponCode] = useState(SIGNUP_COUPON_CODE);
   const [couponPercent, setCouponPercent] = useState(percent);
 
-  // Aparece pouco depois de entrar na loja, só se nunca fechou/
-  // cadastrou e depois que o banner de cookies foi respondido (para
-  // um não cobrir o outro no celular).
+  // Aparece só depois do atraso configurado no Admin (padrão 8
+  // segundos depois que a página carrega — pedido do dono: não
+  // abrir de cara), só se nunca fechou/cadastrou, nunca dentro do
+  // aplicativo instalado e depois que o banner de cookies foi
+  // respondido (para um não cobrir o outro no celular). O App só
+  // monta este popup na inicial e nas páginas de produto, então no
+  // checkout ele nunca interrompe a compra.
   useEffect(() => {
     if (!shouldShowWelcomePopup()) return;
+    const startedAt = Date.now();
+    const delayMs = Math.max(0, Math.min(120, delaySeconds)) * 1000;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const check = () => {
       if (getCookieConsent() === null) {
         timer = setTimeout(check, 600);
         return;
       }
-      timer = setTimeout(() => setVisible(true), 900);
+      const remaining = delayMs - (Date.now() - startedAt);
+      timer = setTimeout(() => setVisible(true), Math.max(0, remaining));
     };
     check();
     return () => {
       if (timer) clearTimeout(timer);
     };
-  }, []);
+  }, [delaySeconds]);
 
   const register = useMutation({
     mutationFn: () =>

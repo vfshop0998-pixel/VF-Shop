@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { ShieldCheck, Lock, BadgeCheck, Star, ChevronLeft, Truck, X, RotateCcw, Award, Zap, MoveHorizontal, Flame, Download } from "lucide-react";
 import { useLocale, type Locale } from "./i18n";
 import {
@@ -1126,8 +1127,13 @@ export function WhatsAppSupport({ lifted = false }: { lifted?: boolean }) {
   const { t } = useLocale();
   const [collapsed, setCollapsed] = useState(false);
   const tabDragX = useRef<number | null>(null);
+  // Mensagem que já abre preenchida no WhatsApp do cliente: editável
+  // no Admin (WhatsApp / Atendimento). Usa a mesma consulta da loja,
+  // já em cache nas páginas que mostram o botão.
+  const store = useQuery({ queryKey: ["store"], queryFn: () => api.getStore({}) });
   const message = encodeURIComponent(
-    "Olá! Preciso de ajuda com minha compra na VF Shop.",
+    store.data?.settings.whatsappWelcomeMessage?.trim() ||
+      "Olá! Preciso de ajuda com minha compra na VF Shop.",
   );
   const bottomClass = lifted ? "bottom-[92px]" : "bottom-4";
   const reopen = () => setCollapsed(false);

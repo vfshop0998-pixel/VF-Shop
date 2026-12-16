@@ -444,3 +444,15 @@ export const pushSubscriptions = pgTable("push_subscriptions", {
     .notNull()
     .defaultNow(),
 });
+
+// Cliques em página de produto (2026-12-15): contagem simples e
+// privada para o painel de métricas do Admin — só slug, título e
+// contador. Nenhum dado do visitante é guardado.
+export const productClicks = pgTable("product_clicks", {
+  slug: text("slug").primaryKey(),
+  title: text("title").notNull().default(""),
+  clicks: integer("clicks").notNull().default(0),
+  lastClickAt: timestamp("last_click_at", { mode: "date", withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});

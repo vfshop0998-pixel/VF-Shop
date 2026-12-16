@@ -530,6 +530,13 @@ export const FIELDS = {
         "min": 1,
         "max": 90
       },
+      "welcomePopupDelaySeconds": {
+        "name": "welcomePopupDelaySeconds",
+        "type": "number",
+        "step": 1,
+        "min": 0,
+        "max": 120
+      },
       "appCouponEnabled": {
         "name": "appCouponEnabled"
       },
@@ -567,6 +574,27 @@ export const FIELDS = {
         "step": 1,
         "min": 0,
         "max": 1000
+      },
+      "whatsappTemplates": {
+        "id": {
+          "name": "id",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "title": {
+          "name": "title",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "body": {
+          "name": "body",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "whatsappWelcomeMessage": {
+        "name": "whatsappWelcomeMessage",
+        "maxLength": 500
       },
       "mpPublicKey": {
         "name": "mpPublicKey",
@@ -1598,6 +1626,49 @@ export const FIELDS = {
       "step": 1,
       "required": true,
       "min": 1
+    }
+  },
+  "trackProductClick": {
+    "slug": {
+      "name": "slug",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 120
+    },
+    "title": {
+      "name": "title",
+      "maxLength": 200
+    }
+  },
+  "updateWhatsAppTemplates": {
+    "pin": {
+      "name": "pin",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 40
+    },
+    "templates": {
+      "id": {
+        "name": "id",
+        "minLength": 1,
+        "maxLength": 60
+      },
+      "title": {
+        "name": "title",
+        "minLength": 1,
+        "maxLength": 80
+      },
+      "body": {
+        "name": "body",
+        "minLength": 1,
+        "maxLength": 2000
+      }
+    },
+    "welcomeMessage": {
+      "name": "welcomeMessage",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 500
     }
   },
   "getDashboard": {

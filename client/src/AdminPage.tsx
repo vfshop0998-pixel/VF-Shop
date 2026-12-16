@@ -1740,6 +1740,11 @@ function SettingsForm({ pin, initial }: { pin: string; initial: AdminSettings })
                 <input {...FIELDS.updateSettings.settings.signupCouponPercent} id="s-signupcoupon" type="number" min={1} max={90} value={s.signupCouponPercent ?? 15} onChange={(e) => set("signupCouponPercent", Math.min(90, Math.max(1, Math.round(Number(e.target.value) || 15))))} className={`${inputCls} max-w-[160px]`} />
               </div>
               <div>
+                <label htmlFor="s-popupdelay" className={labelCls}>Atraso do popup de cadastro (segundos)</label>
+                <input {...FIELDS.updateSettings.settings.welcomePopupDelaySeconds} id="s-popupdelay" type="number" min={0} max={120} value={s.welcomePopupDelaySeconds ?? 8} onChange={(e) => set("welcomePopupDelaySeconds", Math.min(120, Math.max(0, Math.round(Number(e.target.value) || 0))))} className={`${inputCls} max-w-[160px]`} />
+                <p className="mt-1 text-xs text-[var(--dim)]">Tempo depois que a página carrega até o popup aparecer. Padrão: 8 segundos. Não aparece no checkout nem dentro do aplicativo instalado.</p>
+              </div>
+              <div>
                 <label htmlFor="s-appcoupon" className={labelCls}>{t("admin.appCouponPercent")}</label>
                 <input {...FIELDS.updateSettings.settings.appCouponPercent} id="s-appcoupon" type="number" min={1} max={90} value={s.appCouponPercent ?? 20} onChange={(e) => set("appCouponPercent", Math.min(90, Math.max(1, Math.round(Number(e.target.value) || 20))))} className={`${inputCls} max-w-[160px]`} />
               </div>
@@ -2367,53 +2372,94 @@ function PushNotificationsPanel({ pin }: { pin: string }) {
   );
 }
 
-function DashboardPanel({ pin }: { pin: string }) {
-  const { t: tr, locale } = useLocale();
-  const [preset, setPreset] = useState<"hoje" | "7d" | "30d" | "tudo" | "custom">("30d");
+type AdminTab = "dashboard" | "whatsapp" | "assistant" | "orders" | "affiliates" | "imports" | "settings" | "reviews";
+
+const STATUS_LABELS: Record<string, string> = {
+  pendente: "Aguardando pagamento",
+  confirmado: "Confirmado",
+  preparacao: "Em preparação",
+  enviado: "Enviado",
+  entregue: "Entregue",
+  cancelado: "Cancelado",
+};
+const PAY_LABELS: Record<string, string> = {
+  pix: "Pix",
+  cartao: "Cartão de crédito",
+  boleto: "Boleto",
+  paypal: "PayPal",
+};
+
+/** Painel de controle do Admin: todas as métricas reais da loja num
+ *  lugar só (pedidos, receita confirmada, status, pagamento, cupons,
+ *  produtos, categorias, afiliados, leads, cliques, notificações),
+ *  atalhos para cada área e avisos do que falta configurar. Só número
+ *  real do banco — sem venda, mostra zero. */
+function DashboardPanel({ pin, onNavigate }: { pin: string; onNavigate: (tab: AdminTab) => void }) {
+  const { locale } = useLocale();
+  const [preset, setPreset] = useState<"hoje" | "ontem" | "7d" | "30d" | "mes" | "tudo" | "custom">("30d");
   const [customFrom, setCustomFrom] = useState(dayStr(6));
   const [customTo, setCustomTo] = useState(dayStr(0));
+  const monthStart = (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`; })();
   const range =
-    preset === "hoje"
-      ? { from: dayStr(0), to: dayStr(0) }
-      : preset === "7d"
-        ? { from: dayStr(6), to: dayStr(0) }
-        : preset === "30d"
-          ? { from: dayStr(29), to: dayStr(0) }
-          : preset === "custom"
-            ? { from: customFrom, to: customTo }
-            : { from: "", to: "" };
+    preset === "hoje" ? { from: dayStr(0), to: dayStr(0) }
+    : preset === "ontem" ? { from: dayStr(1), to: dayStr(1) }
+    : preset === "7d" ? { from: dayStr(6), to: dayStr(0) }
+    : preset === "30d" ? { from: dayStr(29), to: dayStr(0) }
+    : preset === "mes" ? { from: monthStart, to: dayStr(0) }
+    : preset === "custom" ? { from: customFrom, to: customTo }
+    : { from: "", to: "" };
   const dash = useQuery({
     queryKey: ["admin-dashboard", pin, range.from, range.to],
     queryFn: () => api.getDashboard({ pin, from: range.from, to: range.to }),
     refetchInterval: 30_000,
   });
-  const t = dash.data?.totals;
+  const m = dash.data?.metrics;
   const presets = [
-    { id: "hoje", label: tr("admin.presetToday") },
-    { id: "7d", label: tr("admin.preset7") },
-    { id: "30d", label: tr("admin.preset30") },
-    { id: "tudo", label: tr("admin.presetAll") },
-    { id: "custom", label: tr("admin.presetCustom") },
+    { id: "hoje", label: "Hoje" },
+    { id: "ontem", label: "Ontem" },
+    { id: "7d", label: "7 dias" },
+    { id: "30d", label: "30 dias" },
+    { id: "mes", label: "Este mês" },
+    { id: "tudo", label: "Tudo" },
+    { id: "custom", label: "Personalizado" },
   ] as const;
-
+  const maxDay = Math.max(1, ...(dash.data?.days.map((d) => d.revenueCents) ?? [1]));
+  const warnings: Array<{ text: string; tab: AdminTab; action: string }> = [];
+  if (m) {
+    if (!m.config.mpConfigured) warnings.push({ text: "Mercado Pago sem Access Token salvo: o checkout não gera cobrança real no Brasil.", tab: "settings", action: "Configurar pagamentos" });
+    else if (m.config.mpTokenKind === "test") warnings.push({ text: "O token do Mercado Pago salvo é de TESTE: troque pelo Access Token de produção para cobrar de verdade.", tab: "settings", action: "Configurar pagamentos" });
+    else if (m.config.mpTokenKind === "public_key") warnings.push({ text: "O campo do Mercado Pago parece ter a Public Key no lugar do Access Token: confira em Configurações.", tab: "settings", action: "Configurar pagamentos" });
+    if (!m.config.paypalConfigured) warnings.push({ text: "PayPal sem chaves de produção: a venda para fora do Brasil ainda não cobra em dólar.", tab: "settings", action: "Configurar pagamentos" });
+    if (!m.config.emailEnabled) warnings.push({ text: "E-mail automático de pedidos desligado: o cliente não recebe as instruções de pagamento por e-mail.", tab: "settings", action: "Configurar e-mail" });
+    if (m.pushDevices === 0) warnings.push({ text: "Nenhum aparelho com notificação de vendas ativa: ative na aba Pedidos para ser avisado a cada venda.", tab: "orders", action: "Ativar notificações" });
+    if (m.affiliatesPending > 0) warnings.push({ text: `${m.affiliatesPending} afiliado(s) aguardando aprovação.`, tab: "affiliates", action: "Ver afiliados" });
+    if (m.pendingOrders > 0) warnings.push({ text: `${m.pendingOrders} pedido(s) aguardando pagamento no período (${fmtBRL(m.pendingRevenueCents)}). Vale chamar no WhatsApp com a mensagem pronta de recuperação.`, tab: "whatsapp", action: "Mensagens prontas" });
+  }
+  const shortcuts: Array<{ label: string; tab?: AdminTab; hash?: string }> = [
+    { label: "Produtos e vitrine", tab: "imports" },
+    { label: "Pedidos", tab: "orders" },
+    { label: "Afiliados", tab: "affiliates" },
+    { label: "WhatsApp / Atendimento", tab: "whatsapp" },
+    { label: "Ofertas, cupons e categorias", tab: "settings" },
+    { label: "Pagamentos e e-mail", tab: "settings" },
+    { label: "Avaliações", tab: "reviews" },
+    { label: "Assistente da loja", tab: "assistant" },
+    { label: "Abrir a loja", hash: "#/" },
+    { label: "Vitrine de afiliados", hash: "#/vitrine" },
+  ];
   return (
     <div className="space-y-4">
       <section className={sectionCls}>
         <h2 className={`${h2Cls} flex items-center gap-2`}>
-          <BarChart3 size={20} className="text-[var(--accent)]" /> {tr("admin.dashTitle")}
+          <BarChart3 size={20} className="text-[var(--accent)]" /> Painel de controle da VF Shop
         </h2>
         <p className="mt-1 text-sm text-[var(--dim)]">
-          {tr("admin.dashSub")}
+          Todas as métricas da loja num lugar só, com número real do banco. Receita confirmada é só pagamento aprovado; pedido aguardando pagamento aparece separado.
         </p>
-        <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label={tr("admin.filterAria")}>
+        <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Período das métricas">
           {presets.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              aria-pressed={preset === p.id}
-              onClick={() => setPreset(p.id)}
-              className={`min-h-10 rounded-full border-2 px-3.5 font-display text-sm font-bold ${preset === p.id ? "border-[var(--accent)] bg-[var(--accent)] text-white" : "border-[var(--border)] text-[var(--dim)]"}`}
-            >
+            <button key={p.id} type="button" aria-pressed={preset === p.id} onClick={() => setPreset(p.id)}
+              className={`min-h-10 rounded-full border-2 px-3.5 font-display text-sm font-bold ${preset === p.id ? "border-[var(--accent)] bg-[var(--accent)] text-white" : "border-[var(--border)] text-[var(--dim)]"}`}>
               {p.label}
             </button>
           ))}
@@ -2421,31 +2467,36 @@ function DashboardPanel({ pin }: { pin: string }) {
         {preset === "custom" && (
           <div className="mt-3 flex flex-wrap items-end gap-3">
             <div>
-              <label htmlFor="dash-from" className={labelCls}>{tr("admin.from")}</label>
+              <label htmlFor="dash-from" className={labelCls}>De</label>
               <input id="dash-from" type="date" value={customFrom} max={customTo} onChange={(e) => setCustomFrom(e.target.value)} className={inputCls} />
             </div>
             <div>
-              <label htmlFor="dash-to" className={labelCls}>{tr("admin.to")}</label>
+              <label htmlFor="dash-to" className={labelCls}>Até</label>
               <input id="dash-to" type="date" value={customTo} min={customFrom} onChange={(e) => setCustomTo(e.target.value)} className={inputCls} />
             </div>
           </div>
         )}
-        {dash.isPending && <p className="py-6 text-center text-[var(--dim)]">{tr("admin.loadingEarnings")}</p>}
+        {dash.isPending && <p className="py-6 text-center text-[var(--dim)]">Carregando métricas…</p>}
         {dash.isError && (
           <p role="alert" className="mt-3 rounded-xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">
-            {tr("admin.earningsError")}
+            Não foi possível carregar as métricas.
           </p>
         )}
-        {t && (
+        {m && (
           <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
             {[
-              { icon: Wallet, label: tr("admin.statRevenue"), value: fmtBRL(t.revenueCents) },
-              { icon: PackageCheck, label: tr("admin.statOrders"), value: String(t.ordersCount) },
-              { icon: PackagePlus, label: tr("admin.statItems"), value: String(t.itemsSold) },
-              { icon: BarChart3, label: tr("admin.statTicket"), value: fmtBRL(t.avgTicketCents) },
-              { icon: PiggyBank, label: tr("admin.statCommissions"), value: fmtBRL(t.commissionsCents) },
-              { icon: BadgePercent, label: "Taxas descontadas (afiliados)", value: fmtBRL(t.feesCents) },
-              { icon: Wallet, label: "Lucro do dono (afiliados)", value: fmtBRL(t.ownerProfitCents) },
+              { icon: Wallet, label: "Receita confirmada", value: fmtBRL(m.confirmedRevenueCents) },
+              { icon: PackageCheck, label: "Vendas confirmadas", value: String(m.confirmedOrders) },
+              { icon: PackagePlus, label: "Itens vendidos", value: String(m.confirmedItems) },
+              { icon: BarChart3, label: "Ticket médio", value: fmtBRL(m.confirmedTicketCents) },
+              { icon: Wallet, label: "Aguardando pagamento", value: `${m.pendingOrders} · ${fmtBRL(m.pendingRevenueCents)}` },
+              { icon: BadgePercent, label: "Desconto em cupons", value: fmtBRL(m.couponDiscountCents) },
+              { icon: Users, label: "Leads do cadastro (período / total)", value: `${m.leadsPeriod} / ${m.leadsTotal}` },
+              { icon: BellRing, label: "Aparelhos com notificação de vendas", value: String(m.pushDevices) },
+              { icon: PiggyBank, label: "Comissão de afiliado a pagar", value: fmtBRL(m.commissionPendingCents) },
+              { icon: PiggyBank, label: "Comissão já paga", value: fmtBRL(m.commissionPaidCents) },
+              { icon: MousePointerClick, label: "Cliques em links de afiliado", value: String(m.affiliateClicks) },
+              { icon: PackageCheck, label: "Produtos publicados / afiliados", value: `${m.productsPublished} / ${m.affiliatesTotal}` },
             ].map((c) => (
               <div key={c.label} className="rounded-xl bg-[var(--space-surface-alt)] p-4 text-center">
                 <c.icon size={22} className="mx-auto text-[var(--accent)]" />
@@ -2455,32 +2506,58 @@ function DashboardPanel({ pin }: { pin: string }) {
             ))}
           </div>
         )}
+        {m && m.confirmedOrders === 0 && (
+          <p className="mt-3 rounded-xl bg-[var(--space-surface-alt)] px-4 py-3 text-sm text-[var(--dim)]">
+            Nenhuma venda confirmada neste período ainda. Assim que um pagamento for aprovado, a receita aparece aqui automaticamente.
+          </p>
+        )}
+      </section>
+
+      {warnings.length > 0 && (
+        <section className={sectionCls}>
+          <h2 className={h2Cls}>Precisa da sua atenção</h2>
+          <ul className="mt-3 space-y-2">
+            {warnings.map((w) => (
+              <li key={w.text} className="flex flex-wrap items-center gap-2 rounded-xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900">
+                <span className="min-w-0 flex-1">{w.text}</span>
+                <button type="button" onClick={() => onNavigate(w.tab)} className="min-h-10 shrink-0 rounded-full bg-amber-600 px-4 font-display text-sm font-extrabold text-white">
+                  {w.action}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <section className={sectionCls}>
+        <h2 className={h2Cls}>Controle rápido</h2>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {shortcuts.map((s) => (
+            <button key={s.label} type="button"
+              onClick={() => (s.hash ? go(s.hash) : s.tab && onNavigate(s.tab))}
+              className="min-h-11 rounded-full bg-[var(--space-surface-alt)] px-4 font-display text-sm font-extrabold text-[var(--accent)]">
+              {s.label}
+            </button>
+          ))}
+        </div>
       </section>
 
       {dash.data && (
         <section className={sectionCls}>
           <h2 className={`${h2Cls} flex items-center gap-2`}>
-            <CalendarDays size={20} className="text-[var(--accent)]" /> {tr("admin.byDay")}
+            <CalendarDays size={20} className="text-[var(--accent)]" /> Receita confirmada por dia
           </h2>
           {dash.data.days.length === 0 ? (
-            <p className="mt-2 text-sm text-[var(--dim)]">
-              {tr("admin.noSalesPeriod")}
-            </p>
+            <p className="mt-2 text-sm text-[var(--dim)]">Sem venda confirmada neste período.</p>
           ) : (
-            <ul className="mt-3 divide-y divide-[var(--border)]">
-              {dash.data.days.map((d) => (
-                <li key={d.date} className="flex items-center justify-between gap-3 py-2.5">
-                  <span className="font-semibold">
-                    {new Date(`${d.date}T12:00:00`).toLocaleDateString(locale === "en" ? "en-US" : "pt-BR", {
-                      weekday: "short",
-                      day: "2-digit",
-                      month: "2-digit",
-                      year: "numeric",
-                    })}
+            <ul className="mt-3 space-y-2">
+              {[...dash.data.days].reverse().map((d) => (
+                <li key={d.date} className="flex items-center gap-3">
+                  <span className="w-24 shrink-0 text-sm font-semibold">
+                    {new Date(`${d.date}T12:00:00`).toLocaleDateString(locale === "en" ? "en-US" : "pt-BR", { day: "2-digit", month: "2-digit" })}
                   </span>
-                  <span className="text-sm text-[var(--dim)]">
-                    {d.ordersCount} {d.ordersCount === 1 ? tr("admin.orderOne") : tr("admin.orderMany")}
-                  </span>
+                  <span className="h-5 min-w-1 rounded bg-[var(--accent)]" style={{ width: `${Math.max(2, Math.round((d.revenueCents / maxDay) * 55))}%` }} />
+                  <span className="text-sm text-[var(--dim)]">{d.ordersCount} venda(s)</span>
                   <span className="font-display font-black">{fmtBRL(d.revenueCents)}</span>
                 </li>
               ))}
@@ -2489,10 +2566,90 @@ function DashboardPanel({ pin }: { pin: string }) {
         </section>
       )}
 
+      {m && (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <section className={sectionCls}>
+            <h2 className={h2Cls}>Pedidos por status</h2>
+            {m.statusCounts.length === 0 ? <p className="mt-2 text-sm text-[var(--dim)]">Nenhum pedido no período.</p> : (
+              <ul className="mt-3 divide-y divide-[var(--border)]">
+                {m.statusCounts.map((s) => (
+                  <li key={s.status} className="flex items-center justify-between py-2.5">
+                    <span className="font-semibold">{STATUS_LABELS[s.status] ?? s.status}</span>
+                    <span className="font-display font-black">{s.count}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <h3 className="font-display mt-5 font-extrabold">Receita por forma de pagamento</h3>
+            {m.paymentMethods.length === 0 ? <p className="mt-2 text-sm text-[var(--dim)]">Sem pagamento confirmado no período.</p> : (
+              <ul className="mt-2 divide-y divide-[var(--border)]">
+                {m.paymentMethods.map((p) => (
+                  <li key={p.method} className="flex items-center justify-between py-2.5">
+                    <span className="font-semibold">{PAY_LABELS[p.method] ?? p.method} <span className="text-sm font-normal text-[var(--dim)]">({p.count})</span></span>
+                    <span className="font-display font-black">{fmtBRL(p.revenueCents)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <h3 className="font-display mt-5 font-extrabold">Cupons usados</h3>
+            {m.coupons.length === 0 ? <p className="mt-2 text-sm text-[var(--dim)]">Nenhum cupom usado no período.</p> : (
+              <ul className="mt-2 divide-y divide-[var(--border)]">
+                {m.coupons.map((c) => (
+                  <li key={c.code} className="flex items-center justify-between py-2.5">
+                    <span translate="no" className="notranslate font-semibold">{c.code} <span className="text-sm font-normal text-[var(--dim)]">({c.count}x)</span></span>
+                    <span className="font-display font-black">−{fmtBRL(c.discountCents)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <section className={sectionCls}>
+            <h2 className={h2Cls}>Produtos mais vendidos</h2>
+            {m.topProducts.length === 0 ? <p className="mt-2 text-sm text-[var(--dim)]">Sem venda confirmada no período.</p> : (
+              <ol className="mt-3 divide-y divide-[var(--border)]">
+                {m.topProducts.map((p, i) => (
+                  <li key={p.slug} className="flex items-center gap-2 py-2.5">
+                    <span className="font-display w-6 shrink-0 font-black text-[var(--accent)]">{i + 1}º</span>
+                    <span className="min-w-0 flex-1 truncate font-semibold">{p.title}</span>
+                    <span className="shrink-0 text-sm text-[var(--dim)]">{p.quantity} un.</span>
+                    <span className="shrink-0 font-display font-black">{fmtBRL(p.revenueCents)}</span>
+                  </li>
+                ))}
+              </ol>
+            )}
+            <h3 className="font-display mt-5 font-extrabold">Produtos mais clicados</h3>
+            <p className="mt-1 text-xs text-[var(--dim)]">Contagem simples de aberturas da página do produto, uma por visita. Começou agora, então cresce daqui para frente.</p>
+            {m.topClicked.length === 0 ? <p className="mt-2 text-sm text-[var(--dim)]">Nenhum clique contado ainda.</p> : (
+              <ol className="mt-2 divide-y divide-[var(--border)]">
+                {m.topClicked.map((p, i) => (
+                  <li key={p.slug} className="flex items-center gap-2 py-2.5">
+                    <span className="font-display w-6 shrink-0 font-black text-[var(--accent)]">{i + 1}º</span>
+                    <span className="min-w-0 flex-1 truncate font-semibold">{p.title || p.slug}</span>
+                    <span className="shrink-0 font-display font-black">{p.clicks} clique(s)</span>
+                  </li>
+                ))}
+              </ol>
+            )}
+            <h3 className="font-display mt-5 font-extrabold">Vendas por categoria</h3>
+            {m.categories.length === 0 ? <p className="mt-2 text-sm text-[var(--dim)]">Sem venda confirmada no período.</p> : (
+              <ul className="mt-2 divide-y divide-[var(--border)]">
+                {m.categories.map((c) => (
+                  <li key={c.slug} className="flex items-center justify-between py-2.5">
+                    <span className="font-semibold">{c.name} <span className="text-sm font-normal text-[var(--dim)]">({c.quantity} un.)</span></span>
+                    <span className="font-display font-black">{fmtBRL(c.revenueCents)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </div>
+      )}
+
       {dash.data && dash.data.affiliates.length > 0 && (
         <section className={sectionCls}>
           <h2 className={`${h2Cls} flex items-center gap-2`}>
-            <Users size={20} className="text-[var(--accent)]" /> {tr("admin.byAffiliate")}
+            <Users size={20} className="text-[var(--accent)]" /> Vendas por afiliado no período
           </h2>
           <ul className="mt-3 divide-y divide-[var(--border)]">
             {dash.data.affiliates.map((a) => (
@@ -2500,20 +2657,210 @@ function DashboardPanel({ pin }: { pin: string }) {
                 <span className="min-w-0 flex-1 font-semibold">
                   {a.name} <span className="text-xs font-bold text-[var(--dim)]">({a.code})</span>
                 </span>
-                <span className="text-sm text-[var(--dim)]">
-                  {a.salesCount} {a.salesCount === 1 ? tr("admin.saleOne") : tr("admin.saleMany")} · {fmtBRL(a.revenueCents)}
-                </span>
-                <span className="rounded-full bg-violet-100 px-2.5 py-1 text-sm font-bold text-violet-700">
-                  {tr("admin.commissionWord")} {fmtBRL(a.commissionCents)}
-                </span>
-                <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-sm font-bold text-emerald-700">
-                  Seu lucro {fmtBRL(a.ownerProfitCents)}
-                </span>
+                <span className="text-sm text-[var(--dim)]">{a.salesCount} venda(s) · {fmtBRL(a.revenueCents)}</span>
+                <span className="rounded-full bg-violet-100 px-2.5 py-1 text-sm font-bold text-violet-700">Comissão {fmtBRL(a.commissionCents)}</span>
               </li>
             ))}
           </ul>
         </section>
       )}
+    </div>
+  );
+}
+
+/** WhatsApp / Atendimento: mensagens prontas e editáveis para o dono
+ *  copiar e colar quando o cliente chamar no WhatsApp. A loja NÃO lê
+ *  nem responde o WhatsApp dele sozinha — aqui é só o material pronto,
+ *  com variáveis preenchidas (nome, produto, preço, cupom, links,
+ *  código do pedido) e a mensagem de boas-vindas do botão de suporte. */
+function WhatsAppPanel({ pin, settings }: { pin: string; settings: AdminSettings }) {
+  const queryClient = useQueryClient();
+  const [templates, setTemplates] = useState(settings.whatsappTemplates ?? []);
+  const [welcome, setWelcome] = useState(settings.whatsappWelcomeMessage ?? "");
+  const [editing, setEditing] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState("");
+  const [msg, setMsg] = useState("");
+  const origin = typeof window !== "undefined" ? window.location.origin : "";
+  const storeLink = `${origin}/`;
+  const trackingLink = `${origin}/#/rastrear`;
+  const affiliateLink = `${origin}/#/afiliado/cadastro`;
+  const supportDigits = (settings.whatsapp ?? "").replace(/\D/g, "");
+  const supportUrl = supportDigits.length >= 12
+    ? `https://wa.me/${supportDigits}`
+    : "https://wa.me/message/54QPUFUTYUZAE1";
+  const [vars, setVars] = useState({
+    nome: "",
+    produto: settings.productTitle.split("—")[0]?.trim() || settings.productTitle,
+    preco: fmtBRL(settings.priceCents),
+    cupom: "VFSHOP10",
+    codigo_pedido: "",
+  });
+  const fill = (body: string) =>
+    body
+      .replaceAll("{nome}", vars.nome.trim())
+      .replaceAll("{produto}", vars.produto.trim())
+      .replaceAll("{preco}", vars.preco.trim())
+      .replaceAll("{cupom}", vars.cupom.trim())
+      .replaceAll("{codigo_pedido}", vars.codigo_pedido.trim())
+      .replaceAll("{link_loja}", storeLink)
+      .replaceAll("{link_rastreio}", trackingLink);
+  const missingVars = (body: string) =>
+    (["nome", "produto", "preco", "cupom", "codigo_pedido"] as const).filter(
+      (k) => body.includes(`{${k}}`) && !vars[k].trim(),
+    );
+  const copyText = async (id: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      document.body.removeChild(ta);
+    }
+    setCopiedId(id);
+    setTimeout(() => setCopiedId(""), 2000);
+  };
+  const save = useMutation({
+    mutationFn: () => api.updateWhatsAppTemplates({ pin, templates, welcomeMessage: welcome.trim() }),
+    onSuccess: () => {
+      setMsg("Mensagens salvas. A de boas-vindas já vale para o botão de suporte da loja.");
+      void queryClient.invalidateQueries({ queryKey: ["store"] });
+    },
+    onError: (e) => setMsg(e instanceof Error ? e.message : "Erro ao salvar."),
+  });
+  const varFields: Array<{ key: keyof typeof vars; label: string; placeholder: string }> = [
+    { key: "nome", label: "Nome do cliente {nome}", placeholder: "Ex.: Maria" },
+    { key: "produto", label: "Produto {produto}", placeholder: "Nome do produto" },
+    { key: "preco", label: "Preço {preco}", placeholder: "R$ 129,90" },
+    { key: "cupom", label: "Cupom {cupom}", placeholder: "VFSHOP10" },
+    { key: "codigo_pedido", label: "Código do pedido {codigo_pedido}", placeholder: "Ex.: VF123456" },
+  ];
+  return (
+    <div className="space-y-4">
+      <section className={sectionCls}>
+        <h2 className={`${h2Cls} flex items-center gap-2`}>
+          <MessageCircle size={20} className="text-[var(--accent)]" /> WhatsApp / Atendimento
+        </h2>
+        <p className="mt-1 text-sm text-[var(--dim)]">
+          Mensagens prontas para quando o cliente chamar no WhatsApp: preencha os dados abaixo, toque em copiar e cole na conversa. Sendo honesto: a loja não lê nem responde o seu WhatsApp sozinha — as mensagens são para você copiar e colar, ou abrir já preenchidas.
+        </p>
+        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {varFields.map((f) => (
+            <div key={f.key}>
+              <label htmlFor={`wa-var-${f.key}`} className={labelCls}>{f.label}</label>
+              <input id={`wa-var-${f.key}`} value={vars[f.key]} placeholder={f.placeholder}
+                onChange={(e) => setVars((v) => ({ ...v, [f.key]: e.target.value }))} className={inputCls} />
+            </div>
+          ))}
+        </div>
+        <p className="mt-2 text-xs text-[var(--dim)]">
+          Os links {"{link_loja}"} e {"{link_rastreio}"} já entram preenchidos sozinhos. Modelo que usa variável vazia avisa o que falta antes de copiar.
+        </p>
+        <div className="mt-4 flex flex-wrap gap-2">
+          <a href={supportUrl} target="_blank" rel="noreferrer"
+            className="font-display flex min-h-11 items-center gap-2 rounded-full bg-[#128c4a] px-5 text-sm font-extrabold text-white">
+            <MessageCircle size={17} /> Abrir meu WhatsApp de suporte
+          </a>
+          <button type="button" onClick={() => void copyText("loja", storeLink)}
+            className="font-display flex min-h-11 items-center gap-2 rounded-full bg-[var(--space-surface-alt)] px-5 text-sm font-extrabold text-[var(--accent)]">
+            {copiedId === "loja" ? <Check size={16} /> : <Copy size={16} />} Copiar link da loja
+          </button>
+          <button type="button" onClick={() => void copyText("afiliado", affiliateLink)}
+            className="font-display flex min-h-11 items-center gap-2 rounded-full bg-[var(--space-surface-alt)] px-5 text-sm font-extrabold text-[var(--accent)]">
+            {copiedId === "afiliado" ? <Check size={16} /> : <Copy size={16} />} Copiar link de cadastro de afiliado
+          </button>
+        </div>
+      </section>
+
+      <section className={sectionCls}>
+        <h2 className={h2Cls}>Mensagem de boas-vindas do botão de suporte</h2>
+        <p className="mt-1 text-sm text-[var(--dim)]">
+          É o texto que já abre preenchido no WhatsApp do cliente quando ele toca no botão verde de suporte da loja.
+        </p>
+        <textarea value={welcome} onChange={(e) => setWelcome(e.target.value)} rows={2} maxLength={500}
+          className={`${inputCls} mt-3`} aria-label="Mensagem de boas-vindas do botão de suporte" />
+      </section>
+
+      {templates.map((tpl) => {
+        const missing = missingVars(tpl.body);
+        const filled = fill(tpl.body);
+        const isEditing = editing === tpl.id;
+        return (
+          <section key={tpl.id} className={sectionCls}>
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="font-display min-w-0 flex-1 font-extrabold">{tpl.title}</h3>
+              <button type="button" disabled={missing.length > 0}
+                onClick={() => void copyText(tpl.id, filled)}
+                className="font-display flex min-h-11 items-center gap-2 rounded-full bg-[#128c4a] px-5 text-sm font-extrabold text-white disabled:opacity-50">
+                {copiedId === tpl.id ? <Check size={16} /> : <Copy size={16} />}
+                {copiedId === tpl.id ? "Copiada!" : "Copiar mensagem"}
+              </button>
+              <a href={missing.length > 0 ? undefined : `${supportUrl}?text=${encodeURIComponent(filled)}`}
+                target="_blank" rel="noreferrer" aria-disabled={missing.length > 0}
+                className={`font-display flex min-h-11 items-center rounded-full bg-[var(--space-surface-alt)] px-4 text-sm font-extrabold text-[var(--accent)] ${missing.length > 0 ? "pointer-events-none opacity-50" : ""}`}>
+                Abrir no WhatsApp
+              </a>
+              <button type="button" onClick={() => setEditing(isEditing ? null : tpl.id)}
+                className="font-display flex min-h-11 items-center gap-1.5 rounded-full bg-[var(--space-surface-alt)] px-4 text-sm font-extrabold text-[var(--dim)]">
+                <Pencil size={15} /> {isEditing ? "Fechar edição" : "Editar"}
+              </button>
+            </div>
+            {missing.length > 0 && (
+              <p className="mt-2 rounded-xl bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800">
+                Preencha antes de copiar: {missing.map((k) => `{${k}}`).join(", ")} (nos campos lá em cima).
+              </p>
+            )}
+            {isEditing ? (
+              <div className="mt-3 space-y-3">
+                <div>
+                  <label htmlFor={`wa-title-${tpl.id}`} className={labelCls}>Nome do modelo</label>
+                  <input id={`wa-title-${tpl.id}`} value={tpl.title} maxLength={80}
+                    onChange={(e) => setTemplates((ts) => ts.map((x) => x.id === tpl.id ? { ...x, title: e.target.value } : x))}
+                    className={inputCls} />
+                </div>
+                <div>
+                  <label htmlFor={`wa-body-${tpl.id}`} className={labelCls}>Texto da mensagem</label>
+                  <textarea id={`wa-body-${tpl.id}`} value={tpl.body} rows={5} maxLength={2000}
+                    onChange={(e) => setTemplates((ts) => ts.map((x) => x.id === tpl.id ? { ...x, body: e.target.value } : x))}
+                    className={inputCls} />
+                  <p className="mt-1 text-xs text-[var(--dim)]">
+                    Variáveis que preenchem sozinhas: {"{nome}"} {"{produto}"} {"{preco}"} {"{cupom}"} {"{link_loja}"} {"{link_rastreio}"} {"{codigo_pedido}"}
+                  </p>
+                </div>
+                <button type="button"
+                  onClick={() => { setTemplates((ts) => ts.filter((x) => x.id !== tpl.id)); setEditing(null); }}
+                  className="font-display flex min-h-11 items-center gap-1.5 rounded-full bg-red-50 px-4 text-sm font-extrabold text-red-700">
+                  <Trash2 size={15} /> Apagar este modelo
+                </button>
+              </div>
+            ) : (
+              <p className="mt-3 whitespace-pre-wrap rounded-xl bg-[var(--space-surface-alt)] px-4 py-3 text-sm leading-relaxed">{filled}</p>
+            )}
+          </section>
+        );
+      })}
+
+      <section className={sectionCls}>
+        <div className="flex flex-wrap gap-2">
+          <button type="button"
+            onClick={() => {
+              const id = `modelo-${Date.now()}`;
+              setTemplates((ts) => [...ts, { id, title: "Nova mensagem", body: "Olá, {nome}! " }]);
+              setEditing(id);
+            }}
+            className="font-display flex min-h-11 items-center gap-2 rounded-full bg-[var(--space-surface-alt)] px-5 text-sm font-extrabold text-[var(--accent)]">
+            <Plus size={16} /> Adicionar mensagem
+          </button>
+          <button type="button" disabled={save.isPending || templates.length === 0 || !welcome.trim()}
+            onClick={() => save.mutate()}
+            className="font-display flex min-h-11 items-center gap-2 rounded-full bg-[var(--accent)] px-6 text-sm font-extrabold text-white disabled:opacity-60">
+            <Save size={16} /> {save.isPending ? "Salvando…" : "Salvar mensagens"}
+          </button>
+        </div>
+        {msg && <p className="mt-3 rounded-xl bg-green-50 px-4 py-2.5 text-sm font-semibold text-green-700">{msg}</p>}
+      </section>
     </div>
   );
 }
@@ -4411,7 +4758,7 @@ export function AdminPage() {
   const [pin, setPin] = useState(() => sessionStorage.getItem("vf-admin-pin") ?? "");
   const [pinInput, setPinInput] = useState("");
   const [loginError, setLoginError] = useState("");
-  const [tab, setTab] = useState<"assistant" | "dashboard" | "orders" | "affiliates" | "imports" | "settings" | "reviews">("dashboard");
+  const [tab, setTab] = useState<AdminTab>("dashboard");
 
   const login = useMutation({
     mutationFn: (p: string) => api.adminLogin({ pin: p }),
@@ -4555,8 +4902,9 @@ export function AdminPage() {
         <nav className="mx-auto flex max-w-5xl flex-wrap items-center gap-1.5 px-4 pb-3" aria-label={t("admin.navAria")}>
           {(
             [
+              { id: "dashboard", label: "Painel de controle" },
+              { id: "whatsapp", label: "WhatsApp" },
               { id: "assistant", label: "Assistente" },
-              { id: "dashboard", label: t("admin.tabDashboard") },
               { id: "orders", label: t("admin.tabOrders") },
               { id: "affiliates", label: t("admin.tabAffiliates") },
               { id: "imports", label: t("admin.tabImports") },
@@ -4581,7 +4929,8 @@ export function AdminPage() {
 
       <main className="mx-auto max-w-5xl px-4 pb-12 pt-5">
         {tab === "assistant" && <AssistantBox pin={pin} />}
-        {tab === "dashboard" && <DashboardPanel pin={pin} />}
+        {tab === "dashboard" && <DashboardPanel pin={pin} onNavigate={setTab} />}
+        {tab === "whatsapp" && <WhatsAppPanel pin={pin} settings={login.data.settings} />}
         {tab === "affiliates" && <AffiliatesPanel pin={pin} />}
         {tab === "imports" && <ImportsPanel pin={pin} />}
         {tab === "orders" && (

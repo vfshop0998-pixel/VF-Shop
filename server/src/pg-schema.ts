@@ -340,6 +340,15 @@ CREATE TABLE IF NOT EXISTS push_subscriptions (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS push_subscriptions_endpoint_unique
   ON push_subscriptions (endpoint);
+
+-- Cliques em página de produto (2026-12-15): contagem simples e
+-- privada para o painel de métricas do Admin (slug + contador).
+CREATE TABLE IF NOT EXISTS product_clicks (
+  slug text PRIMARY KEY,
+  title text NOT NULL DEFAULT '',
+  clicks integer NOT NULL DEFAULT 0,
+  last_click_at timestamptz NOT NULL DEFAULT now()
+);
 `;
 
 export const PG_TABLES = [
@@ -355,4 +364,5 @@ export const PG_TABLES = [
   "media",
   "push_config",
   "push_subscriptions",
+  "product_clicks",
 ] as const;

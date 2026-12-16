@@ -101,6 +101,20 @@ export function ProductPage({
   });
   const product = query.data?.product ?? null;
 
+  // Métrica simples e privada do Admin: conta 1 clique nesta página
+  // de produto por sessão (só slug e título, nenhum dado do visitante).
+  useEffect(() => {
+    if (!product) return;
+    try {
+      const key = `vf-click-${slug}`;
+      if (sessionStorage.getItem(key)) return;
+      sessionStorage.setItem(key, "1");
+    } catch {
+      /* storage indisponível: conta mesmo assim */
+    }
+    void api.trackProductClick({ slug, title: product.title }).catch(() => undefined);
+  }, [product, slug]);
+
   // A página segue o mercado e o idioma do produto (ver o comentário
   // no topo): produto só do Brasil → português; internacional com
   // idioma fixo → esse idioma; internacional "auto" com visitante em
