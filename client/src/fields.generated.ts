@@ -224,6 +224,14 @@ export const FIELDS = {
       "maxLength": 40
     }
   },
+  "importCjReviews": {
+    "pin": {
+      "name": "pin",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 40
+    }
+  },
   "testOrderEmail": {
     "pin": {
       "name": "pin",
@@ -698,6 +706,13 @@ export const FIELDS = {
       },
       "cjCatalogSeedVersion": {
         "name": "cjCatalogSeedVersion",
+        "type": "number",
+        "step": 1,
+        "min": 0,
+        "max": 1000
+      },
+      "cjSeasonalSeedVersion": {
+        "name": "cjSeasonalSeedVersion",
         "type": "number",
         "step": 1,
         "min": 0,

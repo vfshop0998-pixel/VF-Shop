@@ -859,6 +859,14 @@ function SettingsForm({ pin, initial }: { pin: string; initial: AdminSettings })
         message: e instanceof Error ? e.message : "Erro ao enviar o e-mail de teste.",
       }),
   });
+  // Avaliações reais da CJ pela API oficial (Fornecedores > CJ).
+  type CjReviews = ApiResponse<typeof api, "importCjReviews">;
+  const [cjReviews, setCjReviews] = useState<CjReviews | null>(null);
+  const cjReviewsMut = useMutation({
+    mutationFn: () => api.importCjReviews({ pin }),
+    onSuccess: (r) => setCjReviews(r),
+    onError: (e) => setCjReviews({ status: "error", productsUpdated: 0, reviewsImported: 0, message: e instanceof Error ? e.message : "Erro ao importar avaliações da CJ." }),
+  });
   // Validação ao vivo dos pixels: ID com formato errado não deixa salvar.
   const pixelErrors = validateAdPixels(s.adPixels);
   const pixelsValid =
@@ -1835,6 +1843,15 @@ function SettingsForm({ pin, initial }: { pin: string; initial: AdminSettings })
                   <label htmlFor={`sup-${sup.key}-store`} className={labelCls}>{sup.storeLabel}</label>
                   <input id={`sup-${sup.key}-store`} value={cred.storeId} onChange={(e) => setCred({ storeId: e.target.value })} className={inputCls} autoComplete="off" />
                 </div>
+                {sup.key === "cj" ? (
+                  <div className="mt-4">
+                    <button type="button" onClick={() => cjReviewsMut.mutate()} disabled={cjReviewsMut.isPending} className="font-display min-h-11 rounded-full bg-[#0b7ab8] px-5 font-bold text-white disabled:opacity-60">
+                      {cjReviewsMut.isPending ? "Importando avaliações da CJ…" : "Importar avaliações reais da CJ"}
+                    </button>
+                    <p className="mt-2 text-xs text-[var(--dim)]">Usa a chave de API e o e-mail da conta CJ salvos acima (salve as configurações antes). Só entra avaliação real da CJ; sem chave, nada é inventado.</p>
+                    {cjReviews ? <p className="mt-2 text-sm font-semibold">{cjReviews.message}</p> : null}
+                  </div>
+                ) : null}
               </div>
             );
           })}

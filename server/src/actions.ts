@@ -28,7 +28,8 @@ import { and, desc, eq } from "drizzle-orm";
 import * as schema from "./schema";
 import { REVIEWS_143, REVIEWS_143_SENTINEL } from "./reviews143";
 import { BULK_PRODUCTS, BULK_CATALOG_VERSION, BULK_BEFORE_AFTER_FIXES, BULK_PHOTO_FIXES, DUPLICATE_PRODUCTS_TO_UNPUBLISH, type BulkProduct } from "./bulk-products";
-import { CJ_PRODUCTS, CJ_CATALOG_VERSION } from "./cj-products";
+import { CJ_PRODUCTS, CJ_CATALOG_VERSION, type CjProduct } from "./cj-products";
+import { CJ_SEASONAL_PRODUCTS, CJ_SEASONAL_VERSION } from "./cj-seasonal-products";
 import {
   buildOrderEmail,
   sendMailSmtp,
@@ -432,6 +433,7 @@ const settingsSchema = z.object({
   // pelo dono NÃO volta em redeploy. Não aparece no Admin.
   bulkCatalogSeedVersion: z.number().int().min(0).max(1000).default(0),
   cjCatalogSeedVersion: z.number().int().min(0).max(1000).default(0),
+  cjSeasonalSeedVersion: z.number().int().min(0).max(1000).default(0),
   // Mensagens prontas de WhatsApp (Admin > WhatsApp / Atendimento).
   // Os modelos NÃO vão para o cliente público (ver getStore); só a
   // mensagem de boas-vindas do botão de suporte é pública.
@@ -642,6 +644,7 @@ const DEFAULT_SETTINGS: StoreSettings = {
   paypalEnvMigrated: false,
   bulkCatalogSeedVersion: 0,
   cjCatalogSeedVersion: 0,
+  cjSeasonalSeedVersion: 0,
   whatsappTemplates: DEFAULT_WHATSAPP_TEMPLATES.map((t) => ({ ...t })),
   whatsappWelcomeMessage: DEFAULT_WHATSAPP_WELCOME,
   adminPin: "1234",
@@ -8407,7 +8410,11 @@ async function ensureCjProductsSeeded(ctx: Ctx): Promise<void> {
   }
   cjSeeding = (async () => {
     const s = await loadSettings(ctx);
-    if ((s.cjCatalogSeedVersion ?? 0) >= CJ_CATALOG_VERSION) return;
+    const pending: CjProduct[] = [
+      ...((s.cjCatalogSeedVersion ?? 0) >= CJ_CATALOG_VERSION ? [] : CJ_PRODUCTS),
+      ...((s.cjSeasonalSeedVersion ?? 0) >= CJ_SEASONAL_VERSION ? [] : CJ_SEASONAL_PRODUCTS),
+    ];
+    if (pending.length === 0) return;
     const db = ctx.db<typeof schema>();
     const existing = await db
       .select({
@@ -8418,7 +8425,7 @@ async function ensureCjProductsSeeded(ctx: Ctx): Promise<void> {
     const existingSlugs = new Set(existing.map((r) => r.slug));
     let nextSort = existing.reduce((m, r) => Math.max(m, r.sortOrder), 0);
     const usdRate = s.usdRate > 0 ? s.usdRate : 5;
-    for (const p of CJ_PRODUCTS) {
+    for (const p of pending) {
       if (existingSlugs.has(p.slug) || p.photos.length === 0) continue;
       nextSort += 10;
       const priceUsdCents = Math.round(p.priceUsd * 100);
@@ -8486,7 +8493,7 @@ async function ensureCjProductsSeeded(ctx: Ctx): Promise<void> {
         compareAtUsdCents: 0,
       });
     }
-    await saveSettings(ctx, { ...s, cjCatalogSeedVersion: CJ_CATALOG_VERSION });
+    await saveSettings(ctx, { ...s, cjCatalogSeedVersion: CJ_CATALOG_VERSION, cjSeasonalSeedVersion: CJ_SEASONAL_VERSION });
   })();
   try {
     await cjSeeding;
@@ -9757,6 +9764,82 @@ export const Actions = {
         return { status: "ok" as const, capabilities, message: `Conexão com a Appmax OK (${s.appmaxEnv === "sandbox" ? "sandbox" : "produção"}).${inactive.length ? ` Capacidades inativas: ${inactive.join(", ")} — confira a aprovação da conta na Appmax.` : " Pix, boleto e cartão ativos."} Agora faça um pedido de teste pequeno de cada método.` };
       } catch (e) {
         return { status: "error" as const, capabilities: [], message: `Sem resposta da Appmax (${e instanceof Error ? e.message : "erro"}). Confira as credenciais e tente de novo.` };
+      }
+    },
+  }),
+
+  importCjReviews: defineAction({
+    description:
+      "Importa avaliações REAIS da CJ Dropshipping pela API oficial (GET /product/productComments) para os produtos CJ do catálogo, usando a chave salva em Admin > Fornecedores > CJ (PIN required). Sem chave, não inventa nada e explica onde salvar.",
+    request: z.object({ pin: z.string().min(1).max(40) }),
+    response: z.object({
+      status: z.enum(["empty", "ok", "invalid", "error"]),
+      message: z.string(),
+      productsUpdated: z.number(),
+      reviewsImported: z.number(),
+    }),
+    async handler(ctx, args) {
+      const s = await loadSettings(ctx);
+      assertAdmin(s, args.pin);
+      const cred = s.suppliers.cj;
+      const apiKey = cred.apiKey.trim();
+      const email = cred.storeId.trim();
+      if (!apiKey) {
+        return { status: "empty" as const, productsUpdated: 0, reviewsImported: 0, message: "Falta a chave da API da CJ. Na CJ: My CJ > Authorization > API > Add API (tipo API Key). Depois salve a chave e o e-mail da conta CJ aqui em Admin > Produto & Loja > Fornecedores > CJ Dropshipping, ligue o fornecedor, salve e aperte este botão de novo. Nunca mande a chave no chat." };
+      }
+      try {
+        // Autenticação oficial CJ: e-mail + API Key viram access token.
+        const authRes = await fetch("https://developers.cjdropshipping.com/api2.0/v1/authentication/getAccessToken", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email, apiKey }),
+        });
+        const auth = (await authRes.json().catch(() => ({}))) as Record<string, unknown>;
+        const token = asString(asRecord(auth.data).accessToken);
+        if (!token) {
+          return { status: "invalid" as const, productsUpdated: 0, reviewsImported: 0, message: `A CJ recusou a autenticação (${asString(auth.message) || authRes.status}). Confira se a chave é do tipo API Key, se o e-mail salvo é o da conta CJ e se o aplicativo API está instalado na CJ (Apps > Install App > API).` };
+        }
+        const db = ctx.db<typeof schema>();
+        const rows = await db.select().from(schema.catalogProducts);
+        const cjRows = rows.filter((r) => /cjdropshipping\.com/i.test(r.sourceUrl ?? ""));
+        let productsUpdated = 0;
+        let reviewsImported = 0;
+        for (const row of cjRows) {
+          const pid = (row.sourceUrl ?? "").match(/-p-([A-Za-z0-9-]+)\.html/i)?.[1] ?? "";
+          if (!pid || !/^\d+$/.test(pid)) continue;
+          const url = `https://developers.cjdropshipping.com/api2.0/v1/product/productComments?pid=${encodeURIComponent(pid)}&pageNum=1&pageSize=50`;
+          const res = await fetch(url, { headers: { "CJ-Access-Token": token } });
+          const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+          const listRaw = asRecord(data.data).list ?? data.data;
+          const list = Array.isArray(listRaw) ? listRaw : [];
+          const reviews = list
+            .map((item) => {
+              const r = asRecord(item);
+              const urls = Array.isArray(r.commentUrls) ? r.commentUrls.map((u) => asString(u)).filter(Boolean) : [];
+              return {
+                name: asString(r.commentUser) || "Customer",
+                rating: Math.min(5, Math.max(1, Number(r.score) || 5)),
+                body: asString(r.comment),
+                photoUrl: urls[0] ?? "",
+                videoUrl: "",
+                date: asString(r.commentDate),
+              };
+            })
+            .filter((r) => r.body.trim().length > 0)
+            .slice(0, 50);
+          if (reviews.length === 0) continue;
+          const avg = reviews.reduce((a, r) => a + r.rating, 0) / reviews.length;
+          await db.update(schema.catalogProducts)
+            .set({ importedReviews: JSON.stringify(reviews), rating: avg.toFixed(1), reviewsCount: reviews.length })
+            .where(eq(schema.catalogProducts.id, row.id));
+          productsUpdated += 1;
+          reviewsImported += reviews.length;
+          // CJ limita ~1 requisição por segundo.
+          await new Promise((resolve) => setTimeout(resolve, 1100));
+        }
+        return { status: "ok" as const, productsUpdated, reviewsImported, message: reviewsImported > 0 ? `Avaliações reais da CJ importadas: ${reviewsImported} em ${productsUpdated} produto(s). Confira na página internacional do produto.` : "A CJ autenticou, mas não devolveu avaliação individual para os produtos CJ da loja (pode ser produto sem avaliação na CJ ou pid diferente do link). Nada foi inventado." };
+      } catch (e) {
+        return { status: "error" as const, productsUpdated: 0, reviewsImported: 0, message: `Sem resposta da CJ (${e instanceof Error ? e.message : "erro"}). Tente de novo em alguns minutos.` };
       }
     },
   }),
