@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "./api";
 import { queueCoupon } from "./WelcomePopup";
+import { useLocale } from "./i18n";
 
 /**
  * Link de checkout assistido: o afiliado manda para o cliente, que
@@ -10,6 +11,7 @@ import { queueCoupon } from "./WelcomePopup";
  * pendente); lead abre o checkout com produto e cupom preservados.
  */
 export function AssistedPage({ token }: { token: string }) {
+  const { t } = useLocale();
   const [error, setError] = useState("");
   useEffect(() => {
     let alive = true;
@@ -18,7 +20,7 @@ export function AssistedPage({ token }: { token: string }) {
       .then((r) => {
         if (!alive) return;
         if (!r.ok) {
-          setError("Este link expirou ou não é válido. Peça um link novo para quem te atendeu ou compre direto na loja.");
+          setError(t("assisted.expired"));
           return;
         }
         try {
@@ -40,7 +42,7 @@ export function AssistedPage({ token }: { token: string }) {
         }
       })
       .catch(() => {
-        if (alive) setError("Não consegui abrir este link agora. Tente de novo em instantes.");
+        if (alive) setError(t("assisted.error"));
       });
     return () => {
       alive = false;
@@ -50,14 +52,14 @@ export function AssistedPage({ token }: { token: string }) {
     <div className="flex min-h-screen items-center justify-center bg-[var(--bg)] px-4">
       <div className="max-w-sm text-center">
         <p className="font-display text-lg font-extrabold">
-          {error ? "Link indisponível" : "Abrindo seu checkout seguro…"}
+          {error ? t("assisted.unavailable") : t("assisted.opening")}
         </p>
         <p className="mt-1 text-sm text-[var(--dim)]">
-          {error || "Você conclui e paga você mesmo, no seu celular, no checkout oficial da VF Shop."}
+          {error || t("assisted.note")}
         </p>
         {error && (
           <a href="#/" className="font-display mt-4 inline-flex min-h-11 items-center rounded-full bg-[var(--accent)] px-6 font-bold text-white">
-            Ir para a loja
+            {t("assisted.goStore")}
           </a>
         )}
       </div>

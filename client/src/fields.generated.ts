@@ -419,8 +419,24 @@ export const FIELDS = {
           "name": "title",
           "maxLength": 120
         },
+        "titleEn": {
+          "name": "titleEn",
+          "maxLength": 120
+        },
+        "titleEs": {
+          "name": "titleEs",
+          "maxLength": 120
+        },
         "description": {
           "name": "description",
+          "maxLength": 300
+        },
+        "descriptionEn": {
+          "name": "descriptionEn",
+          "maxLength": 300
+        },
+        "descriptionEs": {
+          "name": "descriptionEs",
           "maxLength": 300
         },
         "priceCents": {

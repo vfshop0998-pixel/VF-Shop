@@ -1784,6 +1784,24 @@ function SettingsForm({ pin, initial }: { pin: string; initial: AdminSettings })
           </div>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
+              <label htmlFor="s-bump-title-en" className={labelCls}>Título em inglês (gringa)</label>
+              <input id="s-bump-title-en" value={s.orderBump.titleEn ?? ""} onChange={(e) => set("orderBump", { ...s.orderBump, titleEn: e.target.value })} placeholder="E.g.: Microfiber cloth kit (3 pcs)" className={inputCls} />
+            </div>
+            <div>
+              <label htmlFor="s-bump-title-es" className={labelCls}>Título em espanhol (gringa)</label>
+              <input id="s-bump-title-es" value={s.orderBump.titleEs ?? ""} onChange={(e) => set("orderBump", { ...s.orderBump, titleEs: e.target.value })} placeholder="Ej.: Kit de paños de microfibra (3 uds.)" className={inputCls} />
+            </div>
+            <div>
+              <label htmlFor="s-bump-desc-en" className={labelCls}>Descrição em inglês (gringa)</label>
+              <textarea id="s-bump-desc-en" value={s.orderBump.descriptionEn ?? ""} onChange={(e) => set("orderBump", { ...s.orderBump, descriptionEn: e.target.value })} rows={2} className={inputCls} />
+            </div>
+            <div>
+              <label htmlFor="s-bump-desc-es" className={labelCls}>Descrição em espanhol (gringa)</label>
+              <textarea id="s-bump-desc-es" value={s.orderBump.descriptionEs ?? ""} onChange={(e) => set("orderBump", { ...s.orderBump, descriptionEs: e.target.value })} rows={2} className={inputCls} />
+            </div>
+          </div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
               <label htmlFor="s-bump-price" className={labelCls}>{t("admin.bumpPrice")}</label>
               <input {...FIELDS.updateSettings.settings.orderBump.priceCents} id="s-bump-price" type="number" step="0.01" min="0" value={s.orderBump.priceCents / 100} onChange={(e) => set("orderBump", { ...s.orderBump, priceCents: Math.max(0, Math.round(Number(e.target.value) * 100)) || 0 })} className={inputCls} />
             </div>

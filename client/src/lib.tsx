@@ -44,7 +44,6 @@ import productVideoPoster from "./assets/product-video-poster.jpg";
 /** Product demo video supplied by the owner (26s, scrubber in action). */
 export const PRODUCT_VIDEO = productVideo;
 export const PRODUCT_VIDEO_POSTER = productVideoPoster;
-import couponBannerImg from "./assets/coupon-banner.jpg";
 import review1 from "./assets/review-1.webp";
 import review2 from "./assets/review-2.webp";
 import review3 from "./assets/review-3.webp";
@@ -92,8 +91,6 @@ import reviewVideo13 from "./assets/review-video-13.mp4";
 import reviewVideo13Poster from "./assets/review-video-13-poster.jpg";
 import reviewVideo14 from "./assets/review-video-14.mp4";
 import reviewVideo14Poster from "./assets/review-video-14-poster.jpg";
-
-export const COUPON_BANNER = couponBannerImg;
 
 /** Customer review photos supplied by the owner (delivered package + box + product in use). */
 export const REVIEW_PHOTOS: Record<string, string> = {
@@ -622,7 +619,7 @@ export function Logo({ height = 44, src, name }: { height?: number; src?: string
   return (
     <img
       src={logoImg}
-      alt="VF Shop — Ofertas & Tecnologia"
+      alt="VF Shop"
       style={{ height }}
       className="w-auto object-contain"
     />

@@ -115,14 +115,22 @@ export function validateAdPixels(p: z.infer<typeof adPixelsSchema>): string | nu
 const orderBumpSchema = z.object({
   enabled: z.boolean().default(false),
   title: z.string().max(120).default(""),
+  titleEn: z.string().max(120).default(""),
+  titleEs: z.string().max(120).default(""),
   description: z.string().max(300).default(""),
+  descriptionEn: z.string().max(300).default(""),
+  descriptionEs: z.string().max(300).default(""),
   priceCents: z.number().int().min(0).max(100000000).default(0),
   imageUrl: z.string().max(2000).default(""),
 });
 const DEFAULT_ORDER_BUMP: z.infer<typeof orderBumpSchema> = {
   enabled: false,
   title: "",
+  titleEn: "",
+  titleEs: "",
   description: "",
+  descriptionEn: "",
+  descriptionEs: "",
   priceCents: 0,
   imageUrl: "",
 };

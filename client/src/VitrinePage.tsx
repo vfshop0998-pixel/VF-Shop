@@ -178,7 +178,7 @@ export function VitrinePage({ settings }: { settings: Settings }) {
                 id="vitrine-code"
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
-                placeholder="Ex.: 1234 ou MEUCODIGO"
+                placeholder={tr("vitrine.codePlaceholder")}
                 className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-center text-[15px] uppercase outline-none focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent)]/25"
               />
             </div>

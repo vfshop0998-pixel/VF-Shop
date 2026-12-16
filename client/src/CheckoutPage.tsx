@@ -22,7 +22,6 @@ import { api } from "./api";
 import { actionFields } from "./fields";
 import type { Actions } from "../../server/src/actions";
 import {
-COUPON_BANNER,
 Footer,
 Logo,
 OfferTopBar,
@@ -604,7 +603,22 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
   const shipCents = ship?.priceCents ?? 0;
   // Order bump: valor fechado, somado depois de quantidade/cupom/frete.
   // Cupom e desconto por quantidade valem só para o produto principal.
-  const bump = settings.orderBump;
+  const bumpRaw = settings.orderBump;
+  const bump = {
+    ...bumpRaw,
+    title:
+      locale === "en"
+        ? bumpRaw.titleEn?.trim() || bumpRaw.title
+        : locale === "es"
+          ? bumpRaw.titleEs?.trim() || bumpRaw.titleEn?.trim() || bumpRaw.title
+          : bumpRaw.title,
+    description:
+      locale === "en"
+        ? bumpRaw.descriptionEn?.trim() || bumpRaw.description
+        : locale === "es"
+          ? bumpRaw.descriptionEs?.trim() || bumpRaw.descriptionEn?.trim() || bumpRaw.description
+          : bumpRaw.description,
+  };
   const bumpActive =
     bump.enabled && bump.priceCents > 0 && bump.title.trim().length > 0;
   const bumpCents = bumpActive && bumpChecked ? bump.priceCents : 0;
@@ -1047,12 +1061,14 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
 
       {appmaxActive && <form data-appmax-customer hidden />}
       <main className="mx-auto max-w-3xl px-4 pb-10 pt-4">
-        {/* Banner estático do cupom */}
-        <img
-          src={COUPON_BANNER}
-          alt={tr("checkout.couponBannerAlt")}
-          className="mb-4 w-full rounded-2xl shadow-sm ring-1 ring-black/5"
-        />
+        {/* Banner do cupom em HTML: o texto acompanha o idioma do
+            cliente (a imagem antiga tinha português embutido). */}
+        <div className="mb-4 flex items-center gap-3 rounded-2xl bg-gradient-to-r from-sky-50 to-cyan-50 px-4 py-3.5 shadow-sm ring-1 ring-black/5">
+          <BadgePercent size={26} className="shrink-0 text-[var(--accent)]" aria-hidden="true" />
+          <p className="text-[15px] leading-snug">
+            {withNoTranslate(tr("checkout.couponBannerAlt"), "VFSHOP10")}
+          </p>
+        </div>
         {/* RESUMO */}
         <section className="overflow-hidden rounded-2xl bg-[var(--surface)] shadow-sm" aria-label={tr("checkout.summaryAria")}>
           <button
@@ -1333,7 +1349,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
             </div>
             <label className="mt-4 flex cursor-pointer items-start gap-2.5 rounded-xl bg-[var(--space-surface-alt)] p-3 text-sm">
               <input type="checkbox" checked={contactConsent} onChange={(e) => setContactConsent(e.target.checked)} className="mt-0.5 h-5 w-5 shrink-0 accent-[#0b7ab8]" />
-              <span>Quero receber contato da VF Shop{refCode ? " e do afiliado que me indicou" : ""} sobre meu pedido e ofertas pelo WhatsApp/e-mail. Opcional: desmarcado, a compra continua igual e ninguém recebe meu WhatsApp para marketing.</span>
+              <span>{tr(refCode ? "checkout.consentAffiliate" : "checkout.consent")}</span>
             </label>
             <div className="mt-6 flex gap-2.5">
               <button
@@ -1747,7 +1763,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
         {/* Trust cards */}
         <section className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2" aria-label={tr("checkout.trustAria")}>
           {[
-            { title: tr("checkout.trust1Title"), text: tr("checkout.trust1Text") },
+            { title: tr("checkout.trust1Title"), text: isIntl ? tr("checkout.trust1TextIntl") : tr("checkout.trust1Text") },
             { title: tr("checkout.trust2Title"), text: tr("checkout.trust2Text") },
             { title: tr("checkout.trust3Title"), text: tr("checkout.trust3Text") },
             { title: tr("checkout.trust4Title"), text: tr("checkout.trust4Text") },
