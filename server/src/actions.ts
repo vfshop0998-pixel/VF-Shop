@@ -14534,6 +14534,8 @@ export const Actions = {
           freeShipping: z.boolean(),
           badges: z.array(z.string()),
           featured: z.boolean(),
+          hasVariations: z.boolean(),
+          inStock: z.boolean(),
         }),
       ),
     }),
@@ -14597,6 +14599,10 @@ export const Actions = {
             freeShipping: applied.freeShipping,
             badges: applied.badges,
             featured: isMain,
+            hasVariations: (applied.variations ?? []).some(
+              (v) => (v.options ?? []).length > 1,
+            ),
+            inStock: isMain ? s.stockLeft > 0 : true,
           };
         });
       return { categories, products };

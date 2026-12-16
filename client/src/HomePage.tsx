@@ -16,6 +16,8 @@ import {
   PackageSearch,
   PawPrint,
   Percent,
+  Plus,
+  Check,
   Search,
   ShieldCheck,
   ShoppingCart,
@@ -114,51 +116,138 @@ function ProductCard({
     p.slug === "escova"
       ? `#/escova${refSuffix()}`
       : `#/produto/${p.slug}${refSuffix()}`;
+  const canAdd = price > 0 && p.inStock !== false;
+  const pixPrice =
+    !isIntl && settings.pixDiscountPercent > 0
+      ? Math.round(price * (1 - settings.pixDiscountPercent / 100))
+      : 0;
   // Foto do cartão com reserva: enquanto carrega, mostra fundo com
   // ícone (nunca cartão em branco); se uma foto falhar, tenta a
   // próxima da galeria e, no fim, fica o ícone elegante.
   const cardPhotos = (p.photos?.length ? p.photos : [p.photo]).filter(Boolean);
   const [photoIdx, setPhotoIdx] = useState(0);
   const [photoLoaded, setPhotoLoaded] = useState(false);
+  const [justAdded, setJustAdded] = useState(false);
+  const [bagQtyForCard, setBagQtyForCard] = useState(0);
   const cardPhoto = cardPhotos[photoIdx] ?? "";
+
+  useEffect(() => {
+    const read = () => {
+      try {
+        const same = sessionStorage.getItem("vf-product-slug") === p.slug;
+        const n = Number(sessionStorage.getItem("vf-qty") ?? "0");
+        setBagQtyForCard(same && Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0);
+      } catch {
+        setBagQtyForCard(0);
+      }
+    };
+    read();
+    window.addEventListener("vf-bag-updated", read);
+    return () => window.removeEventListener("vf-bag-updated", read);
+  }, [p.slug]);
+
+  const addFromCard = () => {
+    if (!canAdd) return;
+    // Variação obrigatória: escolher na página do produto, nunca
+    // adicionar uma variação errada pelo cartão.
+    if (p.hasVariations) {
+      go(href);
+      return;
+    }
+    try {
+      const same = sessionStorage.getItem("vf-product-slug") === p.slug;
+      const current = same
+        ? Math.max(0, Math.floor(Number(sessionStorage.getItem("vf-qty") ?? "0") || 0))
+        : 0;
+      const next = Math.min(20, current + 1);
+      sessionStorage.setItem("vf-product-slug", p.slug);
+      sessionStorage.setItem("vf-qty", String(next));
+      sessionStorage.removeItem("vf-variation");
+      setBagQtyForCard(next);
+      window.dispatchEvent(new Event("vf-bag-updated"));
+    } catch {
+      /* sem storage: o toque ainda mostra o retorno visual */
+    }
+    setJustAdded(true);
+    window.setTimeout(() => setJustAdded(false), 1600);
+  };
+
   return (
     <article className="flex min-w-0 flex-col overflow-hidden rounded-2xl bg-[var(--surface)] shadow-sm ring-1 ring-[var(--border)]">
+      <div className="relative">
+        <button
+          type="button"
+          onClick={() => go(href)}
+          className="block w-full min-w-0 text-left"
+          aria-label={title}
+        >
+          <span className="relative block aspect-square w-full overflow-hidden bg-white">
+            <span className="absolute inset-0 flex items-center justify-center text-[var(--dim)]">
+              <Store size={34} />
+            </span>
+            {cardPhoto && (
+              <img
+                key={cardPhoto}
+                src={resolveMedia(cardPhoto)}
+                alt={title}
+                loading="lazy"
+                decoding="async"
+                referrerPolicy="no-referrer"
+                onLoad={() => setPhotoLoaded(true)}
+                onError={() => {
+                  setPhotoLoaded(false);
+                  setPhotoIdx((i) => i + 1);
+                }}
+                className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-300 ${
+                  photoLoaded ? "opacity-100" : "opacity-0"
+                }`}
+              />
+            )}
+            {discount > 0 && (
+              <span className="font-display absolute left-2 top-2 rounded bg-[#00a650] px-1.5 py-0.5 text-xs font-black text-white">
+                {discount}% OFF
+              </span>
+            )}
+            {!canAdd && (
+              <span className="font-display absolute left-2 top-2 rounded bg-slate-700 px-1.5 py-0.5 text-xs font-black text-white">
+                {t("home.outOfStock")}
+              </span>
+            )}
+          </span>
+        </button>
+        <button
+          type="button"
+          onClick={addFromCard}
+          disabled={!canAdd}
+          aria-label={`${p.hasVariations ? t("home.chooseOptions") : t("store.addToBagAria")}: ${title}`}
+          title={p.hasVariations ? t("home.chooseOptions") : t("store.addToBag")}
+          className={`absolute bottom-2 right-2 z-10 flex h-11 w-11 items-center justify-center rounded-full shadow-md ring-1 ring-black/10 transition active:scale-95 ${
+            justAdded
+              ? "bg-emerald-600 text-white"
+              : "bg-white text-[var(--accent)]"
+          } disabled:cursor-not-allowed disabled:opacity-40`}
+        >
+          {justAdded ? <Check size={24} strokeWidth={3} /> : <Plus size={26} strokeWidth={2.6} />}
+          {bagQtyForCard > 0 && !justAdded && (
+            <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--orange)] px-1 text-[11px] font-black text-white">
+              {bagQtyForCard}
+            </span>
+          )}
+        </button>
+        {justAdded && (
+          <span className="absolute bottom-2 left-2 z-10 rounded-full bg-emerald-600 px-2.5 py-1 text-[11px] font-black text-white shadow">
+            {t("home.addedToBag")}
+          </span>
+        )}
+      </div>
       <button
         type="button"
         onClick={() => go(href)}
-        className="block min-w-0 text-left"
+        className="block min-w-0 flex-1 text-left"
         aria-label={title}
       >
-        <span className="relative block aspect-square w-full overflow-hidden bg-[var(--space-surface-alt)]">
-          <span className="absolute inset-0 flex items-center justify-center text-[var(--dim)]">
-            <Store size={34} />
-          </span>
-          {cardPhoto && (
-            <img
-              key={cardPhoto}
-              src={resolveMedia(cardPhoto)}
-              alt={title}
-              loading="lazy"
-              decoding="async"
-              referrerPolicy="no-referrer"
-              onLoad={() => setPhotoLoaded(true)}
-              onError={() => {
-                setPhotoLoaded(false);
-                setPhotoIdx((i) => i + 1);
-              }}
-              className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-300 ${
-                photoLoaded ? "opacity-100" : "opacity-0"
-              }`}
-            />
-          )}
-          {discount > 0 && (
-            <span className="font-display absolute left-2 top-2 rounded bg-[#00a650] px-1.5 py-0.5 text-xs font-black text-white">
-              {discount}% OFF
-            </span>
-          )}
-        </span>
         <span className="block p-3">
-          <span className="line-clamp-2 block min-h-10 text-sm font-semibold leading-snug">
+          <span className="line-clamp-2 block min-h-10 text-sm font-medium leading-snug">
             {title}
           </span>
           {p.rating && (
@@ -171,15 +260,30 @@ function ProductCard({
             </span>
           )}
           {compare > price && (
-            <span className="mt-1 block text-xs text-[var(--dim)]">
+            <span className="mt-1.5 block text-xs leading-none text-[var(--dim)]">
               <s>{money(compare)}</s>
             </span>
           )}
-          <span className="font-display block text-lg font-black leading-tight">
-            {money(price)}
+          <span className="mt-0.5 flex flex-wrap items-baseline gap-x-1.5">
+            <span className="font-display text-xl font-black leading-tight">
+              {money(price)}
+            </span>
+            {discount > 0 && (
+              <span className="text-xs font-black text-[#00a650]">{discount}% OFF</span>
+            )}
           </span>
-          {(p.freeShipping || !isIntl) && (
-            <span className="mt-0.5 flex items-center gap-1 text-xs font-bold text-emerald-600">
+          {!isIntl && pixPrice > 0 && pixPrice < price && (
+            <span className="block text-xs font-semibold text-[var(--dim)]">
+              {t("product.pixLine", { v: money(pixPrice), p: settings.pixDiscountPercent })}
+            </span>
+          )}
+          {!isIntl && price > 0 && (
+            <span className="block text-xs text-[var(--dim)]">
+              {t("product.installments", { v: money(Math.round(price / 12)) })}
+            </span>
+          )}
+          {(p.freeShipping || !isIntl) && canAdd && (
+            <span className="mt-1 flex items-center gap-1 text-xs font-black text-[#00a650]">
               <Truck size={13} /> {t("home.freeShipping")}
             </span>
           )}
@@ -217,9 +321,11 @@ function useBagQty(): number {
     const tick = () => setQty(read());
     const id = window.setInterval(tick, 800);
     window.addEventListener("focus", tick);
+    window.addEventListener("vf-bag-updated", tick);
     return () => {
       window.clearInterval(id);
       window.removeEventListener("focus", tick);
+      window.removeEventListener("vf-bag-updated", tick);
     };
   }, []);
   return qty;
