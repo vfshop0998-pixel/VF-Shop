@@ -235,7 +235,7 @@ const offerSchema = z.object({
   marqueePt: z.array(z.string().max(120)).max(10).default([]),
   marqueeEn: z.array(z.string().max(120)).max(10).default([]),
   marqueeEs: z.array(z.string().max(120)).max(10).default([]),
-  countdownMode: z.enum(["endOfDay", "fixed", "minutes"]).default("endOfDay"),
+  countdownMode: z.enum(["endOfDay", "fixed", "minutes"]).default("minutes"),
   // Data/hora fixa de expiração no modo "fixed", como digitada no
   // Admin (datetime-local, horário de Brasília): "2026-12-20T23:59".
   countdownEndsAt: z.string().max(40).default(""),
@@ -271,7 +271,7 @@ const DEFAULT_OFFER: StoreOffer = {
     "Lleva 2 o 3 unidades y ahorra aún más",
     "ENTREGA INTERNACIONAL — US$ 9,98",
   ],
-  countdownMode: "endOfDay",
+  countdownMode: "minutes",
   countdownEndsAt: "",
 };
 
@@ -438,6 +438,10 @@ const settingsSchema = z.object({
   // Marcador interno: com chave salva e fornecedor ligado, o servidor
   // importa no máximo 1x por dia, sem duplicar avaliação.
   cjReviewsLastAutoImportAt: z.number().int().min(0).default(0),
+  // Marcador interno da troca do cronômetro para ciclo de 30 minutos
+  // (pedido do dono em 2026-12-16): migra uma única vez e depois
+  // respeita qualquer edição futura no Admin.
+  offerCountdown30Migrated: z.boolean().default(false),
   // Mensagens prontas de WhatsApp (Admin > WhatsApp / Atendimento).
   // Os modelos NÃO vão para o cliente público (ver getStore); só a
   // mensagem de boas-vindas do botão de suporte é pública.
@@ -584,7 +588,7 @@ const DEFAULT_SETTINGS: StoreSettings = {
     { type: "heading", content: "Ajustable en tres tamaños" },
     { type: "text", content: "Mango extensible en 3 tamaños — 51.2\", 40.6\" y 11.4\" — para cada escenario: del suelo al techo, sin escalera y sin agacharte." },
   ],
-  countdownMinutes: 15,
+  countdownMinutes: 30,
   stockLeft: 17,
   coupons: [
     {
@@ -656,6 +660,7 @@ const DEFAULT_SETTINGS: StoreSettings = {
   cjCatalogSeedVersion: 0,
   cjSeasonalSeedVersion: 0,
   cjReviewsLastAutoImportAt: 0,
+  offerCountdown30Migrated: false,
   whatsappTemplates: DEFAULT_WHATSAPP_TEMPLATES.map((t) => ({ ...t })),
   whatsappWelcomeMessage: DEFAULT_WHATSAPP_WELCOME,
   affiliateCustomerAccessEnabled: true,
@@ -792,7 +797,20 @@ async function loadSettings(ctx: Ctx): Promise<StoreSettings> {
       merged.offer[key] = items.length > 0 ? items : [...DEFAULT_OFFER[key]];
     }
     if (!["endOfDay", "fixed", "minutes"].includes(merged.offer.countdownMode)) {
-      merged.offer.countdownMode = "endOfDay";
+      merged.offer.countdownMode = "minutes";
+    }
+    // Cronômetro de 30 minutos em ciclo (pedido do dono em
+    // 2026-12-16): migra a configuração vigente uma única vez para
+    // o modo minutos/30, sem o dono precisar entrar no Admin. O
+    // marcador é persistido; edição futura dele no Admin manda.
+    if (!parsed.offerCountdown30Migrated) {
+      merged.offer.countdownMode = "minutes";
+      merged.countdownMinutes = 30;
+      merged.offerCountdown30Migrated = true;
+      await db
+        .update(schema.settings)
+        .set({ data: JSON.stringify(merged) })
+        .where(eq(schema.settings.id, 1));
     }
     // Cupons antigos (salvos antes de existir ativo/escopo) ganham os
     // padrões sem apagar o que já tem: ativo e valendo para a loja toda.
@@ -10205,6 +10223,9 @@ export const Actions = {
           s.cjReviewsLastAutoImportAt ?? 0,
           args.settings.cjReviewsLastAutoImportAt ?? 0,
         ),
+        offerCountdown30Migrated:
+          s.offerCountdown30Migrated === true ||
+          args.settings.offerCountdown30Migrated === true,
         whatsappTemplates:
           args.settings.whatsappTemplates && args.settings.whatsappTemplates.length > 0
             ? args.settings.whatsappTemplates

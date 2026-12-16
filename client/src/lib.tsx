@@ -551,7 +551,7 @@ export function offerDeadlineMs(settings: Settings, now: number): number {
     return endOfDayDeadlineMs(now);
   }
   if (o?.countdownMode === "minutes") {
-    const mins = Math.min(240, Math.max(1, settings.countdownMinutes || 15));
+    const mins = Math.min(240, Math.max(1, settings.countdownMinutes || 30));
     const cycle = mins * 60_000;
     return now + (cycle - (now % cycle));
   }
@@ -565,17 +565,21 @@ export function formatCountdown(leftMs: number): string {
   const m = Math.floor((totalSec % 3600) / 60);
   const sec = totalSec % 60;
   const hms = `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}`;
-  return d > 0 ? `${d}d ${hms}` : hms;
+  if (d > 0) return `${d}d ${hms}`;
+  // Ciclo curto (ex.: 30 minutos) lê melhor como MM:SS — 30:00, 29:59…
+  if (totalSec <= 3600) return `${String(m + h * 60).padStart(2, "0")}:${String(sec).padStart(2, "0")}`;
+  return hms;
 }
 
 /**
- * Cronômetro da oferta, conforme o modo salvo no Admin: fim do dia
- * (padrão, OFERTA DO DIA — só horas/minutos/segundos, reinicia no dia
- * seguinte), data/hora fixa, ou duração em minutos em ciclo.
+ * Cronômetro da oferta, conforme o modo salvo no Admin: duração em
+ * minutos em ciclo (padrão vigente: 30 minutos, reinicia em 30:00,
+ * igual para todos os visitantes pelo relógio), fim do dia ou
+ * data/hora fixa.
  */
 export function useCountdown(settings: Settings): string {
   const [label, setLabel] = useState("00:00:00");
-  const mode = settings.offer?.countdownMode ?? "endOfDay";
+  const mode = settings.offer?.countdownMode ?? "minutes";
   const endsAt = settings.offer?.countdownEndsAt ?? "";
   const minutes = settings.countdownMinutes;
   useEffect(() => {
@@ -799,6 +803,7 @@ const BANNER_GRADIENT: Record<BannerTheme, string> = {
 export function PromoBanner({ settings, className = "mt-4" }: { settings: Settings; className?: string }) {
   const { t, locale, isIntl } = useLocale();
   const [dismissed, setDismissed] = useState(false);
+  const countdown = useCountdown(settings);
   if (settings.banners?.enabled === false || dismissed) return null;
   const theme = bannerThemeForDate(settings);
   const ov = settings.banners?.overrides?.[theme];
@@ -822,6 +827,13 @@ export function PromoBanner({ settings, className = "mt-4" }: { settings: Settin
       <div className="relative p-5 sm:p-7">
         <p className="font-display max-w-[85%] text-2xl font-black leading-tight sm:text-3xl">{title}</p>
         <p className="mt-1 max-w-[85%] text-sm font-semibold text-white/90">{subtitle}</p>
+        {settings.offer?.showOfferBar !== false && (
+          <p className="mt-3 inline-flex items-center gap-2 rounded-full bg-black/25 px-3 py-1 text-sm font-bold">
+            <Flame size={15} className="vf-pulse text-[#ffd34d]" />
+            <span translate="no" className="notranslate">{offerNameSentence(settings, locale)} {t("store.offerEndsIn")}</span>
+            <span className="font-display tabular-nums">{countdown}</span>
+          </p>
+        )}
         <a href={link} className="font-display mt-4 inline-flex min-h-12 items-center rounded-full bg-white px-6 font-black uppercase text-[#07507e] active:scale-[0.98]">
           {button}
         </a>

@@ -727,6 +727,9 @@ export const FIELDS = {
         "step": 1,
         "min": 0
       },
+      "offerCountdown30Migrated": {
+        "name": "offerCountdown30Migrated"
+      },
       "whatsappTemplates": {
         "id": {
           "name": "id",
