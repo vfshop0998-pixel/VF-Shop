@@ -1171,6 +1171,80 @@ function SettingsForm({ pin, initial }: { pin: string; initial: AdminSettings })
       </section>
 
       <section className={sectionCls}>
+        <h2 className={h2Cls}>Banners promocionais</h2>
+        <p className="mt-1 text-sm text-[var(--dim)]">
+          Banner bonito na página inicial que troca de tema todo dia
+          sozinho (cupom, aplicativo, cadastro, frete grátis, oferta da
+          semana, categorias e destaque). Você pode fixar um tema agora
+          ou editar título, subtítulo, botão e link de cada tema em
+          português, inglês e espanhol. Campo vazio usa o texto padrão.
+        </p>
+        <div className="mt-4 flex flex-wrap items-end gap-4">
+          <label className="flex min-h-11 items-center gap-2 text-sm font-semibold">
+            <input type="checkbox" checked={s.banners?.enabled !== false}
+              onChange={(e) => set("banners", { ...s.banners, enabled: e.target.checked })} />
+            Mostrar banner na loja
+          </label>
+          <div>
+            <label htmlFor="banner-theme" className={labelCls}>Tema do banner</label>
+            <select id="banner-theme" value={s.banners?.manualTheme ?? ""}
+              onChange={(e) => set("banners", { ...s.banners, manualTheme: e.target.value })}
+              className={inputCls}>
+              <option value="">Automático — troca todo dia</option>
+              <option value="coupon">Cupom primeira compra (VFSHOP10)</option>
+              <option value="app">Instalar aplicativo (VFAPP20)</option>
+              <option value="signup">Cadastro (VF15)</option>
+              <option value="shipping">Frete grátis / entrega internacional</option>
+              <option value="week">Oferta da semana</option>
+              <option value="category">Categorias em destaque</option>
+              <option value="featured">Produto em destaque</option>
+            </select>
+          </div>
+        </div>
+        <div className="mt-4 space-y-4">
+          {([
+            ["coupon", "Cupom primeira compra"], ["app", "Instalar aplicativo"],
+            ["signup", "Cadastro"], ["shipping", "Frete grátis"],
+            ["week", "Oferta da semana"], ["category", "Categorias"],
+            ["featured", "Produto em destaque"],
+          ] as const).map(([theme, label]) => {
+            const ov = s.banners?.overrides?.[theme] ?? { titlePt: "", titleEn: "", titleEs: "", subtitlePt: "", subtitleEn: "", subtitleEs: "", buttonPt: "", buttonEn: "", buttonEs: "", link: "" };
+            const setOv = (key: string, value: string) =>
+              set("banners", {
+                ...s.banners,
+                overrides: { ...s.banners?.overrides, [theme]: { ...ov, [key]: value } },
+              });
+            return (
+              <details key={theme} className="rounded-2xl border border-[var(--border)] px-4 py-3">
+                <summary className="min-h-11 cursor-pointer font-bold">Editar banner: {label}</summary>
+                <div className="mt-3 grid gap-3 sm:grid-cols-3">
+                  {([
+                    ["titlePt", "Título (PT)"], ["titleEn", "Title (EN)"], ["titleEs", "Título (ES)"],
+                    ["subtitlePt", "Subtítulo (PT)"], ["subtitleEn", "Subtitle (EN)"], ["subtitleEs", "Subtítulo (ES)"],
+                    ["buttonPt", "Botão (PT)"], ["buttonEn", "Button (EN)"], ["buttonEs", "Botón (ES)"],
+                  ] as const).map(([key, lab]) => (
+                    <div key={key}>
+                      <label className={labelCls} htmlFor={`banner-${theme}-${key}`}>{lab}</label>
+                      <input id={`banner-${theme}-${key}`} value={ov[key] ?? ""}
+                        onChange={(e) => setOv(key, e.target.value)} className={inputCls} />
+                    </div>
+                  ))}
+                  <div>
+                    <label className={labelCls} htmlFor={`banner-${theme}-link`}>Link do botão</label>
+                    <input id={`banner-${theme}-link`} value={ov.link ?? ""} placeholder="#ofertas"
+                      onChange={(e) => setOv("link", e.target.value)} className={inputCls} />
+                  </div>
+                </div>
+              </details>
+            );
+          })}
+        </div>
+        <p className="mt-3 text-sm text-[var(--dim)]">
+          Depois de mexer, toque em salvar as configurações para valer na loja.
+        </p>
+      </section>
+
+      <section className={sectionCls}>
         <h2 className={h2Cls}>Categorias da loja (nichos)</h2>
         <p className="mt-1 text-sm text-[var(--dim)]">
           A loja grande mostra estas categorias na página inicial. Produto

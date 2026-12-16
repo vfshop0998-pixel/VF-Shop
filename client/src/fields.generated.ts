@@ -511,6 +511,18 @@ export const FIELDS = {
           "maxLength": 7
         }
       },
+      "banners": {
+        "enabled": {
+          "name": "enabled"
+        },
+        "manualTheme": {
+          "name": "manualTheme",
+          "maxLength": 30
+        },
+        "overrides": {
+          "name": "overrides"
+        }
+      },
       "shippingOptions": {
         "id": {
           "name": "id",

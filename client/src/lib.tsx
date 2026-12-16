@@ -740,6 +740,96 @@ export function OfferRedStrip({ settings, className = "mx-3 mb-3" }: { settings:
   );
 }
 
+
+export const BANNER_THEMES = ["coupon", "app", "signup", "shipping", "week", "category", "featured"] as const;
+export type BannerTheme = (typeof BANNER_THEMES)[number];
+
+/** Cupom real e ativo da loja (nunca anunciar cupom que não funciona). */
+function activeCoupon(settings: Settings, code: string) {
+  return (settings.coupons ?? []).find(
+    (c) => c.code.toUpperCase() === code && c.active !== false,
+  );
+}
+
+/** Temas disponíveis hoje: cupom só entra se existir e estiver ativo. */
+export function availableBannerThemes(settings: Settings): BannerTheme[] {
+  return BANNER_THEMES.filter((th) => {
+    if (th === "coupon") return !!activeCoupon(settings, "VFSHOP10");
+    if (th === "app") return !!activeCoupon(settings, "VFAPP20");
+    if (th === "signup") return !!activeCoupon(settings, "VF15");
+    return true;
+  });
+}
+
+/**
+ * Tema do banner do dia: rotação automática por data (dia do ano em
+ * America/Sao_Paulo), estável no mesmo dia e diferente no dia
+ * seguinte. Tema manual do Admin vence a rotação.
+ */
+export function bannerThemeForDate(
+  settings: Settings,
+  date: Date = new Date(),
+): BannerTheme {
+  const themes = availableBannerThemes(settings);
+  const manual = settings.banners?.manualTheme as BannerTheme | undefined;
+  if (manual && themes.includes(manual)) return manual;
+  const sp = new Date(
+    date.toLocaleString("en-US", { timeZone: "America/Sao_Paulo" }),
+  );
+  const start = new Date(sp.getFullYear(), 0, 0);
+  const day = Math.floor((sp.getTime() - start.getTime()) / 86400000);
+  return themes[day % themes.length] ?? "week";
+}
+
+const BANNER_GRADIENT: Record<BannerTheme, string> = {
+  coupon: "from-[#07507e] to-[#0b7ea8]",
+  app: "from-[#7c2d12] to-[#ea580c]",
+  signup: "from-[#07507e] to-[#2563eb]",
+  shipping: "from-[#065f46] to-[#059669]",
+  week: "from-[#7a0d0d] to-[#b91c1c]",
+  category: "from-[#312e81] to-[#07507e]",
+  featured: "from-[#831843] to-[#db2777]",
+};
+
+/**
+ * Banner promocional do dia (arte em CSS, leve): troca sozinho todo
+ * dia, textos PT/EN/ES, cupom só real/ativo, dispensável na visita.
+ * Nunca aparece no checkout (quem monta decide onde entra).
+ */
+export function PromoBanner({ settings, className = "mt-4" }: { settings: Settings; className?: string }) {
+  const { t, locale, isIntl } = useLocale();
+  const [dismissed, setDismissed] = useState(false);
+  if (settings.banners?.enabled === false || dismissed) return null;
+  const theme = bannerThemeForDate(settings);
+  const ov = settings.banners?.overrides?.[theme];
+  const lang = locale === "en" ? "En" : locale === "es" ? "Es" : "Pt";
+  const couponCode = theme === "app" ? "VFAPP20" : theme === "signup" ? "VF15" : "VFSHOP10";
+  const coupon = activeCoupon(settings, couponCode);
+  const vars = { code: couponCode, p: coupon?.percent ?? 0 };
+  const keyBase = theme === "shipping" && isIntl ? "shippingIntl" : theme;
+  const title = ov?.[`title${lang}` as keyof typeof ov]?.trim() || t(`banner.${keyBase}Title`, vars);
+  const subtitle = ov?.[`subtitle${lang}` as keyof typeof ov]?.trim() || t(`banner.${keyBase}Sub`, vars);
+  const button = ov?.[`button${lang}` as keyof typeof ov]?.trim() || t(`banner.${keyBase}Btn`, vars);
+  const link = ov?.link?.trim() || (theme === "app" ? "?instalar=1" : theme === "category" ? "#/categorias" : theme === "featured" ? "#/escova" : "#ofertas");
+  return (
+    <section aria-label={title} className={`${className} relative overflow-hidden rounded-3xl bg-gradient-to-r ${BANNER_GRADIENT[theme]} text-white shadow-sm`}>
+      <div aria-hidden="true" className="pointer-events-none absolute -right-8 -top-10 h-40 w-40 rounded-full bg-white/15" />
+      <div aria-hidden="true" className="pointer-events-none absolute -bottom-14 right-24 h-32 w-32 rounded-full bg-black/10" />
+      <button type="button" aria-label={t("welcome.close")} onClick={() => setDismissed(true)}
+        className="absolute right-2 top-2 z-10 flex h-9 w-9 items-center justify-center rounded-full bg-black/20 text-white">
+        <X size={16} />
+      </button>
+      <div className="relative p-5 sm:p-7">
+        <p className="font-display max-w-[85%] text-2xl font-black leading-tight sm:text-3xl">{title}</p>
+        <p className="mt-1 max-w-[85%] text-sm font-semibold text-white/90">{subtitle}</p>
+        <a href={link} className="font-display mt-4 inline-flex min-h-12 items-center rounded-full bg-white px-6 font-black uppercase text-[#07507e] active:scale-[0.98]">
+          {button}
+        </a>
+      </div>
+    </section>
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Payment badges (inline SVG, rounded white chips)
 // ---------------------------------------------------------------------------
@@ -1214,7 +1304,7 @@ export function WhatsAppSupport({ lifted = false }: { lifted?: boolean }) {
         <button
           type="button"
           onClick={() => setCollapsed(true)}
-          aria-label={t("common.whatsappClose")}
+          aria-label={t("welcome.close")}
           title={t("common.whatsappClose")}
           className="absolute -right-1 -top-1 flex h-[18px] w-[18px] items-center justify-center rounded-full bg-white text-gray-600 shadow-md ring-1 ring-black/10"
         >

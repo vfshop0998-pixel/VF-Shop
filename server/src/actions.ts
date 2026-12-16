@@ -319,6 +319,23 @@ const DEFAULT_BUTTONS: StoreButtons = {
   addToBagPt: "", addToBagEn: "", addToBagEs: "", color: "",
 };
 
+// Banners promocionais rotativos (trocam todo dia sozinhos; Admin pode
+// fixar um tema ou editar textos PT/EN/ES de cada tema).
+const bannerOverride = z.object({
+  titlePt: z.string().max(90).default(""), titleEn: z.string().max(90).default(""), titleEs: z.string().max(90).default(""),
+  subtitlePt: z.string().max(160).default(""), subtitleEn: z.string().max(160).default(""), subtitleEs: z.string().max(160).default(""),
+  buttonPt: z.string().max(40).default(""), buttonEn: z.string().max(40).default(""), buttonEs: z.string().max(40).default(""),
+  link: z.string().max(200).default(""),
+});
+const bannersSchema = z.object({
+  enabled: z.boolean().default(true),
+  // "" = automático (troca todo dia); tema fixo escolhido no Admin.
+  manualTheme: z.string().max(30).default(""),
+  overrides: z.record(z.string(), bannerOverride).default({}),
+});
+type StoreBanners = z.infer<typeof bannersSchema>;
+const DEFAULT_BANNERS: StoreBanners = { enabled: true, manualTheme: "", overrides: {} };
+
 const settingsSchema = z.object({
   productTitle: z.string().min(1).max(200),
   productSubtitle: z.string().max(300),
@@ -341,6 +358,7 @@ const settingsSchema = z.object({
   // Ofertas editáveis (faixinha rolante, faixa da oferta, cronômetro).
   offer: offerSchema.default({ ...DEFAULT_OFFER }),
   buttons: buttonsSchema.default({ ...DEFAULT_BUTTONS }),
+  banners: bannersSchema.default({ ...DEFAULT_BANNERS }),
   shippingOptions: z.array(shippingOption).min(1).max(10),
   // Frete internacional (em centavos de real; exibido em US$ na loja
   // internacional e cobrado via PayPal). Editável no Admin, na seção
@@ -528,6 +546,7 @@ const DEFAULT_SETTINGS: StoreSettings = {
   orderBump: { ...DEFAULT_ORDER_BUMP },
   storeCategories: DEFAULT_CATEGORIES.map((c) => ({ ...c })),
   buttons: { ...DEFAULT_BUTTONS },
+  banners: { ...DEFAULT_BANNERS, overrides: {} },
   offer: {
     ...DEFAULT_OFFER,
     marqueePt: [...DEFAULT_OFFER.marqueePt],
@@ -684,6 +703,7 @@ async function loadSettings(ctx: Ctx): Promise<StoreSettings> {
     // campo, e lista de itens vazia volta para os itens padrão.
     merged.offer = { ...DEFAULT_OFFER, ...(parsed.offer ?? {}) };
     merged.buttons = { ...DEFAULT_BUTTONS, ...(parsed.buttons ?? {}) };
+    merged.banners = { ...DEFAULT_BANNERS, ...(parsed.banners ?? {}), overrides: parsed.banners?.overrides ?? {} };
     if (!/^#[0-9a-fA-F]{6}$/.test(merged.buttons.color)) merged.buttons.color = "";
     for (const key of ["marqueePt", "marqueeEn", "marqueeEs"] as const) {
       const items = (merged.offer[key] ?? []).map((x) => String(x).trim()).filter(Boolean);

@@ -32,7 +32,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { api } from "./api";
-import { Footer, InstallAppButton, Logo, OfferTopBar, offerName, offerSubtitle, resolveMedia, useCountdown, WhatsAppSupport, type Settings } from "./lib";
+import { Footer, InstallAppButton, Logo, OfferTopBar, PromoBanner, offerName, offerSubtitle, resolveMedia, useCountdown, WhatsAppSupport, type Settings } from "./lib";
 import { canInstallWithPrompt, isIOS, isStandaloneApp, promptInstall } from "./pwa";
 import { useLocale } from "./i18n";
 
@@ -852,6 +852,7 @@ export function HomePage({ settings }: { settings: Settings }) {
       <StoreHeader settings={settings} categories={categories} openSheet={setSheet} />
       <main className="mx-auto max-w-6xl px-4 pb-12">
         <InstallInviteCard settings={settings} />
+        <PromoBanner settings={settings} />
         {/* Banner da oferta + destaque (a escova) */}
         {settings.offer?.showOfferBar !== false && (
         <section id="oferta-do-dia" className="mt-4 scroll-mt-40 overflow-hidden rounded-3xl bg-gradient-to-r from-[#7a0d0d] to-[#b91c1c] text-white shadow-sm">
