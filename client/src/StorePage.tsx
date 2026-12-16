@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { api } from "./api";
 import {
 BadgeCheck,
@@ -853,8 +854,41 @@ export function ReviewsSection({ reviews }: { reviews: Review[] }) {
   );
 }
 
-export function StorePage({ settings, reviews }: { settings: Settings; reviews: Review[] }) {
+export function StorePage({ settings: baseSettings, reviews: baseReviews }: { settings: Settings; reviews: Review[] }) {
   const { t, money, locale, isIntl } = useLocale();
+  // Cópia do afiliado: só quando o link dele (?ref=CÓDIGO) abre a
+  // escova. Sem ref na URL, é a página oficial do dono, intacta.
+  const refCode = (() => {
+    try { return window.location.hash.match(/[?&]ref=([A-Za-z0-9_-]{2,40})/i)?.[1] ?? ""; } catch { return ""; }
+  })();
+  const copyQuery = useQuery({
+    queryKey: ["escova-affiliate-copy", refCode],
+    queryFn: () => api.getCatalogProduct({ slug: "escova", refCode }),
+    enabled: refCode.length > 0,
+  });
+  const copy = refCode && copyQuery.data?.product?.affiliateCode ? copyQuery.data.product : null;
+  const [selectedVariation, setSelectedVariation] = useState<Record<string, string>>({});
+  const copyVariations = copy ? (locale === "en" && copy.variationsEn.length > 0 ? copy.variationsEn : copy.variations) : [];
+  const variationDelta = copyVariations.reduce((acc, v) => {
+    const chosen = selectedVariation[v.name] ?? v.options[0]?.label;
+    return acc + (v.options.find((o) => o.label === chosen)?.priceDeltaCents ?? 0);
+  }, 0);
+  const settings: Settings = copy ? {
+    ...baseSettings,
+    productTitle: locale === "en" && copy.titleEn ? copy.titleEn : copy.title,
+    productSubtitle: locale === "en" && copy.subtitleEn ? copy.subtitleEn : copy.subtitle,
+    priceCents: copy.priceCents + variationDelta,
+    compareAtCents: copy.compareAtCents,
+    photos: copy.photos,
+    descriptionBlocks: locale === "en" && copy.descriptionBlocksEn.length > 0 ? copy.descriptionBlocksEn : copy.descriptionBlocks,
+    quantityTiers: copy.quantityTiers.length > 0 ? copy.quantityTiers : baseSettings.quantityTiers,
+    beforeUrl: copy.beforeAfter?.before ?? "",
+    afterUrl: copy.beforeAfter?.after ?? "",
+  } : baseSettings;
+  const reviews: Review[] = copy ? copy.importedReviews.map((r, i) => ({ id: i + 1, name: r.name || "Cliente", rating: Math.min(5, Math.max(1, Math.round(r.rating) || 5)), title: "", body: r.body, photoUrl: r.photoUrl, videoUrl: r.videoUrl, verified: false, createdAt: r.date || "" })) : baseReviews;
+  const copyVideoSrc = copy ? (copy.videoUrl === "asset:demo-video" ? PRODUCT_VIDEO : copy.videoUrl ? resolveMedia(copy.videoUrl) : "") : PRODUCT_VIDEO;
+  const copySpecs = copy ? (locale === "en" && copy.specsEn.length > 0 ? copy.specsEn : copy.specs) : [];
+  const copyDescription = copy ? (locale === "en" && copy.descriptionEn ? copy.descriptionEn : copy.description) : "";
   // Métrica simples e privada do Admin: 1 clique na página da escova
   // por sessão (só slug e título, nenhum dado do visitante).
   useEffect(() => {
@@ -867,11 +901,11 @@ export function StorePage({ settings, reviews }: { settings: Settings; reviews: 
     void api.trackProductClick({ slug: "escova", title: settings.productTitle }).catch(() => undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const gallery = galleryOf(settings);
+  const gallery = copy ? copy.photos.map((u) => resolveMedia(u)) : galleryOf(settings);
   // Inline carousel (owner's choice): the product video is the first media
   // and every gallery photo follows it, switchable through the thumbnail
   // strip right below the main viewer — no separate gallery page.
-  const mediaCount = gallery.length + 1;
+  const mediaCount = gallery.length + (copyVideoSrc ? 1 : 0);
   const [photoIdx, setPhotoIdx] = useState(0);
   const [qty, setQty] = useState(1);
   const [reachedBA, setReachedBA] = useState(false);
@@ -973,7 +1007,13 @@ export function StorePage({ settings, reviews }: { settings: Settings; reviews: 
   // o checkout é sempre DESTE produto, sem misturar.
   const startCheckout = () => {
     sessionStorage.setItem("vf-qty", String(qty));
-    sessionStorage.removeItem("vf-product-slug");
+    if (copy) {
+      sessionStorage.setItem("vf-product-slug", "escova");
+      sessionStorage.setItem("vf-variation", JSON.stringify(copyVariations.map((v) => ({ name: v.name, option: selectedVariation[v.name] ?? v.options[0]?.label ?? "" }))));
+    } else {
+      sessionStorage.removeItem("vf-product-slug");
+      sessionStorage.removeItem("vf-variation");
+    }
     go("#/checkout");
   };
 
@@ -981,11 +1021,20 @@ export function StorePage({ settings, reviews }: { settings: Settings; reviews: 
   // mostrando o produto adicionado.
   const addToBag = () => {
     sessionStorage.setItem("vf-qty", String(qty));
-    sessionStorage.removeItem("vf-product-slug");
+    if (copy) {
+      sessionStorage.setItem("vf-product-slug", "escova");
+      sessionStorage.setItem("vf-variation", JSON.stringify(copyVariations.map((v) => ({ name: v.name, option: selectedVariation[v.name] ?? v.options[0]?.label ?? "" }))));
+    } else {
+      sessionStorage.removeItem("vf-product-slug");
+      sessionStorage.removeItem("vf-variation");
+    }
     setInBag(true);
     setBagOpen(true);
   };
 
+  if (refCode && copyQuery.isLoading) {
+    return <div className="flex min-h-screen items-center justify-center px-4"><p className="font-display text-lg font-extrabold">{t("common.loadingStore")}</p></div>;
+  }
   const highlights = [
     { icon: Sparkles, label: t("store.hl1"), sub: t("store.hl1sub") },
     { icon: Gauge, label: t("store.hl2"), sub: t("store.hl2sub") },
@@ -1030,9 +1079,9 @@ export function StorePage({ settings, reviews }: { settings: Settings; reviews: 
                 1:1): vídeo primeiro e miniaturas abaixo, trocando a mídia
                 no local, como antes — só o tamanho mudou. */}
             <div className="relative mx-auto w-full max-w-[540px]">
-              {photoIdx === 0 ? (
+              {copyVideoSrc && photoIdx === 0 ? (
                 <video
-                  src={PRODUCT_VIDEO}
+                  src={copyVideoSrc}
                   poster={PRODUCT_VIDEO_POSTER}
                   controls
                   playsInline
@@ -1042,7 +1091,7 @@ export function StorePage({ settings, reviews }: { settings: Settings; reviews: 
                 />
               ) : (
                 <img
-                  src={gallery[photoIdx - 1] ?? gallery[0]}
+                  src={gallery[copyVideoSrc ? photoIdx - 1 : photoIdx] ?? gallery[0]}
                   alt={settings.productTitle}
                   className="aspect-square w-full object-cover md:rounded-t-2xl"
                 />
@@ -1070,6 +1119,7 @@ export function StorePage({ settings, reviews }: { settings: Settings; reviews: 
               </button>
             </div>
             <div className="flex gap-2 overflow-x-auto px-3 py-3">
+              {copyVideoSrc ? (
               <button
                 type="button"
                 onClick={() => setPhotoIdx(0)}
@@ -1082,14 +1132,15 @@ export function StorePage({ settings, reviews }: { settings: Settings; reviews: 
                   <Play size={22} className="fill-white" />
                 </span>
               </button>
+              ) : null}
               {gallery.map((src, i) => (
                 <button
                   key={i}
                   type="button"
-                  onClick={() => setPhotoIdx(i + 1)}
+                  onClick={() => setPhotoIdx(copyVideoSrc ? i + 1 : i)}
                   aria-label={t("store.seePhoto", { n: i + 1 })}
-                  aria-pressed={photoIdx === i + 1}
-                  className={`h-16 w-16 shrink-0 overflow-hidden rounded-lg border-2 ${photoIdx === i + 1 ? "border-[var(--accent)]" : "border-transparent opacity-70"}`}
+                  aria-pressed={photoIdx === (copyVideoSrc ? i + 1 : i)}
+                  className={`h-16 w-16 shrink-0 overflow-hidden rounded-lg border-2 ${photoIdx === (copyVideoSrc ? i + 1 : i) ? "border-[var(--accent)]" : "border-transparent opacity-70"}`}
                 >
                   <img src={src} alt="" className="h-full w-full object-cover" loading="lazy" />
                 </button>
@@ -1104,6 +1155,9 @@ export function StorePage({ settings, reviews }: { settings: Settings; reviews: 
               {settings.productTitle}
             </h1>
             <p className="mt-1 text-sm text-[var(--dim)]">{settings.productSubtitle}</p>
+            {copy && copy.badges.length > 0 ? (
+              <div className="mt-2 flex flex-wrap gap-1.5">{copy.badges.map((b) => <span key={b} className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700">{b}</span>)}</div>
+            ) : null}
             <button
               type="button"
               onClick={() => document.getElementById("avaliacoes")?.scrollIntoView({ behavior: "smooth" })}
@@ -1184,6 +1238,27 @@ export function StorePage({ settings, reviews }: { settings: Settings; reviews: 
             {/* Entrega estimada automática: detecta a cidade do visitante
                 e mostra o prazo do frete padrão do Admin. */}
             <DeliveryEstimate settings={settings} />
+
+            {copyVariations.length > 0 ? (
+              <div className="mt-4 space-y-3">
+                {copyVariations.map((v) => (
+                  <div key={v.name}>
+                    <p className="text-sm font-semibold">{v.name}</p>
+                    <div className="mt-1.5 flex flex-wrap gap-2">
+                      {v.options.map((o) => {
+                        const chosen = (selectedVariation[v.name] ?? v.options[0]?.label) === o.label;
+                        return (
+                          <button key={o.label} type="button" aria-pressed={chosen} onClick={() => setSelectedVariation({ ...selectedVariation, [v.name]: o.label })} className={`flex min-h-11 items-center gap-2 rounded-full border-2 px-4 text-sm font-bold ${chosen ? "border-[var(--accent)] bg-[var(--accent)]/5" : "border-[var(--border)]"}`}>
+                            {o.photo ? <img src={resolveMedia(o.photo)} alt="" className="h-7 w-7 rounded-full object-cover" loading="lazy" /> : null}
+                            {o.label}{o.priceDeltaCents ? ` (+${money(o.priceDeltaCents)})` : ""}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : null}
 
             {/* Progressive quantity tiers (1 / 2 / 3 units) */}
             <div className="mt-4" role="group" aria-label={t("store.qtyGroupAria")}>
@@ -1321,7 +1396,7 @@ export function StorePage({ settings, reviews }: { settings: Settings; reviews: 
         {/* Gatilho da barra inferior: ao chegar aqui (Antes e Depois),
             o Comprar Agora + sacolinha aparecem no rodapé. */}
         <div ref={beforeAfterRef} className="mt-8">
-          <BeforeAfter settings={settings} />
+          {copy?.clearedFields.includes("beforeAfter") ? null : <BeforeAfter settings={settings} />}
         </div>
 
         {/* Description */}
@@ -1365,6 +1440,18 @@ export function StorePage({ settings, reviews }: { settings: Settings; reviews: 
             })}
           </div>
         </section>
+
+        {copy && (copyDescription || copy.descriptionImage || copySpecs.length > 0) ? (
+          <section className="mx-auto mt-10 max-w-3xl px-4">
+            {copyDescription ? <div className="rounded-2xl bg-[var(--surface)] p-5 shadow-sm"><p className="whitespace-pre-wrap text-sm leading-relaxed">{copyDescription}</p>{copy.descriptionImage ? <img src={resolveMedia(copy.descriptionImage)} alt="" className="mx-auto mt-4 block w-full max-w-[430px] rounded-xl" loading="lazy" /> : null}</div> : null}
+            {copySpecs.length > 0 ? (
+              <div className="mt-4 rounded-2xl bg-[var(--surface)] p-5 shadow-sm">
+                <h2 className="font-display text-xl font-extrabold">{t("product.specsTitle")}</h2>
+                <dl className="mt-3 divide-y divide-[var(--border)]">{copySpecs.map((sp) => <div key={sp.label} className="flex justify-between gap-4 py-2 text-sm"><dt className="font-semibold">{sp.label}</dt><dd className="text-right text-[var(--dim)]">{sp.value}</dd></div>)}</dl>
+              </div>
+            ) : null}
+          </section>
+        ) : null}
 
         <div id="avaliacoes" className="mt-10 scroll-mt-20">
           <ReviewsSection reviews={reviews} />

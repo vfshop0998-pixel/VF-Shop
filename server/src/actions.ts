@@ -2163,7 +2163,7 @@ function mainProductToSellable(s: StoreSettings): SellableProduct {
     basePriceCents: s.priceCents,
     compareAtCents: s.compareAtCents,
     description: "",
-    photos: s.photos,
+    photos: s.photos.length > 0 ? s.photos : ["asset:hero","asset:heads","asset:speeds","asset:battery","asset:sizes","asset:rotation","asset:uses","asset:specs"],
     supplier: "",
     rating: "",
     reviewsCount: 0,
@@ -2171,16 +2171,18 @@ function mainProductToSellable(s: StoreSettings): SellableProduct {
     language: "auto",
     specs: [],
     descriptionImage: "",
-    beforeAfter: null,
+    beforeAfter: s.beforeUrl.trim() || s.afterUrl.trim() ? { before: s.beforeUrl.trim(), after: s.afterUrl.trim() } : null,
     importedReviews: [],
     badges: [],
     category: "casa-e-decoracao",
     variations: [],
-    quantityTiers: [],
-    freeShipping: false,
-    videoUrl: "",
-    descriptionBlocks: [],
+    quantityTiers: s.quantityTiers,
+    freeShipping: true,
+    videoUrl: "asset:demo-video",
+    descriptionBlocks: s.descriptionBlocks,
     ...EMPTY_ENGLISH,
+    priceUsdCents: Math.round(s.priceCents / (s.usdRate || 5)),
+    compareAtUsdCents: Math.round(s.compareAtCents / (s.usdRate || 5)),
     commissionType: "percent",
     commissionValue: 0,
   };
@@ -2359,6 +2361,8 @@ type AffiliateOverride = {
   customQuantityTiers: z.infer<typeof quantityTier>[];
   /** "" = frete do dono; "1"/"0" = escolha dele. */
   customFreeShipping: string;
+  /** Campos apagados de propósito na cópia (não voltam a herdar). */
+  customCleared: string[];
   /** Ele pausou as vendas deste produto no link dele. */
   paused: boolean;
 };
@@ -2416,6 +2420,7 @@ async function loadAffiliateOverrides(
         isTier,
       ),
       customFreeShipping: r.customFreeShipping ?? "",
+      customCleared: parseStringList(r.customCleared ?? "[]"),
       paused: r.paused === 1,
     });
   }
@@ -2428,10 +2433,13 @@ function applyOverride(p: SellableProduct, ov?: AffiliateOverride) {
     ov?.customPriceCents != null && ov.customPriceCents > 0
       ? ov.customPriceCents
       : p.basePriceCents;
-  // Fotos/imagem de descrição/Antes e Depois do afiliado só valem para
-  // produtos da vitrine (com fornecedor): a escova continua com as fotos
-  // da loja, para a página principal nunca mudar por causa de um afiliado.
-  const useAffiliateMedia = p.supplier !== "" && ov !== undefined;
+  // A cópia do afiliado vale para TODOS os produtos, inclusive a
+  // escova: ela só é aplicada quando o link dele (?ref=) é usado, na
+  // linha (código dele, slug) — a página oficial sem ref nunca muda.
+  const useAffiliateMedia = ov !== undefined;
+  const cleared = new Set(ov?.customCleared ?? []);
+  const pickList = <T,>(field: string, custom: T[], base: T[]): T[] =>
+    cleared.has(field) ? [] : custom.length > 0 ? custom : base;
   return {
     title: ov?.customTitle.trim() ? ov.customTitle.trim() : p.title,
     description: ov?.customDescription.trim()
@@ -2449,18 +2457,19 @@ function applyOverride(p: SellableProduct, ov?: AffiliateOverride) {
       : p.descriptionEn,
     customTitleEn: ov?.customTitleEn ?? "",
     customDescriptionEn: ov?.customDescriptionEn ?? "",
-    photos:
-      useAffiliateMedia && ov.customPhotos.length > 0
-        ? ov.customPhotos
-        : p.photos,
+    photos: useAffiliateMedia ? pickList("photos", ov.customPhotos, p.photos) : p.photos,
     descriptionImage:
-      useAffiliateMedia && ov.customDescriptionImage
-        ? ov.customDescriptionImage
-        : p.descriptionImage,
+      useAffiliateMedia && cleared.has("descriptionImage")
+        ? ""
+        : useAffiliateMedia && ov.customDescriptionImage
+          ? ov.customDescriptionImage
+          : p.descriptionImage,
     beforeAfter:
-      useAffiliateMedia && ov.customBeforeAfter
-        ? ov.customBeforeAfter
-        : p.beforeAfter,
+      useAffiliateMedia && cleared.has("beforeAfter")
+        ? null
+        : useAffiliateMedia && ov.customBeforeAfter
+          ? ov.customBeforeAfter
+          : p.beforeAfter,
     customPhotos: ov?.customPhotos ?? [],
     customDescriptionImage: ov?.customDescriptionImage ?? "",
     customBeforeAfter: ov?.customBeforeAfter ?? null,
@@ -2488,53 +2497,38 @@ function applyOverride(p: SellableProduct, ov?: AffiliateOverride) {
         ? ov.customCompareAtUsdCents
         : p.compareAtUsdCents,
     videoUrl:
-      useAffiliateMedia && ov.customVideoUrl.trim()
-        ? ov.customVideoUrl.trim()
-        : p.videoUrl,
-    badges:
-      useAffiliateMedia && ov.customBadges.length > 0
-        ? ov.customBadges
-        : p.badges,
+      useAffiliateMedia && cleared.has("videoUrl")
+        ? ""
+        : useAffiliateMedia && ov.customVideoUrl.trim()
+          ? ov.customVideoUrl.trim()
+          : p.videoUrl,
+    badges: useAffiliateMedia ? pickList("badges", ov.customBadges, p.badges) : p.badges,
     category:
       useAffiliateMedia && ov.customCategory.trim()
         ? ov.customCategory.trim()
         : p.category,
-    specs:
-      useAffiliateMedia && ov.customSpecs.length > 0 ? ov.customSpecs : p.specs,
-    specsEn:
-      useAffiliateMedia && ov.customSpecsEn.length > 0
-        ? ov.customSpecsEn
-        : p.specsEn,
-    variations:
-      useAffiliateMedia && ov.customVariations.length > 0
-        ? ov.customVariations
-        : p.variations,
-    variationsEn:
-      useAffiliateMedia && ov.customVariationsEn.length > 0
-        ? ov.customVariationsEn
-        : p.variationsEn,
-    descriptionBlocks:
-      useAffiliateMedia && ov.customDescriptionBlocks.length > 0
-        ? ov.customDescriptionBlocks
-        : p.descriptionBlocks,
-    descriptionBlocksEn:
-      useAffiliateMedia && ov.customDescriptionBlocksEn.length > 0
-        ? ov.customDescriptionBlocksEn
-        : p.descriptionBlocksEn,
-    importedReviews:
-      useAffiliateMedia && ov.customImportedReviews.length > 0
-        ? ov.customImportedReviews
-        : p.importedReviews,
-    quantityTiers:
-      useAffiliateMedia && ov.customQuantityTiers.length > 0
-        ? ov.customQuantityTiers
-        : p.quantityTiers,
+    specs: useAffiliateMedia ? pickList("specs", ov.customSpecs, p.specs) : p.specs,
+    specsEn: useAffiliateMedia ? pickList("specsEn", ov.customSpecsEn, p.specsEn) : p.specsEn,
+    variations: useAffiliateMedia ? pickList("variations", ov.customVariations, p.variations) : p.variations,
+    variationsEn: useAffiliateMedia ? pickList("variationsEn", ov.customVariationsEn, p.variationsEn) : p.variationsEn,
+    descriptionBlocks: useAffiliateMedia ? pickList("descriptionBlocks", ov.customDescriptionBlocks, p.descriptionBlocks) : p.descriptionBlocks,
+    descriptionBlocksEn: useAffiliateMedia ? pickList("descriptionBlocksEn", ov.customDescriptionBlocksEn, p.descriptionBlocksEn) : p.descriptionBlocksEn,
+    importedReviews: useAffiliateMedia ? pickList("importedReviews", ov.customImportedReviews, p.importedReviews) : p.importedReviews,
+    quantityTiers: useAffiliateMedia ? pickList("quantityTiers", ov.customQuantityTiers, p.quantityTiers) : p.quantityTiers,
     freeShipping:
       useAffiliateMedia && ov.customFreeShipping !== ""
         ? ov.customFreeShipping === "1"
         : p.freeShipping,
     paused: ov?.paused ?? false,
+    clearedFields: ov?.customCleared ?? [],
   };
+}
+
+/** Avaliações oficiais da escova no formato editável da cópia. */
+async function mainReviewsAsImported(ctx: Ctx): Promise<ImportedReview[]> {
+  const db = ctx.db<typeof schema>();
+  const rows = await db.select().from(schema.reviews).orderBy(desc(schema.reviews.id)).limit(200);
+  return rows.map((r) => ({ name: r.name, rating: r.rating, body: r.body, photoUrl: r.photoUrl, videoUrl: r.videoUrl, date: r.createdAt.toISOString().slice(0, 10) }));
 }
 
 /** Cópia do afiliado que vale para o cliente: produto pausado por ele
@@ -2552,7 +2546,7 @@ function sellableWithOverride(
   p: SellableProduct,
   ov?: AffiliateOverride,
 ): SellableProduct {
-  if (!ov || p.supplier === "") return p;
+  if (!ov) return p;
   const a = applyOverride(p, ov);
   return {
     ...p,
@@ -6817,10 +6811,16 @@ async function upsertAffiliateCopy(
     customDescriptionBlocksEn: found?.customDescriptionBlocksEn ?? "[]",
     customImportedReviews:
       patch.customImportedReviews !== undefined
-        ? JSON.stringify(patch.customImportedReviews.slice(0, 50))
+        ? JSON.stringify(patch.customImportedReviews.slice(0, 200))
         : (found?.customImportedReviews ?? "[]"),
     customQuantityTiers: found?.customQuantityTiers ?? "[]",
     customFreeShipping: found?.customFreeShipping ?? "",
+    customCleared: patch.customImportedReviews !== undefined && patch.customImportedReviews.length === 0
+      ? JSON.stringify([...new Set([...parseStringList(found?.customCleared ?? "[]"), "importedReviews"])])
+      : patch.customImportedReviews !== undefined
+        ? JSON.stringify(parseStringList(found?.customCleared ?? "[]").filter((f) => f !== "importedReviews"))
+        : (found?.customCleared ?? "[]"),
+    paused: found?.paused ?? 0,
     updatedAt: new Date(),
   };
   if (found) {
@@ -6871,8 +6871,11 @@ async function assistantTargetReviews(
   }
   if (target.kind === "affiliateCopy" && actor.kind === "affiliate") {
     const overrides = await loadAffiliateOverrides(ctx, actor.code);
-    const custom = overrides.get(target.slug)?.customImportedReviews ?? [];
+    const ov = overrides.get(target.slug);
+    const custom = ov?.customImportedReviews ?? [];
     if (custom.length > 0) return custom;
+    if (ov?.customCleared.includes("importedReviews")) return [];
+    if (target.slug === MAIN_PRODUCT_SLUG) return mainReviewsAsImported(ctx);
     const catalog = await db
       .select()
       .from(schema.catalogProducts)
@@ -6890,7 +6893,7 @@ async function assistantSaveTargetReviews(
   reviews: ImportedReview[],
 ): Promise<void> {
   const db = ctx.db<typeof schema>();
-  const json = JSON.stringify(reviews.slice(0, 50));
+  const json = JSON.stringify(reviews.slice(0, 200));
   if (target.kind === "catalog") {
     await db
       .update(schema.catalogProducts)
@@ -7040,12 +7043,6 @@ async function runAssistantCommand(
     const m = matchOrAsk(norm.replace(normCmd(url), " "));
     if ("error" in m) return assistantNeeds(m.error, examples, m.candidates);
     const target = m.target;
-    if (target.kind === "affiliateCopy" && target.slug === MAIN_PRODUCT_SLUG) {
-      return assistantNeeds(
-        "As avaliações da escova são da loja e só o dono mexe nelas. Na sua cópia dos outros produtos, eu importo e organizo normalmente.",
-        examples,
-      );
-    }
     const fetched = await fetchSupplierProduct(s, url, "both", "auto", {
       editorHint:
         actor.kind === "owner"
@@ -7106,7 +7103,7 @@ async function runAssistantCommand(
         return true;
       });
       added = fresh.length;
-      let merged = [...fresh, ...current].slice(0, 50);
+      let merged = [...fresh, ...current].slice(0, 200);
       merged = organize
         ? organizeReviewList(merged, spreadMedia)
         : merged
@@ -7166,12 +7163,6 @@ async function runAssistantCommand(
         [
           `A mais recente ficou com a data de hoje (${dateKeyBR(dayKeySP(new Date()))}) e as datas foram descendo uma por dia. Nenhum texto foi criado ou alterado.`,
         ],
-      );
-    }
-    if (target.kind === "affiliateCopy" && target.slug === MAIN_PRODUCT_SLUG) {
-      return assistantNeeds(
-        "As avaliações da escova são da loja e só o dono mexe nelas.",
-        examples,
       );
     }
     const current = await assistantTargetReviews(ctx, actor, target);
@@ -7503,12 +7494,6 @@ async function runAssistantCommand(
     if (target.kind === "main") {
       return assistantNeeds(
         "A escova é o produto principal e fica em Casa e Decoração. Categoria pelo assistente vale para os outros produtos.",
-        examples,
-      );
-    }
-    if (target.kind === "affiliateCopy" && target.slug === MAIN_PRODUCT_SLUG) {
-      return assistantNeeds(
-        "A categoria da escova é da loja e só o dono mexe. Na sua cópia dos outros produtos, eu troco normalmente.",
         examples,
       );
     }
@@ -8361,13 +8346,13 @@ export const Actions = {
           productImage = applied.photos[0] ?? "";
         }
       } else {
-        sellable = mainProductToSellable(s);
-        const applied = applyOverride(
-          sellable,
-          overrides.get(MAIN_PRODUCT_SLUG),
-        );
+        const mainSellable = mainProductToSellable(s);
+        sellable = sellableWithOverride(mainSellable, overrides.get(MAIN_PRODUCT_SLUG));
+        const applied = applyOverride(mainSellable, overrides.get(MAIN_PRODUCT_SLUG));
         unitPrice = applied.salePriceCents;
         productTitle = applied.title;
+        productImage = applied.photos[0] ?? productImage;
+        productPriceUsdCents = applied.priceUsdCents !== mainSellable.priceUsdCents ? applied.priceUsdCents : applied.customPriceCents != null && applied.customPriceCents > 0 ? 0 : mainSellable.priceUsdCents;
       }
       // O produto só vende no mercado dele: um produto só do Brasil não
       // pode ser comprado no checkout internacional (e vice-versa).
@@ -10653,6 +10638,7 @@ export const Actions = {
             importedReviews: z.array(importedReviewShape),
             quantityTiers: z.array(quantityTier),
             freeShipping: z.string(),
+            cleared: z.array(z.string()),
           }),
         }),
       ),
@@ -10739,6 +10725,7 @@ export const Actions = {
         (a, b) => b.revenueCents - a.revenueCents,
       );
       const overrides = await loadAffiliateOverrides(ctx, aff.code);
+      const mainReviews = await mainReviewsAsImported(ctx);
       const importRows = await db
         .select()
         .from(schema.affiliateImports)
@@ -10833,7 +10820,7 @@ export const Actions = {
             variationsEn: p.variationsEn,
             descriptionBlocks: p.descriptionBlocks,
             descriptionBlocksEn: p.descriptionBlocksEn,
-            importedReviews: p.importedReviews,
+            importedReviews: p.slug === MAIN_PRODUCT_SLUG ? mainReviews : p.importedReviews,
             quantityTiers: p.quantityTiers,
             freeShipping: p.freeShipping,
             market: p.market,
@@ -10859,6 +10846,7 @@ export const Actions = {
               importedReviews: ov?.customImportedReviews ?? [],
               quantityTiers: ov?.customQuantityTiers ?? [],
               freeShipping: ov?.customFreeShipping ?? "",
+              cleared: ov?.customCleared ?? [],
             };
           })(),
         };
@@ -11492,7 +11480,8 @@ export const Actions = {
       customVariationsEn: z.array(variationShape).max(10).optional(),
       customDescriptionBlocks: z.array(descBlock).max(60).optional(),
       customDescriptionBlocksEn: z.array(descBlock).max(60).optional(),
-      customImportedReviews: z.array(importedReviewShape).max(50).optional(),
+      customImportedReviews: z.array(importedReviewShape).max(200).optional(),
+      customCleared: z.array(z.string().trim().max(40)).max(20).optional(),
       customQuantityTiers: z.array(quantityTier).max(10).optional(),
       customFreeShipping: z.enum(["", "0", "1"]).optional(),
       // Pausar/reativar as vendas deste produto no link dele.
@@ -11509,7 +11498,7 @@ export const Actions = {
         .where(eq(schema.affiliates.code, code))
         .limit(1);
       const aff = affRows[0];
-      if (!aff) throw new Error("Afiliado não encontrado.");
+      if (!aff || aff.approved !== 1) throw new Error("Afiliado não encontrado ou ainda não aprovado.");
       if (aff.active !== 1) throw new Error("Afiliado pausado no momento.");
       const s = await loadSettings(ctx);
       const sellable = await listSellableProducts(ctx, s, false);
@@ -11557,12 +11546,13 @@ export const Actions = {
           (args.customDescriptionBlocksEn ?? []).slice(0, 60),
         ),
         customImportedReviews: JSON.stringify(
-          (args.customImportedReviews ?? []).slice(0, 50),
+          (args.customImportedReviews ?? []).slice(0, 200),
         ),
         customQuantityTiers: JSON.stringify(
           (args.customQuantityTiers ?? []).slice(0, 10),
         ),
         customFreeShipping: (args.customFreeShipping ?? "") as "" | "0" | "1",
+        customCleared: JSON.stringify([...new Set(args.customCleared ?? [])]),
         paused: args.paused ? 1 : 0,
         updatedAt: new Date(),
       };
@@ -11605,6 +11595,7 @@ export const Actions = {
           values.customImportedReviews = found.customImportedReviews ?? "[]";
           values.customQuantityTiers = found.customQuantityTiers ?? "[]";
           values.customFreeShipping = (found.customFreeShipping ?? "") as "" | "0" | "1";
+          values.customCleared = found.customCleared ?? "[]";
         }
         await db
           .update(schema.affiliateProducts)
@@ -12654,7 +12645,7 @@ export const Actions = {
 
   getCatalogProduct: defineAction({
     description:
-      "Public sales-page data for ONE vitrine product by slug: its own title, photos, description, price and supplier rating. When a valid affiliate ref code is given, the affiliate's own price/title/description for this product are applied. The main product (escova) is not served here — its page is the store home.",
+      "Public sales-page data for ONE product by slug (vitrine or the main scrubber): title, photos, description, price and reviews. When a valid affiliate ref code is given, that affiliate's own copy (every edited block) is applied; without ref, the owner's official page data. Affiliate edits never change the official product.",
     request: z.object({
       slug: z.string().trim().min(1).max(80),
       refCode: z.string().max(40).default(""),
@@ -12700,6 +12691,7 @@ export const Actions = {
           ...englishShapeFields,
           commissionType: z.string(),
           commissionValue: z.number(),
+          clearedFields: z.array(z.string()),
         })
         .nullable(),
     }),
@@ -12716,7 +12708,7 @@ export const Actions = {
             eq(schema.affiliates.code, args.refCode.trim().toUpperCase()),
           )
           .limit(1);
-        if (aff[0] && aff[0].active === 1) {
+        if (aff[0] && aff[0].active === 1 && aff[0].approved === 1) {
           affiliateCode = aff[0].code;
           commissionPercent = aff[0].commissionPercent;
         }
@@ -12778,9 +12770,37 @@ export const Actions = {
               ...englishOfRow(imp),
               commissionType: "percent",
               commissionValue: 0,
+              clearedFields: [],
             },
           };
         }
+      }
+      // Escova: página oficial do dono; com ref válido, a cópia completa
+      // daquele afiliado (todos os blocos). Pausado volta ao oficial.
+      if (args.slug.trim() === MAIN_PRODUCT_SLUG) {
+        const mainSellable = mainProductToSellable(s);
+        const mainReviews = await mainReviewsAsImported(ctx);
+        mainSellable.importedReviews = mainReviews;
+        mainSellable.rating = mainReviews.length ? (mainReviews.reduce((a, r) => a + r.rating, 0) / mainReviews.length).toFixed(1) : "";
+        mainSellable.reviewsCount = mainReviews.length;
+        const overrides = affiliateCode ? await loadAffiliateOverrides(ctx, affiliateCode) : new Map<string, AffiliateOverride>();
+        const applied = applyOverride(mainSellable, activeOverride(overrides.get(MAIN_PRODUCT_SLUG)));
+        return { product: {
+          slug: MAIN_PRODUCT_SLUG, supplier: "", title: applied.title, subtitle: applied.subtitle,
+          basePriceCents: mainSellable.basePriceCents, priceCents: applied.salePriceCents,
+          compareAtCents: applied.compareAtCents, description: applied.description, photos: applied.photos,
+          rating: applied.importedReviews.length ? (applied.importedReviews.reduce((a, r) => a + r.rating, 0) / applied.importedReviews.length).toFixed(1) : "",
+          reviewsCount: applied.importedReviews.length, affiliateCode, commissionPercent, feePercent: s.feePercent,
+          market: "both", language: "auto", specs: applied.specs, descriptionImage: applied.descriptionImage,
+          beforeAfter: applied.beforeAfter, importedReviews: applied.importedReviews, badges: applied.badges,
+          category: applied.category, variations: applied.variations, quantityTiers: applied.quantityTiers,
+          freeShipping: applied.freeShipping, videoUrl: applied.videoUrl, descriptionBlocks: applied.descriptionBlocks,
+          titleEn: applied.titleEn, subtitleEn: applied.subtitleEn, descriptionEn: applied.descriptionEn,
+          specsEn: applied.specsEn, variationsEn: applied.variationsEn, descriptionBlocksEn: applied.descriptionBlocksEn,
+          priceUsdCents: applied.priceUsdCents !== mainSellable.priceUsdCents ? applied.priceUsdCents : applied.customPriceCents != null && applied.customPriceCents > 0 ? 0 : mainSellable.priceUsdCents,
+          compareAtUsdCents: applied.compareAtUsdCents, commissionType: "percent", commissionValue: 0,
+          clearedFields: activeOverride(overrides.get(MAIN_PRODUCT_SLUG)) ? applied.clearedFields : [],
+        } };
       }
       const rows = await db
         .select()
@@ -12805,8 +12825,8 @@ export const Actions = {
           compareAtCents: applied.compareAtCents,
           description: applied.description,
           photos: applied.photos,
-          rating: prod.rating,
-          reviewsCount: prod.reviewsCount,
+          rating: applied.importedReviews.length ? (applied.importedReviews.reduce((a, r) => a + r.rating, 0) / applied.importedReviews.length).toFixed(1) : applied.clearedFields.includes("importedReviews") ? "" : prod.rating,
+          reviewsCount: applied.importedReviews.length || (applied.clearedFields.includes("importedReviews") ? 0 : prod.reviewsCount),
           affiliateCode,
           commissionPercent,
           feePercent: s.feePercent,
@@ -12842,6 +12862,7 @@ export const Actions = {
           compareAtUsdCents: applied.compareAtUsdCents,
           commissionType: sellable.commissionType,
           commissionValue: sellable.commissionValue,
+          clearedFields: activeOverride(overrides.get(prod.slug)) ? applied.clearedFields : [],
         },
       };
     },

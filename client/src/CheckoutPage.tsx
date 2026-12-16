@@ -326,7 +326,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
   const catalogQuery = useQuery({
     queryKey: ["checkout-product", productSlug, refCode],
     queryFn: () => api.getCatalogProduct({ slug: productSlug, refCode }),
-    enabled: productSlug.length > 0 && productSlug !== "escova",
+    enabled: productSlug.length > 0,
   });
   const catalogProduct = catalogQuery.data?.product ?? null;
   // Variações escolhidas na página do produto (cor, voltagem, modelo,

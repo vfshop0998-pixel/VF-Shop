@@ -134,7 +134,6 @@ function AffiliateProductEditor({
    * preço vira o campo grande "Seu preço final". */
   detail?: boolean;
 }) {
-  const { t } = useLocale();
   const queryClient = useQueryClient();
   const [price, setPrice] = useState(
     product.customPriceCents != null
@@ -149,15 +148,10 @@ function AffiliateProductEditor({
     product.customDescriptionEn ?? "",
   );
   const [msg, setMsg] = useState("");
-  // Mídia própria do afiliado (só a cópia dele): fotos, imagem de
-  // descrição e Antes/Depois. Vazio = usa os do produto do dono. A
-  // escova não tem edição de mídia aqui: a página principal é da loja.
-  const isCatalog = product.slug !== "escova";
-  const [photos, setPhotos] = useState<string[]>(product.customPhotos);
-  const [newPhotoUrl, setNewPhotoUrl] = useState("");
-  const [descImage, setDescImage] = useState(product.customDescriptionImage);
-  const [beforeUrl, setBeforeUrl] = useState(product.customBeforeAfter?.before ?? "");
-  const [afterUrl, setAfterUrl] = useState(product.customBeforeAfter?.after ?? "");
+  // Editor visual completo para TODOS os produtos, inclusive a
+  // escova: ele edita só a cópia dele (?ref=), nunca a página oficial.
+  const isCatalog = true;
+  const clearedSet = new Set(product.custom.cleared ?? []);
   // Editor visual da cópia dele: clicar no produto abre a página
   // montada editável bloco a bloco (só vale no link dele).
   const [visualOpen, setVisualOpen] = useState(false);
@@ -196,12 +190,8 @@ function AffiliateProductEditor({
         customDescription: description,
         customTitleEn: titleEn,
         customDescriptionEn: descriptionEn,
-        customPhotos: isCatalog ? photos.filter((u) => u.trim().length > 0) : [],
-        customDescriptionImage: isCatalog ? descImage.trim() : "",
-        customBeforeAfter:
-          isCatalog && (beforeUrl.trim() || afterUrl.trim())
-            ? { before: beforeUrl.trim(), after: afterUrl.trim() }
-            : undefined,
+        // Fotos/vídeo/antes-depois/avaliações são do editor visual
+        // abaixo; omitir aqui preserva o que ele já montou lá.
       }),
     onSuccess: () => {
       setMsg("Salvo! Seu preço e seus textos já valem no seu link.");
@@ -215,6 +205,23 @@ function AffiliateProductEditor({
   const saveVisualCopy = async (raw: VisualProductData) => {
           const d = cleanVisualAff(raw);
           const pg = product.page;
+          // Campo que ele apagou de propósito (vazio, mas o dono tem
+          // conteúdo) fica apagado na cópia — não volta a herdar.
+          const cleared: string[] = [];
+          const markCleared = (field: string, empty: boolean, baseHas: boolean) => { if (empty && baseHas) cleared.push(field); };
+          markCleared("photos", d.photos.length === 0, product.basePhotos.length > 0);
+          markCleared("videoUrl", !d.videoUrl.trim(), !!pg.videoUrl.trim());
+          markCleared("descriptionImage", !d.descriptionImage.trim(), !!product.baseDescriptionImage.trim());
+          markCleared("beforeAfter", !d.beforeAfter?.before && !d.beforeAfter?.after, !!product.baseBeforeAfter || product.slug === "escova");
+          markCleared("badges", d.badges.length === 0, pg.badges.length > 0);
+          markCleared("specs", d.specs.length === 0, pg.specs.length > 0);
+          markCleared("specsEn", d.specsEn.length === 0, pg.specsEn.length > 0);
+          markCleared("variations", d.variations.length === 0, pg.variations.length > 0);
+          markCleared("variationsEn", d.variationsEn.length === 0, pg.variationsEn.length > 0);
+          markCleared("descriptionBlocks", d.descriptionBlocks.length === 0, pg.descriptionBlocks.length > 0);
+          markCleared("descriptionBlocksEn", d.descriptionBlocksEn.length === 0, pg.descriptionBlocksEn.length > 0);
+          markCleared("importedReviews", d.importedReviews.length === 0, pg.importedReviews.length > 0);
+          markCleared("quantityTiers", d.quantityTiers.length === 0, pg.quantityTiers.length > 0);
           // Campo igual ao do dono volta a herdar dele (vazio/null);
           // campo diferente vira personalização só da cópia dele.
           await api.saveAffiliateProduct({
@@ -311,6 +318,7 @@ function AffiliateProductEditor({
                 : d.freeShipping
                   ? "1"
                   : "0",
+            customCleared: cleared,
           });
           void queryClient.invalidateQueries({
             queryKey: ["affiliate-panel"],
@@ -447,103 +455,13 @@ function AffiliateProductEditor({
         </div>
       </div>
 
-      {isCatalog && (
-        <div className="mt-4 space-y-4 rounded-xl bg-[var(--space-surface-alt)] p-4">
-          <div>
-            <span className={affLabelCls}>{t("aff.photosTitle")}</span>
-            <p className="text-xs text-[var(--dim)]">{t("aff.photosNote")}</p>
-            <div className="mt-2 flex flex-wrap gap-2">
-              {(photos.length > 0 ? photos : product.basePhotos).map((u, i) => (
-                <span key={`${i}-${u}`} className="relative">
-                  <img src={resolveMedia(u)} alt="" className="h-16 w-16 rounded-lg object-cover" loading="lazy" />
-                  {photos.length > 0 && (
-                    <button
-                      type="button"
-                      aria-label={`Remover foto ${i + 1}`}
-                      onClick={() => setPhotos(photos.filter((_, j) => j !== i))}
-                      className="absolute -right-1.5 -top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-red-600 text-white"
-                    >
-                      <X size={13} />
-                    </button>
-                  )}
-                </span>
-              ))}
-            </div>
-            <div className="mt-2 flex gap-2">
-              <input
-                value={newPhotoUrl}
-                onChange={(e) => setNewPhotoUrl(e.target.value)}
-                placeholder={t("aff.addPhoto")}
-                className={`${affInputCls} flex-1`}
-              />
-              <button
-                type="button"
-                disabled={!newPhotoUrl.trim()}
-                onClick={() => {
-                  setPhotos([
-                    ...(photos.length > 0 ? photos : product.basePhotos),
-                    newPhotoUrl.trim(),
-                  ]);
-                  setNewPhotoUrl("");
-                }}
-                className="font-display flex min-h-11 shrink-0 items-center gap-1.5 rounded-full bg-[var(--accent)] px-4 text-sm font-extrabold text-white disabled:opacity-50"
-              >
-                <Plus size={15} /> {t("aff.addPhoto")}
-              </button>
-            </div>
-            {photos.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setPhotos([])}
-                className="mt-2 text-sm font-semibold text-[var(--accent)] underline underline-offset-2"
-              >
-                Voltar a usar as fotos do dono
-              </button>
-            )}
-          </div>
-          <div>
-            <label htmlFor={`aff-descimg-${product.slug}`} className={affLabelCls}>
-              {t("aff.descImage")}
-            </label>
-            <input
-              id={`aff-descimg-${product.slug}`}
-              value={descImage}
-              onChange={(e) => setDescImage(e.target.value)}
-              placeholder={product.baseDescriptionImage || "https://…"}
-              className={affInputCls}
-            />
-          </div>
-          <div>
-            <span className={affLabelCls}>{t("aff.beforeAfter")}</span>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
-                <label htmlFor={`aff-before-${product.slug}`} className="mb-1 block text-xs font-semibold text-[var(--dim)]">
-                  {t("aff.before")}
-                </label>
-                <input
-                  id={`aff-before-${product.slug}`}
-                  value={beforeUrl}
-                  onChange={(e) => setBeforeUrl(e.target.value)}
-                  placeholder={product.baseBeforeAfter?.before || "https://…"}
-                  className={affInputCls}
-                />
-              </div>
-              <div>
-                <label htmlFor={`aff-after-${product.slug}`} className="mb-1 block text-xs font-semibold text-[var(--dim)]">
-                  {t("aff.after")}
-                </label>
-                <input
-                  id={`aff-after-${product.slug}`}
-                  value={afterUrl}
-                  onChange={(e) => setAfterUrl(e.target.value)}
-                  placeholder={product.baseBeforeAfter?.after || "https://…"}
-                  className={affInputCls}
-                />
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      <p className="mt-4 rounded-xl bg-[var(--space-surface-alt)] px-4 py-3 text-sm leading-relaxed">
+        Fotos, vídeo, antes e depois, descrição em blocos, características,
+        variações e avaliações de clientes você edita no botão
+        <strong> “Abrir minha página editável” </strong>
+        aqui em cima, bloco por bloco. Tudo só vale no seu link — a página
+        oficial da loja não muda.
+      </p>
 
       <div className="mt-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-sm leading-relaxed">
         <p className="font-display flex flex-wrap items-center justify-between gap-2 font-extrabold">
@@ -628,64 +546,24 @@ function AffiliateProductEditor({
             compareAtUsdCents:
               product.custom.compareAtUsdCents ??
               product.page.compareAtUsdCents,
-            photos:
-              product.customPhotos.length > 0
-                ? [...product.customPhotos]
-                : [...product.basePhotos],
-            videoUrl: product.custom.videoUrl || product.page.videoUrl,
-            descriptionImage:
-              product.customDescriptionImage || product.baseDescriptionImage,
-            beforeAfter:
-              product.customBeforeAfter ?? product.baseBeforeAfter,
-            specs: structuredClone(
-              product.custom.specs.length > 0
-                ? product.custom.specs
-                : product.page.specs,
-            ),
-            specsEn: structuredClone(
-              product.custom.specsEn.length > 0
-                ? product.custom.specsEn
-                : product.page.specsEn,
-            ),
-            variations: structuredClone(
-              product.custom.variations.length > 0
-                ? product.custom.variations
-                : product.page.variations,
-            ),
-            variationsEn: structuredClone(
-              product.custom.variationsEn.length > 0
-                ? product.custom.variationsEn
-                : product.page.variationsEn,
-            ),
-            descriptionBlocks: structuredClone(
-              product.custom.descriptionBlocks.length > 0
-                ? product.custom.descriptionBlocks
-                : product.page.descriptionBlocks,
-            ),
-            descriptionBlocksEn: structuredClone(
-              product.custom.descriptionBlocksEn.length > 0
-                ? product.custom.descriptionBlocksEn
-                : product.page.descriptionBlocksEn,
-            ),
-            badges:
-              product.custom.badges.length > 0
-                ? [...product.custom.badges]
-                : [...product.page.badges],
+            photos: clearedSet.has("photos") ? [] : product.customPhotos.length > 0 ? [...product.customPhotos] : [...product.basePhotos],
+            videoUrl: clearedSet.has("videoUrl") ? "" : product.custom.videoUrl || product.page.videoUrl,
+            descriptionImage: clearedSet.has("descriptionImage") ? "" : product.customDescriptionImage || product.baseDescriptionImage,
+            beforeAfter: clearedSet.has("beforeAfter") ? null : product.customBeforeAfter ?? product.baseBeforeAfter,
+            specs: structuredClone(clearedSet.has("specs") ? [] : product.custom.specs.length > 0 ? product.custom.specs : product.page.specs),
+            specsEn: structuredClone(clearedSet.has("specsEn") ? [] : product.custom.specsEn.length > 0 ? product.custom.specsEn : product.page.specsEn),
+            variations: structuredClone(clearedSet.has("variations") ? [] : product.custom.variations.length > 0 ? product.custom.variations : product.page.variations),
+            variationsEn: structuredClone(clearedSet.has("variationsEn") ? [] : product.custom.variationsEn.length > 0 ? product.custom.variationsEn : product.page.variationsEn),
+            descriptionBlocks: structuredClone(clearedSet.has("descriptionBlocks") ? [] : product.custom.descriptionBlocks.length > 0 ? product.custom.descriptionBlocks : product.page.descriptionBlocks),
+            descriptionBlocksEn: structuredClone(clearedSet.has("descriptionBlocksEn") ? [] : product.custom.descriptionBlocksEn.length > 0 ? product.custom.descriptionBlocksEn : product.page.descriptionBlocksEn),
+            badges: clearedSet.has("badges") ? [] : product.custom.badges.length > 0 ? [...product.custom.badges] : [...product.page.badges],
             category: product.custom.category || product.page.category,
-            quantityTiers: structuredClone(
-              product.custom.quantityTiers.length > 0
-                ? product.custom.quantityTiers
-                : product.page.quantityTiers,
-            ),
+            quantityTiers: structuredClone(clearedSet.has("quantityTiers") ? [] : product.custom.quantityTiers.length > 0 ? product.custom.quantityTiers : product.page.quantityTiers),
             freeShipping:
               product.custom.freeShipping !== ""
                 ? product.custom.freeShipping === "1"
                 : product.page.freeShipping,
-            importedReviews: structuredClone(
-              product.custom.importedReviews.length > 0
-                ? product.custom.importedReviews
-                : product.page.importedReviews,
-            ),
+            importedReviews: structuredClone(clearedSet.has("importedReviews") ? [] : product.custom.importedReviews.length > 0 ? product.custom.importedReviews : product.page.importedReviews),
             market:
               product.page.market === "intl" || product.page.market === "both"
                 ? product.page.market

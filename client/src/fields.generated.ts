@@ -1486,6 +1486,10 @@ export const FIELDS = {
         "name": "date"
       }
     },
+    "customCleared": {
+      "name": "customCleared",
+      "maxLength": 40
+    },
     "customQuantityTiers": {
       "minQty": {
         "name": "minQty",

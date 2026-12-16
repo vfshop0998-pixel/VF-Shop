@@ -316,6 +316,7 @@ ALTER TABLE affiliate_products ADD COLUMN IF NOT EXISTS custom_description_block
 ALTER TABLE affiliate_products ADD COLUMN IF NOT EXISTS custom_imported_reviews text NOT NULL DEFAULT '[]';
 ALTER TABLE affiliate_products ADD COLUMN IF NOT EXISTS custom_quantity_tiers text NOT NULL DEFAULT '[]';
 ALTER TABLE affiliate_products ADD COLUMN IF NOT EXISTS custom_free_shipping text NOT NULL DEFAULT '';
+ALTER TABLE affiliate_products ADD COLUMN IF NOT EXISTS custom_cleared text NOT NULL DEFAULT '[]';
 -- Painel do afiliado estilo Kaiross (2026-12-15): pausar vendas de um
 -- produto no link dele.
 ALTER TABLE affiliate_products ADD COLUMN IF NOT EXISTS paused integer NOT NULL DEFAULT 0;

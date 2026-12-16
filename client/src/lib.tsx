@@ -179,6 +179,7 @@ export const ASSETS: Record<string, string> = {
   uses: usesImg,
   specs: specsImg,
   "demo-gif": demoGif,
+  "demo-video": PRODUCT_VIDEO,
   ...REVIEW_PHOTOS,
 };
 

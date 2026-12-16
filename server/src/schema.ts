@@ -341,6 +341,9 @@ export const affiliateProducts = pgTable("affiliate_products", {
   customQuantityTiers: text("custom_quantity_tiers").notNull().default("[]"),
   // "" = frete do dono; "1" = frete grátis na cópia dele; "0" = sem.
   customFreeShipping: text("custom_free_shipping").notNull().default(""),
+  // Campos que o afiliado apagou de propósito na cópia dele (JSON de
+  // nomes): lista vazia neles NÃO volta a herdar do dono.
+  customCleared: text("custom_cleared").notNull().default("[]"),
   // Pausar vendas deste produto no link dele (painel estilo Kaiross):
   // pausado, o link dele volta ao preço/página do dono e não gera
   // comissão para ele neste produto até reativar.
