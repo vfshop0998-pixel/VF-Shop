@@ -2821,7 +2821,7 @@ function PushNotificationsPanel({ pin }: { pin: string }) {
   );
 }
 
-type AdminTab = "dashboard" | "whatsapp" | "assistant" | "orders" | "affiliates" | "imports" | "settings" | "reviews";
+type AdminTab = "dashboard" | "whatsapp" | "assistant" | "pages" | "orders" | "affiliates" | "imports" | "settings" | "reviews";
 
 const STATUS_LABELS: Record<string, string> = {
   pendente: "Aguardando pagamento",
@@ -2885,7 +2885,8 @@ function DashboardPanel({ pin, onNavigate }: { pin: string; onNavigate: (tab: Ad
     if (m.pendingOrders > 0) warnings.push({ text: `${m.pendingOrders} pedido(s) aguardando pagamento no período (${fmtBRL(m.pendingRevenueCents)}). Vale chamar no WhatsApp com a mensagem pronta de recuperação.`, tab: "whatsapp", action: "Mensagens prontas" });
   }
   const shortcuts: Array<{ label: string; tab?: AdminTab; hash?: string }> = [
-    { label: "Produtos e vitrine", tab: "imports" },
+    { label: "Páginas editáveis", tab: "pages" },
+    { label: "Importar produto", tab: "imports" },
     { label: "Pedidos", tab: "orders" },
     { label: "Afiliados", tab: "affiliates" },
     { label: "WhatsApp / Atendimento", tab: "whatsapp" },
@@ -4130,7 +4131,7 @@ function ImportedDraftEditor({ pin, product }: { pin: string; product: ImportedA
 
 type ImportedAdmin = ApiResponse<typeof api, "listImported">["products"][number];
 
-function ImportsPanel({ pin }: { pin: string }) {
+function ImportsPanel({ pin, onNavigate }: { pin: string; onNavigate?: (tab: AdminTab) => void }) {
   const { t } = useLocale();
   const queryClient = useQueryClient();
   const [url, setUrl] = useState("");
@@ -4375,7 +4376,21 @@ function ImportsPanel({ pin }: { pin: string }) {
         </div>
       </section>
 
-      <CatalogPanel pin={pin} />
+      <section className={sectionCls}>
+        <h2 className={h2Cls}>Editar páginas dos produtos</h2>
+        <p className="mt-1 text-sm text-[var(--dim)]">
+          A edição bloco a bloco estilo Shopify agora fica na aba própria
+          “Páginas editáveis”, com busca por nome, sem precisar rolar esta
+          tela até o fim.
+        </p>
+        <button
+          type="button"
+          onClick={() => onNavigate?.("pages")}
+          className="font-display mt-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-[var(--accent)] px-5 text-base font-extrabold text-white sm:w-auto"
+        >
+          <Pencil size={18} /> Abrir Páginas editáveis
+        </button>
+      </section>
 
       {openVisualId != null &&
         (() => {
@@ -4770,9 +4785,9 @@ function CatalogRowEditor({ pin, product, index, total }: { pin: string; product
         <button
           type="button"
           onClick={() => setVisualOpen(true)}
-          className="font-display flex min-h-11 items-center gap-2 rounded-full bg-[var(--accent)] px-4 text-sm font-extrabold text-white"
+          className="font-display flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-[var(--accent)] px-5 text-base font-extrabold text-white sm:w-auto"
         >
-          <Pencil size={15} /> Abrir página editável
+          <Pencil size={18} /> Abrir página editável
         </button>
         <button
           type="button"
@@ -5224,78 +5239,166 @@ function CatalogRowEditor({ pin, product, index, total }: { pin: string; product
   );
 }
 
-function CatalogPanel({ pin }: { pin: string }) {
+function CatalogPanel({
+  pin,
+  onNavigate,
+  mainTitle,
+}: {
+  pin: string;
+  onNavigate?: (tab: AdminTab) => void;
+  mainTitle?: string;
+}) {
   const { t } = useLocale();
+  const [query, setQuery] = useState("");
+  const [marketFilter, setMarketFilter] = useState<"all" | "br" | "intl">("all");
   const list = useQuery({
     queryKey: ["admin-catalog", pin],
     queryFn: () => api.listCatalogAdmin({ pin }),
   });
+  const all = list.data?.products ?? [];
+  const norm = (v: string) =>
+    v.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const q = norm(query.trim());
+  // Uma vez só por produto: mercado "both" aparece uma vez, com selo
+  // Brasil + Internacional, em vez de duplicar nas duas listas.
+  const filtered = all.filter((p) => {
+    if (marketFilter === "br" && !(p.market === "br" || p.market === "both")) return false;
+    if (marketFilter === "intl" && !(p.market === "intl" || p.market === "both")) return false;
+    if (!q) return true;
+    return (
+      norm(p.title).includes(q) ||
+      norm(p.titleEn ?? "").includes(q) ||
+      norm(p.slug).includes(q) ||
+      norm(p.category ?? "").includes(q)
+    );
+  });
+  const marketBadge = (p: (typeof all)[number]) =>
+    p.market === "both"
+      ? "Brasil + Internacional"
+      : p.market === "intl"
+        ? "Internacional"
+        : "Brasil";
   return (
     <section className={sectionCls}>
       <h2 className={`${h2Cls} flex items-center gap-2`}>
-        <Rocket size={20} className="text-[var(--accent)]" /> Vitrine — produtos com página própria
+        <Pencil size={20} className="text-[var(--accent)]" /> Páginas editáveis — bloco a bloco
       </h2>
       <p className="mt-1 text-sm text-[var(--dim)]">
-        Cada produto aqui tem a sua própria página de venda e o seu próprio
-        checkout — nada se mistura, e a página da escova nunca é alterada por
-        eles. A vitrine completa (#/vitrine) só abre para você (PIN) e para
-        os afiliados, pelos botões no topo deste painel e do painel do
-        afiliado — a página pública de vendas não tem nenhuma entrada para
-        ela.
+        Aqui você modifica a página de cada produto igual no painel do
+        afiliado, estilo Shopify: toque em “Abrir página editável” e clique
+        nos blocos da página montada — foto, título, preço, descrição,
+        antes e depois, avaliações. Salvar já vale na página pública.
       </p>
-      <p className="mt-1 text-sm text-[var(--dim)]">
-        {t("admin.catalogOrderNote")}
+
+      {/* A escova é o produto principal e não mora no catálogo comum:
+          ela é editada em Produto & Loja. Entrada visível aqui para
+          ninguém procurar e não achar. */}
+      <article className="mt-4 rounded-xl border-2 border-[var(--accent)]/40 p-4">
+        <p className="font-display font-extrabold leading-snug">
+          {mainTitle || "Escova de Limpeza Elétrica Giratória 9 em 1"}
+        </p>
+        <p className="mt-1 text-xs text-[var(--dim)]">
+          Produto principal · página #/escova · Brasil + Internacional
+        </p>
+        <p className="mt-1 text-sm text-[var(--dim)]">
+          A escova não fica nesta lista de produtos: a página dela se edita
+          em Produto &amp; Loja, onde ficam título, preços, galeria,
+          descrição em blocos e avaliações dela.
+        </p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => onNavigate?.("settings")}
+            className="font-display flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-[var(--accent)] px-5 text-base font-extrabold text-white sm:w-auto"
+          >
+            <Pencil size={18} /> Editar a página da escova
+          </button>
+          <button
+            type="button"
+            onClick={() => go("#/escova")}
+            className="flex min-h-12 items-center rounded-full border-2 border-[var(--accent)] px-5 font-display text-sm font-extrabold text-[var(--accent)]"
+          >
+            Ver página
+          </button>
+        </div>
+      </article>
+
+      <div className="mt-5">
+        <label htmlFor="pages-search" className={labelCls}>Buscar produto pelo nome</label>
+        <input
+          id="pages-search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Ex.: cortador, fone, escova de pelos…"
+          className={inputCls}
+        />
+      </div>
+      <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Filtrar por mercado">
+        {(
+          [
+            { id: "all", label: "Todos" },
+            { id: "br", label: "Brasil" },
+            { id: "intl", label: "Internacional" },
+          ] as const
+        ).map((f) => (
+          <button
+            key={f.id}
+            type="button"
+            aria-pressed={marketFilter === f.id}
+            onClick={() => setMarketFilter(f.id)}
+            className={`min-h-11 rounded-full border-2 px-4 font-display text-sm font-extrabold ${
+              marketFilter === f.id
+                ? "border-[var(--accent)] bg-[var(--accent)] text-white"
+                : "border-[var(--border)] text-[var(--dim)]"
+            }`}
+          >
+            {f.label}
+          </button>
+        ))}
+      </div>
+      <p className="mt-3 text-sm font-semibold text-[var(--dim)]" aria-live="polite">
+        {list.isPending
+          ? "Carregando produtos…"
+          : `${filtered.length} de ${all.length} produto(s) — cada produto aparece uma vez só.`}
       </p>
-      {list.isPending && <p className="py-4 text-[var(--dim)]">Carregando a vitrine…</p>}
       {list.isError && (
         <p role="alert" className="mt-3 rounded-xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">
-          Não foi possível carregar a vitrine.
+          Não foi possível carregar os produtos.
         </p>
       )}
-      {list.data && list.data.products.length === 0 && (
+      {list.data && all.length === 0 && (
         <p className="mt-2 text-sm text-[var(--dim)]">
-          Nenhum produto na vitrine ainda. Importe um produto acima e clique
-          em “Publicar na vitrine”.
+          Nenhum produto publicado ainda. Importe um produto na aba
+          Importar e publique na vitrine.
         </p>
       )}
-      {list.data && list.data.products.length > 0 && (
-        <>
-          <h3 className="font-display mt-6 text-base font-extrabold">{t("admin.vitrineBRTitle")}</h3>
-          <p className="mt-1 text-sm text-[var(--dim)]">{t("admin.vitrineBRSub")}</p>
-          {(() => {
-            const br = list.data!.products.filter(
-              (p) => p.market === "br" || p.market === "both",
-            );
-            if (br.length === 0) {
-              return <p className="mt-2 text-sm text-[var(--dim)]">{t("vitrine.emptyBR")}</p>;
-            }
-            return (
-              <div className="mt-4 space-y-3">
-                {br.map((p, i) => (
-                  <CatalogRowEditor key={`br-${p.id}`} pin={pin} product={p} index={i} total={br.length} />
-                ))}
-              </div>
-            );
-          })()}
-          <h3 className="font-display mt-6 text-base font-extrabold">{t("admin.vitrineIntlTitle")}</h3>
-          <p className="mt-1 text-sm text-[var(--dim)]">{t("admin.vitrineIntlSub")}</p>
-          {(() => {
-            const intl = list.data!.products.filter(
-              (p) => p.market === "intl" || p.market === "both",
-            );
-            if (intl.length === 0) {
-              return <p className="mt-2 text-sm text-[var(--dim)]">{t("vitrine.emptyIntl")}</p>;
-            }
-            return (
-              <div className="mt-4 space-y-3">
-                {intl.map((p, i) => (
-                  <CatalogRowEditor key={`intl-${p.id}`} pin={pin} product={p} index={i} total={intl.length} />
-                ))}
-              </div>
-            );
-          })()}
-        </>
+      {list.data && all.length > 0 && filtered.length === 0 && (
+        <p className="mt-2 text-sm text-[var(--dim)]">
+          Nenhum produto com esse nome neste mercado. Limpe a busca ou
+          troque o filtro.
+        </p>
       )}
+      <div className="mt-4 space-y-3">
+        {filtered.map((p) => (
+          <div key={p.id}>
+            <p className="mb-1 flex flex-wrap items-center gap-2 text-xs font-bold text-[var(--dim)]">
+              <span className="rounded-full bg-[var(--space-surface-alt)] px-2.5 py-1 text-[var(--accent)]">
+                {marketBadge(p)}
+              </span>
+              <span>{p.active ? "Publicado" : "Despublicado"}</span>
+            </p>
+            <CatalogRowEditor
+              pin={pin}
+              product={p}
+              index={all.findIndex((x) => x.id === p.id)}
+              total={all.length}
+            />
+          </div>
+        ))}
+      </div>
+      <p className="mt-4 text-xs leading-relaxed text-[var(--dim)]">
+        {t("admin.catalogOrderNote")}
+      </p>
     </section>
   );
 }
@@ -5452,6 +5555,7 @@ export function AdminPage() {
               { id: "dashboard", label: "Painel de controle" },
               { id: "whatsapp", label: "WhatsApp" },
               { id: "assistant", label: "Assistente" },
+              { id: "pages", label: "Páginas editáveis" },
               { id: "orders", label: t("admin.tabOrders") },
               { id: "affiliates", label: t("admin.tabAffiliates") },
               { id: "imports", label: t("admin.tabImports") },
@@ -5484,7 +5588,10 @@ export function AdminPage() {
         {tab === "dashboard" && <DashboardPanel pin={pin} onNavigate={setTab} />}
         {tab === "whatsapp" && <WhatsAppPanel pin={pin} settings={login.data.settings} />}
         {tab === "affiliates" && <AffiliatesPanel pin={pin} />}
-        {tab === "imports" && <ImportsPanel pin={pin} />}
+        {tab === "pages" && (
+          <CatalogPanel pin={pin} onNavigate={setTab} mainTitle={login.data.settings.productTitle} />
+        )}
+        {tab === "imports" && <ImportsPanel pin={pin} onNavigate={setTab} />}
         {tab === "orders" && (
           <div className="space-y-4">
             <PushNotificationsPanel pin={pin} />
