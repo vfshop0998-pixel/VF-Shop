@@ -41,10 +41,60 @@
   --space-accent: var(--accent);
 }
 
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+html,
+body {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: clip;
+}
+
 body {
   font-family: var(--font-body);
   background: var(--bg);
   color: var(--text);
+  min-width: 0;
+}
+
+[data-generated-space-root],
+.hatch-space-root {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: clip;
+}
+
+img,
+video,
+iframe,
+canvas {
+  max-width: 100%;
+}
+
+/* Celular (inclusive navegador interno do Instagram): nunca deixar um
+   bloco largo empurrar a página para o formato desktop com zoom para
+   fora. O layout de aplicativo aprovado é o de uma coluna; desktop
+   continua igual a partir de 768px. */
+@media (max-width: 767px) {
+  body {
+    overflow-x: clip;
+  }
+
+  main,
+  header,
+  footer,
+  section {
+    max-width: 100%;
+  }
+
+  img,
+  video {
+    height: auto;
+  }
 }
 
 .font-display {
