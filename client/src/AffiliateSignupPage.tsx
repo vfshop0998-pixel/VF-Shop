@@ -1,10 +1,10 @@
 import { useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Check, LayoutGrid, Send } from "lucide-react";
 import { api } from "./api";
 import { actionFields } from "./fields";
 import type { Actions } from "../../server/src/actions";
-import { Footer, Logo } from "./lib";
+import { Footer, Logo, fmtBRL } from "./lib";
 import { useLocale } from "./i18n";
 
 const FIELDS = actionFields<typeof Actions>();
@@ -26,6 +26,22 @@ export function AffiliateSignupPage() {
   const [whatsapp, setWhatsapp] = useState("");
   const [email, setEmail] = useState("");
   const [sent, setSent] = useState(false);
+  const store = useQuery({
+    queryKey: ["store"],
+    queryFn: () => api.getStore({ refCode: "" }),
+  });
+  const commissionPercent = store.data?.settings.defaultCommissionPercent ?? 30;
+  const feePercent = store.data?.settings.feePercent ?? 5;
+  const brushPriceCents = store.data?.settings.priceCents ?? 12990;
+  const saleWithCouponCents = Math.round(brushPriceCents * 0.9);
+  const commissionWithCouponCents = Math.round(
+    (saleWithCouponCents * commissionPercent) / 100,
+  );
+  const feeWithCouponCents = Math.round((saleWithCouponCents * feePercent) / 100);
+  const gainWithCouponCents = Math.max(
+    0,
+    commissionWithCouponCents - feeWithCouponCents,
+  );
   const signup = useMutation({
     mutationFn: () =>
       api.registerAffiliate({ name, whatsapp, email }),
@@ -66,6 +82,19 @@ export function AffiliateSignupPage() {
       <main className="mx-auto max-w-3xl px-4 pb-10 pt-5">
         <h1 className="font-display text-2xl font-black">{t("aff.signupTitle")}</h1>
         <p className="mt-1 text-[15px] text-[var(--dim)]">{t("aff.signupSubtitle")}</p>
+        <div className="mt-4 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm leading-relaxed text-emerald-900">
+          <p className="font-display font-extrabold">
+            {t("aff.signupCommission", { p: commissionPercent, f: feePercent })}
+          </p>
+          <p className="mt-1">
+            {t("aff.signupNetExample", {
+              price: fmtBRL(brushPriceCents),
+              gain: fmtBRL(gainWithCouponCents),
+              comm: fmtBRL(commissionWithCouponCents),
+              fee: fmtBRL(feeWithCouponCents),
+            })}
+          </p>
+        </div>
 
         {sent ? (
           <div className="mt-6 rounded-2xl bg-[var(--surface)] p-6 text-center shadow-sm">

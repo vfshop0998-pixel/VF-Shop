@@ -85,7 +85,7 @@ CREATE TABLE IF NOT EXISTS affiliates (
   name text NOT NULL,
   email text NOT NULL DEFAULT '',
   whatsapp text NOT NULL DEFAULT '',
-  commission_percent integer NOT NULL DEFAULT 10,
+  commission_percent integer NOT NULL DEFAULT 30,
   clicks integer NOT NULL DEFAULT 0,
   active integer NOT NULL DEFAULT 1,
   approved integer NOT NULL DEFAULT 0,

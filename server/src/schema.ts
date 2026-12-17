@@ -62,7 +62,7 @@ export const affiliates = pgTable("affiliates", {
   name: text("name").notNull(),
   email: text("email").notNull().default(""),
   whatsapp: text("whatsapp").notNull().default(""),
-  commissionPercent: integer("commission_percent").notNull().default(10),
+  commissionPercent: integer("commission_percent").notNull().default(30),
   clicks: integer("clicks").notNull().default(0),
   active: integer("active").notNull().default(1),
   // Cadastro público de afiliado: quem se cadastra sozinho em

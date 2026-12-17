@@ -420,11 +420,12 @@ export function VitrinePage({ settings }: { settings: Settings }) {
                         <p className="mt-auto flex items-start gap-1.5 px-3 pb-3 text-xs font-semibold text-emerald-700">
                           <PiggyBank size={14} className="mt-0.5 shrink-0" />
                           {dt("vitrine.gainLine", {
-                            gain: fmtBRL(p.economics.gainCents),
+                            gain: fmtBRL(p.economics.gainWithCouponCents),
+                            sale: fmtBRL(p.economics.saleWithCouponCents),
                             p: p.economics.commissionPercent,
-                            comm: fmtBRL(p.economics.commissionCents),
+                            comm: fmtBRL(p.economics.commissionWithCouponCents),
                             f: p.economics.feePercent,
-                            fee: fmtBRL(p.economics.feeCents),
+                            fee: fmtBRL(p.economics.feeWithCouponCents),
                           })}
                         </p>
                       )}

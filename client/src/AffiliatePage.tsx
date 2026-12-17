@@ -184,6 +184,16 @@ function AffiliateProductEditor({
   const fee = Math.round((salePrice * feePct) / 100);
   const markup = salePrice - product.basePriceCents;
   const gain = Math.max(0, markup + commission - fee);
+  const saleWithCoupon = Math.round(salePrice * 0.9);
+  const commissionWithCoupon =
+    product.commissionType === "fixed" && product.commissionValue > 0
+      ? product.commissionValue
+      : Math.round((saleWithCoupon * commPct) / 100);
+  const feeWithCoupon = Math.round((saleWithCoupon * feePct) / 100);
+  const gainWithCoupon = Math.max(
+    0,
+    markup + commissionWithCoupon - feeWithCoupon,
+  );
 
   const link =
     product.slug === "escova"
@@ -510,14 +520,22 @@ function AffiliateProductEditor({
             <strong>− {fmtBRL(fee)}</strong>
           </li>
           <li className="flex justify-between gap-3 border-t border-[var(--border)] pt-2 text-base text-emerald-700">
-            <span className="font-bold">Seu ganho líquido por venda</span>
+            <span className="font-bold">Seu ganho líquido sem cupom</span>
             <strong>{fmtBRL(gain)}</strong>
+          </li>
+          <li className="flex justify-between gap-3 rounded-xl bg-emerald-50 px-3 py-2 text-emerald-800">
+            <span>
+              Com cupom de 10% para a cliente ({fmtBRL(saleWithCoupon)}):
+              ganho líquido estimado
+            </span>
+            <strong>{fmtBRL(gainWithCoupon)}</strong>
           </li>
         </ul>
         <p className="mt-2 rounded-xl bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">
           Como funciona: o cliente compra pelo seu link, a loja cuida do
           pagamento e do envio, e o seu ganho (adicional + comissão −
-          taxa) fica registrado aqui no painel para o dono te pagar.
+          taxa, sobre o valor já com cupom/desconto) fica registrado aqui
+          no painel para o dono te pagar.
         </p>
       </div>
 
@@ -930,6 +948,12 @@ function AffiliateImportEditor({
   const commission = Math.round((salePrice * commissionPercent) / 100);
   const fee = Math.round((salePrice * feePercent) / 100);
   const gain = Math.max(0, commission - fee);
+  const saleWithCoupon = Math.round(salePrice * 0.9);
+  const gainWithCoupon = Math.max(
+    0,
+    Math.round((saleWithCoupon * commissionPercent) / 100) -
+      Math.round((saleWithCoupon * feePercent) / 100),
+  );
 
   const link = `#/produto/${product.slug}?ref=${code}`;
 
@@ -1264,6 +1288,9 @@ function AffiliateImportEditor({
           </li>
           <li className="text-emerald-700">
             {t("aff.importEconomicsGain", { v: fmtBRL(gain) })}
+          </li>
+          <li className="font-semibold text-emerald-700">
+            {t("aff.importEconomicsGainCoupon", { v: fmtBRL(gainWithCoupon) })}
           </li>
         </ul>
       </div>
@@ -2434,7 +2461,7 @@ export function AffiliatePage({ initialCode }: { initialCode: string }) {
     return !q || normText(p.title).includes(q);
   });
 
-  const gainOf = (p: AffiliateProduct) => p.economics.gainCents;
+  const gainOf = (p: AffiliateProduct) => p.economics.gainWithCouponCents;
 
   return (
     <div className="min-h-screen bg-[var(--bg)]">
@@ -2666,7 +2693,8 @@ export function AffiliatePage({ initialCode }: { initialCode: string }) {
               </div>
               <p className="mt-2 text-xs font-semibold text-[var(--dim)]">
                 Comissão de {aff.commissionPercent}% · taxa de {aff.feePercent}%
-                · {aff.clicks} cliques no seu link
+                · ganho líquido = adicional + comissão − taxa, sobre o valor
+                já com cupom/desconto · {aff.clicks} cliques no seu link
               </p>
             </div>
 
@@ -3031,7 +3059,7 @@ export function AffiliatePage({ initialCode }: { initialCode: string }) {
                             {fmtBRL(gainOf(p))}
                           </p>
                           <p className="text-xs font-semibold text-[var(--dim)]">
-                            por venda
+                            líquido estimado com cupom de 10%
                             {p.economics.commissionPercent > 0
                               ? ` · comissão ${p.economics.commissionPercent}%`
                               : ""}
@@ -3194,7 +3222,7 @@ export function AffiliatePage({ initialCode }: { initialCode: string }) {
                       </div>
                       <div>
                         <dt className="text-[11px] font-extrabold uppercase tracking-wide text-[var(--dim)]">
-                          Seu ganho por venda
+                          Ganho líquido c/ cupom 10%
                         </dt>
                         <dd className="font-display font-black text-emerald-700">
                           {fmtBRL(gainOf(p))}

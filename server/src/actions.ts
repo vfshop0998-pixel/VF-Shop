@@ -481,6 +481,10 @@ const settingsSchema = z.object({
   // (pedido do dono em 2026-12-16): migra uma única vez e depois
   // respeita qualquer edição futura no Admin.
   offerCountdown30Migrated: z.boolean().default(false),
+  // Marcador interno da correção de 2026-12-17: comissão padrão dos
+  // afiliados/parcerias em 30% para existentes e futuros. Depois da
+  // migração única, edição futura no Admin manda.
+  affiliateCommission30Migrated: z.boolean().default(false),
   // Mensagens prontas de WhatsApp (Admin > WhatsApp / Atendimento).
   // Os modelos NÃO vão para o cliente público (ver getStore); só a
   // mensagem de boas-vindas do botão de suporte é pública.
@@ -704,6 +708,7 @@ const DEFAULT_SETTINGS: StoreSettings = {
   cjNewSeedVersion: 0,
   cjReviewsLastAutoImportAt: 0,
   offerCountdown30Migrated: false,
+  affiliateCommission30Migrated: false,
   whatsappTemplates: DEFAULT_WHATSAPP_TEMPLATES.map((t) => ({ ...t })),
   whatsappWelcomeMessage: DEFAULT_WHATSAPP_WELCOME,
   affiliateCustomerAccessEnabled: true,
@@ -741,7 +746,7 @@ const DEFAULT_SETTINGS: StoreSettings = {
     cj: { ...EMPTY_SUPPLIER },
     dropi: { ...EMPTY_SUPPLIER },
   },
-  defaultCommissionPercent: 10,
+  defaultCommissionPercent: 30,
 };
 
 // Cupons do esquema cadastro/aplicativo: sempre presentes na lista de
@@ -880,6 +885,23 @@ async function loadSettings(ctx: Ctx): Promise<StoreSettings> {
     }
     if (typeof merged.defaultCommissionPercent !== "number") {
       merged.defaultCommissionPercent = DEFAULT_SETTINGS.defaultCommissionPercent;
+    }
+    // Correção autorizada em 2026-12-17: a comissão padrão prometida
+    // às criadoras/afiliados é 30%. Configuração antiga salva no Neon
+    // (10% ou outro valor anterior à correção) migra uma única vez:
+    // padrão vira 30% e todos os afiliados existentes passam a 30%.
+    // Comissão própria definida num produto continua vencendo a geral
+    // naquele produto. Depois do marcador, o Admin pode mudar de novo.
+    if (!parsed.affiliateCommission30Migrated) {
+      merged.defaultCommissionPercent = 30;
+      merged.affiliateCommission30Migrated = true;
+      await db
+        .update(schema.affiliates)
+        .set({ commissionPercent: 30 });
+      await db
+        .update(schema.settings)
+        .set({ data: JSON.stringify(merged) })
+        .where(eq(schema.settings.id, 1));
     }
     // O PayPal nasce em produção ("live"): valores ausentes ou inválidos
     // viram "live". E configurações antigas ainda em "sandbox" (o padrão
@@ -2049,7 +2071,8 @@ async function createPayment(
 // Response shapes
 // ---------------------------------------------------------------------------
 
-const publicSettings = settingsSchema.omit({ whatsappTemplates: true, affiliateCustomerAccessEnabled: true, affiliateCustomerMsgPending: true, affiliateCustomerMsgLead: true, emailRemarketing: true }).extend({
+const publicSettings = settingsSchema.omit({ whatsappTemplates: true, affiliateCustomerAccessEnabled: true, affiliateCustomerMsgPending: true, affiliateCustomerMsgLead: true, emailRemarketing: true, affiliateCommission30Migrated: true }).extend({
+  defaultCommissionPercent: z.number(),
   mpConfigured: z.boolean(),
   paypalConfigured: z.boolean(),
   brGateway: z.enum(["mercadopago", "appmax"]),
@@ -2969,7 +2992,39 @@ function affiliateEconomics(opts: {
   const markupCents = opts.saleCents - opts.baseCents;
   const gainCents = Math.max(0, markupCents + commissionCents - feeCents);
   const ownerProfitCents = opts.saleCents - feeCents - gainCents;
-  return { commissionCents, feeCents, markupCents, gainCents, ownerProfitCents };
+  // Estimativa honesta com cupom típico de 10% (cupom próprio da
+  // criadora/afiliado): comissão e taxa incidem sobre o valor já com
+  // desconto, igual ao pedido. É este líquido que deve ser prometido,
+  // nunca a comissão bruta sem cupom/taxa.
+  const typicalCouponPercent = 10;
+  const saleWithCouponCents = Math.round(
+    (opts.saleCents * (100 - typicalCouponPercent)) / 100,
+  );
+  const commissionWithCouponCents =
+    opts.productCommission && opts.productCommission.value > 0
+      ? opts.productCommission.type === "fixed"
+        ? opts.productCommission.value
+        : Math.round((saleWithCouponCents * opts.productCommission.value) / 100)
+      : Math.round((saleWithCouponCents * opts.commissionPercent) / 100);
+  const feeWithCouponCents = Math.round(
+    (saleWithCouponCents * opts.feePercent) / 100,
+  );
+  const gainWithCouponCents = Math.max(
+    0,
+    markupCents + commissionWithCouponCents - feeWithCouponCents,
+  );
+  return {
+    commissionCents,
+    feeCents,
+    markupCents,
+    gainCents,
+    ownerProfitCents,
+    typicalCouponPercent,
+    saleWithCouponCents,
+    commissionWithCouponCents,
+    feeWithCouponCents,
+    gainWithCouponCents,
+  };
 }
 
 /**
@@ -3004,6 +3059,11 @@ const economicsShape = z.object({
   markupCents: z.number(),
   gainCents: z.number(),
   ownerProfitCents: z.number(),
+  typicalCouponPercent: z.number(),
+  saleWithCouponCents: z.number(),
+  commissionWithCouponCents: z.number(),
+  feeWithCouponCents: z.number(),
+  gainWithCouponCents: z.number(),
 });
 
 /** Produto vendável da loja: a escova (settings) + produtos da vitrine. */
@@ -9143,7 +9203,6 @@ export const Actions = {
         paypalSecret: _ppSecret,
         paypalEnv: _ppEnv,
         suppliers: _suppliers,
-        defaultCommissionPercent: _commission,
         emailEnabled: _emailEnabled,
         emailFrom: _emailFrom,
         emailSmtpHost: _emailHost,
@@ -9155,6 +9214,7 @@ export const Actions = {
         affiliateCustomerMsgPending: _affCustMsgP,
         affiliateCustomerMsgLead: _affCustMsgL,
         emailRemarketing: _emailRemarketing,
+        affiliateCommission30Migrated: _commission30Migrated,
         appmaxEnabled: _amEnabled,
         appmaxClientId: _amClientId,
         appmaxClientSecret: _amSecret,
@@ -9167,14 +9227,13 @@ export const Actions = {
       void _ppSecret;
       void _ppEnv;
       void _suppliers;
-      void _commission;
       void _emailEnabled;
       void _emailFrom;
       void _emailHost;
       void _emailPort;
       void _emailUser;
       void _emailPass;
-      void _whatsappTemplates; void _affCustEnabled; void _affCustMsgP; void _affCustMsgL; void _emailRemarketing;
+      void _whatsappTemplates; void _affCustEnabled; void _affCustMsgP; void _affCustMsgL; void _emailRemarketing; void _commission30Migrated;
       void _amEnabled; void _amClientId; void _amSecret; void _amWebhook;
       // Personalização do afiliado (oferta/ledzinho/botões dele):
       // só com ref válido de afiliado aprovado; sem edição dele,
@@ -10640,7 +10699,13 @@ export const Actions = {
             ),
           },
         },
-        defaultCommissionPercent: args.settings.defaultCommissionPercent,
+        // Comissão e taxa só são editáveis em Admin > Afiliados.
+        // Salvar Configurações nunca sobrescreve os dois valores.
+        defaultCommissionPercent: s.defaultCommissionPercent,
+        feePercent: s.feePercent,
+        affiliateCommission30Migrated:
+          s.affiliateCommission30Migrated === true ||
+          args.settings.affiliateCommission30Migrated === true,
         // Marcador do cadastro em massa nunca regride ao salvar no
         // Admin (cliente antigo sem o campo não pode ressuscitar
         // produto que o dono apagou).
@@ -10666,18 +10731,6 @@ export const Actions = {
           args.settings.whatsappWelcomeMessage?.trim() || s.whatsappWelcomeMessage,
       };
       await saveSettings(ctx, next);
-      // Comissão geral: trocar a porcentagem aqui vale para TODOS os
-      // afiliados já cadastrados (antes ela só valia para cadastro
-      // novo e parecia que a troca "não pegava" — pedido do Flavio
-      // em 2026-12-15, ao tentar mudar para 30%). Comissão própria
-      // por produto, quando definida no produto, continua vencendo
-      // a geral naquele produto.
-      if (next.defaultCommissionPercent !== s.defaultCommissionPercent) {
-        const db = ctx.db<typeof schema>();
-        await db
-          .update(schema.affiliates)
-          .set({ commissionPercent: next.defaultCommissionPercent });
-      }
       ctx.invalidateQueries();
       return { ok: true as const };
     },
@@ -13468,6 +13521,7 @@ export const Actions = {
     response: z.object({
       affiliates: z.array(affiliateAdminShape),
       defaultCommissionPercent: z.number(),
+      feePercent: z.number(),
       customerAccessLog: z.array(z.object({
         affiliateCode: z.string(), customerRef: z.string(), action: z.string(), createdAt: z.string(),
       })),
@@ -13505,7 +13559,7 @@ export const Actions = {
       >();
       for (const o of orderRows) {
         if (!o.affiliateCode) continue;
-        const pct = commissionByCode.get(o.affiliateCode) ?? 10;
+        const pct = commissionByCode.get(o.affiliateCode) ?? s.defaultCommissionPercent;
         const gain = affiliateGainOf(o, pct);
         const cur = stats.get(o.affiliateCode) ?? {
           count: 0,
@@ -13553,6 +13607,7 @@ export const Actions = {
       return {
         affiliates: affs.map(toAdmin),
         defaultCommissionPercent: s.defaultCommissionPercent,
+        feePercent: s.feePercent,
         customerAccessLog: logRows.map((l) => ({
           affiliateCode: l.affiliateCode, customerRef: l.customerRef,
           action: l.action, createdAt: l.createdAt.toISOString(),
@@ -13877,17 +13932,25 @@ export const Actions = {
     request: z.object({
       pin: z.string().min(1).max(40),
       percent: z.number().int().min(0).max(90),
+      feePercent: z.number().min(0).max(90).optional(),
       applyToAll: z.boolean().default(true),
     }),
     response: z.object({
       ok: z.literal(true),
       percent: z.number(),
+      feePercent: z.number(),
       updatedAffiliates: z.number(),
     }),
     async handler(ctx, args) {
       const s = await loadSettings(ctx);
       assertAdmin(s, args.pin);
-      await saveSettings(ctx, { ...s, defaultCommissionPercent: args.percent });
+      const feePercent = args.feePercent ?? s.feePercent;
+      await saveSettings(ctx, {
+        ...s,
+        defaultCommissionPercent: args.percent,
+        feePercent,
+        affiliateCommission30Migrated: true,
+      });
       let updatedAffiliates = 0;
       if (args.applyToAll) {
         const db = ctx.db<typeof schema>();
@@ -13900,7 +13963,7 @@ export const Actions = {
         }
       }
       ctx.invalidateQueries();
-      return { ok: true as const, percent: args.percent, updatedAffiliates };
+      return { ok: true as const, percent: args.percent, feePercent, updatedAffiliates };
     },
   }),
 

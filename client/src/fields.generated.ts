@@ -791,6 +791,9 @@ export const FIELDS = {
       "offerCountdown30Migrated": {
         "name": "offerCountdown30Migrated"
       },
+      "affiliateCommission30Migrated": {
+        "name": "affiliateCommission30Migrated"
+      },
       "whatsappTemplates": {
         "id": {
           "name": "id",
@@ -2395,6 +2398,13 @@ export const FIELDS = {
       "type": "number",
       "step": 1,
       "required": true,
+      "min": 0,
+      "max": 90
+    },
+    "feePercent": {
+      "name": "feePercent",
+      "type": "number",
+      "step": "any",
       "min": 0,
       "max": 90
     },

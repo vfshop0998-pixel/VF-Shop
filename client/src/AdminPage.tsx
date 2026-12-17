@@ -1925,25 +1925,13 @@ function SettingsForm({ pin, initial }: { pin: string; initial: AdminSettings })
             );
           })}
         </div>
-        <div className="mt-5 max-w-[260px]">
-          <label htmlFor="s-commission" className={labelCls}>
-            {t("admin.defaultCommission")}
-          </label>
-          <input {...FIELDS.updateSettings.settings.defaultCommissionPercent} id="s-commission" type="number" value={s.defaultCommissionPercent} onChange={(e) => set("defaultCommissionPercent", Number(e.target.value))} className={inputCls} />
-          <p className="mt-1 text-xs text-[var(--dim)]">
-            {t("admin.defaultCommissionNote")}
-          </p>
-        </div>
-        <div className="mt-5 max-w-[260px]">
-          <label htmlFor="s-fee" className={labelCls}>
-            Taxa descontada das vendas de afiliados (%)
-          </label>
-          <input {...FIELDS.updateSettings.settings.feePercent} id="s-fee" type="number" value={s.feePercent} onChange={(e) => set("feePercent", Number(e.target.value))} className={inputCls} />
-          <p className="mt-1 text-xs text-[var(--dim)]">
-            Em cada venda de afiliado: ele ganha o adicional de preço dele +
-            a comissão dele − esta taxa. O seu lucro (preço base − comissão)
-            aparece no painel Visão geral, em “Lucro do dono (afiliados)”, e
-            a conta completa de cada produto aparece no painel do afiliado.
+        <div className="mt-5 rounded-xl bg-[var(--space-surface-alt)] px-4 py-3 text-sm leading-relaxed">
+          <p className="font-display font-extrabold">Comissão e taxa dos afiliados</p>
+          <p className="mt-1 text-[var(--dim)]">
+            Comissão geral atual: <strong>{s.defaultCommissionPercent}%</strong> ·
+            taxa atual: <strong>{s.feePercent}%</strong>. Para mudar, use
+            <strong> Admin &gt; Afiliados &gt; Comissão e taxa dos afiliados</strong> —
+            é o único lugar editável, para não ter dois valores diferentes.
           </p>
         </div>
       </section>
@@ -3540,17 +3528,23 @@ function AffiliatesPanel({ pin }: { pin: string }) {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [whatsapp, setWhatsapp] = useState("");
-  const [commission, setCommission] = useState(10);
+  const [commission, setCommission] = useState(30);
   const [active, setActive] = useState(true);
   const [msg, setMsg] = useState("");
   const [generalCommission, setGeneralCommission] = useState<number | null>(null);
+  const [generalFee, setGeneralFee] = useState<number | null>(null);
   const [generalMsg, setGeneralMsg] = useState("");
   const saveGeneral = useMutation({
     mutationFn: async (percent: number) =>
-      api.setAffiliateCommission({ pin, percent, applyToAll: true }),
+      api.setAffiliateCommission({
+        pin,
+        percent,
+        feePercent: Math.min(90, Math.max(0, generalFee ?? list.data?.feePercent ?? 5)),
+        applyToAll: true,
+      }),
     onSuccess: (r) => {
       setGeneralMsg(
-        `Comissão de ${r.percent}% salva e aplicada a ${r.updatedAffiliates} afiliado(s). As próximas vendas e o painel de cada afiliado já usam ${r.percent}%.`,
+        `Comissão de ${r.percent}% e taxa de ${r.feePercent}% salvas. Comissão aplicada a ${r.updatedAffiliates} afiliado(s) e aos próximos cadastros.`,
       );
       void queryClient.invalidateQueries({ queryKey: ["admin-affiliates"] });
     },
@@ -3563,7 +3557,7 @@ function AffiliatesPanel({ pin }: { pin: string }) {
     setName("");
     setEmail("");
     setWhatsapp("");
-    setCommission(10);
+    setCommission(list.data?.defaultCommissionPercent ?? 30);
     setActive(true);
   };
   const save = useMutation({
@@ -3625,14 +3619,17 @@ function AffiliatesPanel({ pin }: { pin: string }) {
     <div className="space-y-4">
       <WithdrawalsAdminPanel pin={pin} />
       <section className={sectionCls}>
-        <h2 className={h2Cls}>Comissão dos afiliados</h2>
+        <h2 className={h2Cls}>Comissão e taxa dos afiliados</h2>
         <p className="mt-1 text-sm text-[var(--dim)]">
-          Digite a porcentagem (ex.: 30) e toque em salvar: ela vale para
-          todos os afiliados já cadastrados e para os próximos, no cálculo
-          das vendas e no painel de cada um. Se um produto tiver comissão
-          própria definida nele, aquela vence a geral só naquele produto.
-          Para uma comissão diferente para um afiliado só, use o botão
-          Editar na lista abaixo.
+          Este é o único lugar para mudar comissão e taxa. A comissão
+          vale para todos os afiliados já cadastrados e para os próximos.
+          Comissão e taxa são calculadas sobre o valor já com cupom/desconto;
+          o ganho líquido do afiliado é adicional de preço + comissão − taxa.
+          Exemplo na escova de R$ 129,90 com cupom de 10%: comissão de 30%
+          sobre R$ 116,91 = R$ 35,07; com taxa de 5% (−R$ 5,85), o ganho
+          líquido é R$ 29,22 por venda. Se um produto tiver comissão própria
+          definida nele, aquela vence a geral só naquele produto. Para uma
+          comissão diferente para um afiliado só, use o botão Editar abaixo.
         </p>
         <div className="mt-4 flex flex-wrap items-end gap-3">
           <div>
@@ -3645,8 +3642,24 @@ function AffiliatesPanel({ pin }: { pin: string }) {
               min={0}
               max={90}
               inputMode="numeric"
-              value={generalCommission ?? list.data?.defaultCommissionPercent ?? 10}
+              value={generalCommission ?? list.data?.defaultCommissionPercent ?? 30}
               onChange={(e) => setGeneralCommission(Number(e.target.value))}
+              className={`${inputCls} max-w-[140px]`}
+            />
+          </div>
+          <div>
+            <label htmlFor="af-general-fee" className={labelCls}>
+              Taxa descontada do ganho (%)
+            </label>
+            <input
+              id="af-general-fee"
+              type="number"
+              min={0}
+              max={90}
+              step="0.1"
+              inputMode="decimal"
+              value={generalFee ?? list.data?.feePercent ?? 5}
+              onChange={(e) => setGeneralFee(Number(e.target.value))}
               className={`${inputCls} max-w-[140px]`}
             />
           </div>
@@ -3655,12 +3668,12 @@ function AffiliatesPanel({ pin }: { pin: string }) {
             disabled={saveGeneral.isPending}
             onClick={() =>
               saveGeneral.mutate(
-                Math.min(90, Math.max(0, Math.round(generalCommission ?? list.data?.defaultCommissionPercent ?? 10))),
+                Math.min(90, Math.max(0, Math.round(generalCommission ?? list.data?.defaultCommissionPercent ?? 30))),
               )
             }
             className="font-display flex min-h-11 items-center gap-2 rounded-full bg-[var(--accent)] px-5 font-extrabold text-white disabled:opacity-50"
           >
-            <Check size={17} /> Salvar comissão para todos
+            <Check size={17} /> Salvar comissão e taxa para todos
           </button>
         </div>
         {generalMsg && (
