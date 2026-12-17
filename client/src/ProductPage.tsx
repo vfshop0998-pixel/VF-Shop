@@ -30,9 +30,9 @@ import {
   tierPercentFor,
     type Review,
   type Settings,
-  withNoTranslate, buyButtonLabel, buyButtonStyle } from "./lib";
+  withNoTranslate, buyButtonLabel, buyButtonStyle, KitSelector, ColorSwatch } from "./lib";
 import { ReviewsSection, StoryBubble } from "./StorePage";
-import { translate, useLocale } from "./i18n";
+import { useLocale } from "./i18n";
 
 function go(hash: string) {
   window.location.hash = hash;
@@ -656,7 +656,7 @@ export function ProductPage({
                                 {o.photo ? (
                                   <img src={resolveMedia(o.photo)} alt="" className="h-6 w-6 rounded-full object-cover" loading="lazy" />
                                 ) : null}
-                                {o.label}
+                                <ColorSwatch label={o.label} />{o.label}
                                 {o.priceDeltaCents > 0 && (
                                   <span className="text-xs font-semibold">+ {money(o.priceDeltaCents)}</span>
                                 )}
@@ -669,48 +669,8 @@ export function ProductPage({
                   </div>
                 )}
 
-                {/* Desconto por quantidade em cartões, igual ao da escova. */}
-                {tiers.some((t) => t.percent > 0) && (
-                  <div className="mt-4" role="group" aria-label={tr("store.qtyGroupAria")}>
-                    <p className="text-sm font-semibold">{tr("store.tierTitle")}</p>
-                    <div className="mt-2 grid grid-cols-3 gap-2">
-                      {tiers.map((t) => {
-                        const unit = Math.round(unitPrice * (1 - t.percent / 100));
-                        const selected = activeTier.minQty === t.minQty;
-                        return (
-                          <button
-                            key={t.minQty}
-                            type="button"
-                            onClick={() => setQty(t.minQty)}
-                            aria-pressed={selected}
-                            aria-label={translate(locale, t.percent > 0 ? "store.tierAriaDiscount" : "store.tierAria", {
-                              n: t.minQty,
-                              u: translate(locale, t.minQty === 1 ? "store.unit" : "store.units"),
-                              p: t.percent,
-                            })}
-                            className={`relative rounded-xl border-2 px-2 py-2.5 text-center ${
-                              selected
-                                ? "border-[var(--accent)] bg-[var(--accent)]/5"
-                                : "border-[var(--border)]"
-                            }`}
-                          >
-                            {t.percent > 0 && (
-                              <span className="absolute -top-2.5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-emerald-600 px-2 py-0.5 text-[11px] font-black text-white">
-                                −{t.percent}%
-                              </span>
-                            )}
-                            <span className="font-display block text-sm font-extrabold">
-                              {t.minQty} {translate(locale, t.minQty === 1 ? "store.unit" : "store.units")}
-                            </span>
-                            <span className="block text-[13px] text-[var(--dim)]">
-                              {translate(locale, "store.perUnit", { v: money(unit) })}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
+                {/* Kits em quadradinhos estilo Velo, componente único. */}
+                <KitSelector tiers={tiers} unitPriceCents={unitPrice} activeMinQty={activeTier.minQty} onSelect={setQty} money={money} locale={locale} />
 
                 <div className="mt-4 flex items-center gap-3">
                   <span className="text-sm font-semibold">{tr("store.quantity")}</span>

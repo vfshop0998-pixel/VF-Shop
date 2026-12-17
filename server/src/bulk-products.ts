@@ -26,7 +26,7 @@ export type BulkProduct = {
   photos: string[];
   beforeAfter: { before: string; after: string } | null;
 };
-export const BULK_CATALOG_VERSION = 3;
+export const BULK_CATALOG_VERSION = 4;
 export const BULK_PRODUCTS: BulkProduct[] = [
  {
   "beforeAfter": {
@@ -2035,4 +2035,37 @@ export const DUPLICATE_PRODUCTS_TO_UNPUBLISH: Array<{
     slug: "scrubro-9-in-1-electric-cleaning-brush",
     titleIncludes: "Electric Cleaning Brush",
   },
+];
+
+// Correções de cor da versão 4 (2026-12-17, pedido do Flavio): a cor
+// padrão/opções de vários produtos não combinavam com a foto da
+// vitrine (ex.: cortador "Preto" com foto branca e verde; tapete de
+// yoga laranja sem opção laranja). Auditoria visual da foto de capa
+// de cada produto: a primeira opção passa a ser a cor da foto e
+// rótulo sem confirmação sai em vez de inventar cor. A migração só
+// troca quando o banco ainda guarda exatamente os rótulos semeados
+// (`from`); edição do dono nunca é sobrescrita.
+export const BULK_COLOR_FIXES: Array<{ slug: string; from: string[]; to: string[] }> = [
+  { slug: "cortador-de-legumes-multifuncional-com-recipiente", from: ["Preto", "Verde"], to: ["Branco e verde"] },
+  { slug: "relogio-inteligente-smartwatch-monitoramento-atividades", from: ["Preto", "Branco"], to: ["Branco", "Preto"] },
+  { slug: "suporte-articulado-celular-tablet-para-mesa", from: ["Branco", "Preto"], to: ["Preto", "Branco"] },
+  { slug: "organizador-dobravel-para-guarda-roupa", from: ["Cinza", "Azul"], to: ["Azul", "Cinza"] },
+  { slug: "jogo-de-lencol-de-microfibra-casal", from: ["Cinza", "Azul"], to: ["Azul", "Cinza"] },
+  { slug: "mop-giratorio-com-balde-e-centrifuga", from: ["Azul", "Cinza"], to: ["Verde-água", "Cinza"] },
+  { slug: "escova-removedora-de-pelos-para-pets", from: ["Azul", "Rosa"], to: ["Rosa", "Azul"] },
+  { slug: "coleira-peitoral-ajustavel-para-cachorro", from: ["Preto", "Vermelho"], to: ["Verde", "Vermelho"] },
+  { slug: "brinquedo-interativo-giratorio-para-gatos", from: ["Azul", "Rosa"], to: ["Verde-água", "Azul", "Rosa"] },
+  { slug: "massageador-facial-eletrico-recarregavel", from: ["Branco", "Preto"], to: ["Branco e dourado", "Preto"] },
+  { slug: "touca-cetim-dormir", from: ["Preto", "Rosa", "Roxo"], to: ["Roxo", "Preto", "Rosa"] },
+  { slug: "espelho-maquiagem-led-recarregavel", from: ["Branco", "Rosa"], to: ["Rosa", "Branco"] },
+  { slug: "aparador-eletrico-sobrancelha-pelos-faciais", from: ["Branco e rosé", "Preto"], to: ["Rosé", "Preto"] },
+  { slug: "necessaire-organizadora-maquiagem-viagem", from: ["Preto", "Rosa", "Bege"], to: ["Cinza", "Preto", "Rosa", "Bege"] },
+  { slug: "fita-vedacao-autoadesiva-portas-janelas", from: ["Branco", "Preto", "Cinza"], to: ["Cinza", "Branco", "Preto"] },
+  { slug: "garrafa-squeeze-marcador-hidratacao", from: ["Rosa", "Azul", "Verde", "Preto"], to: ["Azul e roxo", "Rosa", "Azul", "Verde", "Preto"] },
+  { slug: "tapete-yoga-antiderrapante", from: ["Preto", "Azul", "Rosa", "Roxo"], to: ["Laranja", "Preto", "Azul", "Rosa", "Roxo"] },
+  { slug: "mochila-impermeavel-academia-viagem", from: ["Preto", "Cinza", "Azul"], to: ["Cinza", "Preto", "Azul"] },
+  { slug: "lousa-magica-lcd-infantil", from: ["Azul", "Rosa", "Preto"], to: ["Rosa", "Azul", "Preto"] },
+  { slug: "garrafa-infantil-canudo-alca", from: ["Azul", "Rosa", "Amarelo", "Verde"], to: ["Rosa e azul", "Azul", "Rosa", "Amarelo", "Verde"] },
+  { slug: "ventilador-mesa-usb-silencioso", from: ["Branco", "Preto", "Azul"], to: ["Preto", "Branco", "Azul"] },
+  { slug: "dispenser-automatico-sabonete-liquido-sensor", from: ["Branco", "Preto"], to: ["Preto e prata", "Branco"] },
 ];

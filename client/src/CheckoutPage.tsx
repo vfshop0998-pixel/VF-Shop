@@ -33,6 +33,7 @@ resolveMedia,
 tierPercentFor,
 type Settings,
 withNoTranslate,
+KitSelector,
 } from "./lib";
 import { useLocale } from "./i18n";
 import { takeWelcomeCoupon } from "./WelcomePopup";
@@ -1126,35 +1127,8 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
                 </div>
               </div>
 
-              {/* Progressive quantity tiers (1 / 2 / 3 units) */}
-              <div className="mt-4 grid grid-cols-3 gap-2" role="group" aria-label={tr("store.qtyGroupAria")}>
-                {tiers.slice(0, 3).map((t) => {
-                  const unit = Math.round(settings.priceCents * (1 - t.percent / 100));
-                  const selected = activeTier.minQty === t.minQty;
-                  return (
-                    <button
-                      key={t.minQty}
-                      type="button"
-                      onClick={() => setQty(t.minQty)}
-                      aria-pressed={selected}
-                      aria-label={tr(t.percent > 0 ? "store.tierAriaDiscount" : "store.tierAria", { n: t.minQty, u: tr(t.minQty === 1 ? "store.unit" : "store.units"), p: t.percent })}
-                      className={`relative rounded-xl border-2 px-2 py-2 text-center ${
-                        selected ? "border-[var(--accent)] bg-[var(--accent)]/5" : "border-[var(--border)]"
-                      }`}
-                    >
-                      {t.percent > 0 && (
-                        <span className="absolute -top-2.5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-emerald-600 px-2 py-0.5 text-[11px] font-black text-white">
-                          −{t.percent}%
-                        </span>
-                      )}
-                      <span className="font-display block text-[13px] font-extrabold">
-                        {t.minQty} {tr(t.minQty === 1 ? "store.unit" : "store.units")}
-                      </span>
-                      <span className="block text-xs text-[var(--dim)]">{tr("store.perUnit", { v: money(unit) })}</span>
-                    </button>
-                  );
-                })}
-              </div>
+              {/* Kits em quadradinhos estilo Velo, componente único. */}
+              <KitSelector tiers={tiers} unitPriceCents={settings.priceCents} activeMinQty={activeTier.minQty} onSelect={setQty} money={money} locale={locale} />
 
               <div className="mt-4 flex gap-2">
                 <label htmlFor="coupon" className="sr-only">{tr("checkout.couponLabel")}</label>

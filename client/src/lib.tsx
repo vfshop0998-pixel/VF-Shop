@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ShieldCheck, Lock, BadgeCheck, Star, ChevronLeft, Truck, X, RotateCcw, Award, Zap, MoveHorizontal, Flame, Download } from "lucide-react";
+import { ShieldCheck, Lock, BadgeCheck, Star, ChevronLeft, Truck, X, RotateCcw, Award, Zap, MoveHorizontal, Flame, Download, Check } from "lucide-react";
 import { translate, useLocale, type Locale } from "./i18n";
 import {
   canInstallWithPrompt,
@@ -156,6 +156,138 @@ export function tierPercentFor(
     if (qty >= t.minQty && t.percent > best) best = t.percent;
   }
   return best;
+}
+
+
+/** Bolinha com a cor real da opção (PT/EN/ES), para o cliente ver a cor
+ *  do produto ao lado do nome — ex.: "Rosa" com bolinha rosa. Sem cor
+ *  conhecida no rótulo, não mostra bolinha (nunca inventa cor). */
+const COLOR_SWATCHES: Array<[RegExp, string]> = [
+  [/preto|black|negro/i, "#1f2937"],
+  [/branco|white|blanco|off-white|milky/i, "#ffffff"],
+  [/rosa|pink|rosé|rose/i, "#f9a8d4"],
+  [/vermelho|red|rojo|vinho|wine|brick/i, "#dc2626"],
+  [/azul|blue|royal|navy|celeste/i, "#2563eb"],
+  [/verde|green|jade|avocado|army/i, "#16a34a"],
+  [/amarelo|yellow|amarillo/i, "#facc15"],
+  [/laranja|orange|naranja|coral/i, "#f97316"],
+  [/roxo|purple|morado|taro/i, "#9333ea"],
+  [/cinza|gray|grey|silver|prata|inox/i, "#9ca3af"],
+  [/bege|beige|champagne|custard|apricot|khaki|camel|caramel/i, "#d6b48c"],
+  [/marrom|brown|coffee|café|amadeirado|bambu/i, "#92400e"],
+];
+export function colorSwatches(label: string): string[] {
+  const found: string[] = [];
+  for (const [re, hex] of COLOR_SWATCHES) {
+    if (re.test(label) && !found.includes(hex)) found.push(hex);
+    if (found.length >= 2) break;
+  }
+  return found;
+}
+export function ColorSwatch({ label }: { label: string }) {
+  const colors = colorSwatches(label);
+  if (colors.length === 0) return null;
+  return (
+    <span aria-hidden="true" className="flex shrink-0 -space-x-1">
+      {colors.map((c) => (
+        <span key={c} className="h-4 w-4 rounded-full border border-black/25 shadow-inner" style={{ backgroundColor: c }} />
+      ))}
+    </span>
+  );
+}
+
+/**
+ * Seletor de kits em quadradinhos (estilo Velo, nas cores da VF Shop):
+ * um cartão quadradinho por kit (1/2/3 unidades), lado a lado, com
+ * selo de desconto, total do kit, preço por unidade e economia.
+ * Componente único: escova, produto genérico e cópia do afiliado.
+ * Só muda a apresentação — a seleção continua chamando onSelect(minQty)
+ * e o preço grande/Pix/parcelas/checkout seguem como estavam.
+ */
+export function KitSelector({
+  tiers,
+  unitPriceCents,
+  activeMinQty,
+  onSelect,
+  money,
+  locale,
+}: {
+  tiers: ReadonlyArray<{ minQty: number; percent: number }>;
+  unitPriceCents: number;
+  activeMinQty: number;
+  onSelect: (minQty: number) => void;
+  money: (cents: number) => string;
+  locale: Locale;
+}) {
+  const shown = tiers.slice(0, 3);
+  if (!shown.some((t) => t.percent > 0) || unitPriceCents <= 0) return null;
+  const bestPercent = Math.max(...shown.map((t) => t.percent));
+  return (
+    <div className="mt-4" role="group" aria-label={translate(locale, "store.qtyGroupAria")}>
+      <p className="text-sm font-semibold">{translate(locale, "store.tierTitle")}</p>
+      <div className="mt-2.5 grid grid-cols-3 items-stretch gap-2">
+        {shown.map((t) => {
+          const unit = Math.round(unitPriceCents * (1 - t.percent / 100));
+          const total = unit * t.minQty;
+          const savings = unitPriceCents * t.minQty - total;
+          const selected = activeMinQty === t.minQty;
+          const isBest = t.percent > 0 && t.percent === bestPercent && t.minQty > 1;
+          return (
+            <button
+              key={t.minQty}
+              type="button"
+              onClick={() => onSelect(t.minQty)}
+              aria-pressed={selected}
+              aria-label={translate(locale, t.percent > 0 ? "store.tierAriaDiscount" : "store.tierAria", {
+                n: t.minQty,
+                u: translate(locale, t.minQty === 1 ? "store.unit" : "store.units"),
+                p: t.percent,
+              })}
+              className={`relative flex min-h-[118px] flex-col items-center justify-center rounded-2xl border-2 px-1.5 pb-2.5 pt-4 text-center transition ${
+                selected
+                  ? "border-[var(--accent)] bg-[var(--accent)]/10 shadow-sm"
+                  : "border-[var(--border)] bg-[var(--surface,#fff)]"
+              }`}
+            >
+              {t.percent > 0 && (
+                <span className="absolute -top-2.5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-emerald-600 px-2 py-0.5 text-[11px] font-black text-white">
+                  −{t.percent}%
+                </span>
+              )}
+              <span
+                aria-hidden="true"
+                className={`absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-full border-2 ${
+                  selected ? "border-[var(--accent)] bg-[var(--accent)] text-white" : "border-[var(--border)] text-transparent"
+                }`}
+              >
+                <Check size={12} strokeWidth={3.5} />
+              </span>
+              <span className="font-display text-lg font-black leading-tight">
+                {translate(locale, "store.kitTake", { n: t.minQty })}
+              </span>
+              <span className="text-[11px] font-semibold text-[var(--dim)]">
+                {t.minQty} {translate(locale, t.minQty === 1 ? "store.unit" : "store.units")}
+              </span>
+              <span className="font-display mt-1 text-[15px] font-extrabold leading-tight">{money(total)}</span>
+              <span className="text-[11px] text-[var(--dim)]">
+                {translate(locale, "store.perUnit", { v: money(unit) })}
+              </span>
+              {savings > 0 && (
+                <span className="mt-0.5 text-[11px] font-bold text-emerald-600">
+                  {translate(locale, "store.kitSave", { v: money(savings) })}
+                </span>
+              )}
+              {isBest && (
+                <span className="mt-1 rounded-full bg-[var(--accent)] px-1.5 py-px text-[10px] font-black uppercase tracking-wide text-white">
+                  {translate(locale, "store.kitBestDiscount")}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
 }
 
 export type StoreData = ApiResponse<typeof api, "getStore">;

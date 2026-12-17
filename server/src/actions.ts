@@ -28,7 +28,7 @@ import { and, desc, eq } from "drizzle-orm";
 import * as schema from "./schema";
 import { REVIEWS_143, REVIEWS_143_SENTINEL } from "./reviews143";
 import { REVIEW_TRANSLATIONS_EN } from "./reviews-en";
-import { BULK_PRODUCTS, BULK_CATALOG_VERSION, BULK_BEFORE_AFTER_FIXES, BULK_PHOTO_FIXES, DUPLICATE_PRODUCTS_TO_UNPUBLISH, type BulkProduct } from "./bulk-products";
+import { BULK_PRODUCTS, BULK_CATALOG_VERSION, BULK_BEFORE_AFTER_FIXES, BULK_PHOTO_FIXES, BULK_COLOR_FIXES, DUPLICATE_PRODUCTS_TO_UNPUBLISH, type BulkProduct } from "./bulk-products";
 import { CJ_PRODUCTS, CJ_CATALOG_VERSION, type CjProduct } from "./cj-products";
 import { CJ_SEASONAL_PRODUCTS, CJ_SEASONAL_VERSION } from "./cj-seasonal-products";
 import { CJ_NEW_PRODUCTS, CJ_NEW_VERSION } from "./cj-new-products";
@@ -8518,7 +8518,11 @@ function bulkSpecItems(specs: string[]): SpecItem[] {
   });
 }
 
+const COLOR_LABEL_RE = /preto|branco|rosa|vermelho|azul|verde|amarelo|laranja|roxo|cinza|bege|marrom|inox|prata|rosé|dourado|bambu/i;
 function bulkVariations(p: BulkProduct): Variation[] {
+  const fix = BULK_COLOR_FIXES.find((f) => f.slug === p.slug);
+  if (fix)
+    return [{ name: "Cor", options: fix.to.map((label) => ({ label, priceDeltaCents: 0, photo: "" })) }];
   const groups: Variation[] = [];
   const plain: string[] = [];
   for (const v of p.variations) {
@@ -8531,7 +8535,7 @@ function bulkVariations(p: BulkProduct): Variation[] {
   }
   if (plain.length > 0)
     groups.unshift({
-      name: "Opção",
+      name: plain.every((l) => COLOR_LABEL_RE.test(l)) ? "Cor" : "Opção",
       options: plain.map((label) => ({ label, priceDeltaCents: 0, photo: "" })),
     });
   return groups;
@@ -8578,6 +8582,8 @@ async function ensureBulkProductsSeeded(ctx: Ctx): Promise<void> {
         title: schema.catalogProducts.title,
         sourceUrl: schema.catalogProducts.sourceUrl,
         active: schema.catalogProducts.active,
+        variations: schema.catalogProducts.variations,
+        variationsEn: schema.catalogProducts.variationsEn,
       })
       .from(schema.catalogProducts);
     const existingSlugs = new Set(existing.map((r) => r.slug));
@@ -8644,6 +8650,47 @@ async function ensureBulkProductsSeeded(ctx: Ctx): Promise<void> {
           .update(schema.catalogProducts)
           .set({ active: 0 })
           .where(eq(schema.catalogProducts.slug, dup.slug));
+      }
+    }
+    // Versão 4 (2026-12-17): cores de acordo com a foto da vitrine.
+    // Só troca quando os rótulos ainda são exatamente os semeados;
+    // edição do dono fica. Também renomeia o grupo "Opção" para
+    // "Cor" onde as opções semeadas são cores.
+    if (prevVersion >= 1 && prevVersion < 4) {
+      const bySlug = new Map(existing.map((r) => [r.slug, r]));
+      const labelsOf = (raw: string | null): string[] | null => {
+        try {
+          const groups = JSON.parse(raw ?? "[]") as Variation[];
+          if (!Array.isArray(groups)) return null;
+          return groups.flatMap((g) => (g.options ?? []).map((o) => o.label));
+        } catch { return null; }
+      };
+      const same = (a: string[] | null, b: string[]) =>
+        !!a && a.length === b.length && a.every((v, i) => v === b[i]);
+      for (const fix of BULK_COLOR_FIXES) {
+        const row = bySlug.get(fix.slug);
+        if (!row) continue;
+        const next = JSON.stringify([{ name: "Cor", options: fix.to.map((label) => ({ label, priceDeltaCents: 0, photo: "" })) }]);
+        const patch: Record<string, string> = {};
+        if (same(labelsOf(row.variations), fix.from)) patch.variations = next;
+        if (same(labelsOf(row.variationsEn), fix.from)) patch.variationsEn = next;
+        if (Object.keys(patch).length > 0)
+          await db.update(schema.catalogProducts).set(patch).where(eq(schema.catalogProducts.slug, fix.slug));
+      }
+      for (const p of BULK_PRODUCTS) {
+        if (BULK_COLOR_FIXES.some((f) => f.slug === p.slug)) continue;
+        const row = bySlug.get(p.slug);
+        if (!row) continue;
+        const seedLabels = p.variations.flatMap((v) => (typeof v === "string" ? [v] : v.options));
+        if (!seedLabels.every((l) => COLOR_LABEL_RE.test(l))) continue;
+        for (const field of ["variations", "variationsEn"] as const) {
+          if (!same(labelsOf(row[field]), seedLabels)) continue;
+          let groups: Variation[] = [];
+          try { groups = JSON.parse(row[field] ?? "[]") as Variation[]; } catch { continue; }
+          if (!groups.some((g) => g.name === "Opção")) continue;
+          const renamed = groups.map((g) => (g.name === "Opção" ? { ...g, name: "Cor" } : g));
+          await db.update(schema.catalogProducts).set({ [field]: JSON.stringify(renamed) }).where(eq(schema.catalogProducts.slug, p.slug));
+        }
       }
     }
     let nextSort = existing.reduce((m, r) => Math.max(m, r.sortOrder), 0);
