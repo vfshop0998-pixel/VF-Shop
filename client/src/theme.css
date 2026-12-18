@@ -95,6 +95,12 @@ canvas {
   video {
     height: auto;
   }
+
+  /* Miniaturas circulares (bolinha de feedback) mantêm a proporção:
+     a regra acima deformava a foto em oval grande no celular. */
+  img.rounded-full {
+    height: 100%;
+  }
 }
 
 .font-display {

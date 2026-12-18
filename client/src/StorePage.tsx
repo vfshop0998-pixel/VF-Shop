@@ -434,7 +434,7 @@ export function StoryBubble({
         title={t("store.storyDrag")}
         onPointerDown={onBubblePointerDown}
         style={{ transform: `translate(${offset.x}px, ${offset.y}px)` }}
-        className={`fixed left-3 top-[148px] z-40 flex max-w-[calc(100%-24px)] cursor-grab touch-none items-start gap-2 transition-opacity duration-300 active:cursor-grabbing ${
+        className={`fixed left-2 top-[132px] z-40 flex max-w-[calc(100vw-16px)] cursor-grab touch-none items-start gap-1.5 transition-opacity duration-300 active:cursor-grabbing ${
           bubbleVisible ? "opacity-100" : "pointer-events-none opacity-0"
         }`}
       >
@@ -445,17 +445,19 @@ export function StoryBubble({
               if (!movedRef.current) setOpen(true);
             }}
             aria-label={t("store.storyOpen", { name: current.name })}
-            className="block h-[76px] w-[76px] rounded-full bg-gradient-to-tr from-amber-400 via-rose-500 to-orange-500 p-[3px] shadow-lg"
+            className="block h-12 w-12 shrink-0 overflow-hidden rounded-full bg-gradient-to-tr from-amber-400 via-rose-500 to-orange-500 p-[2px] shadow-lg sm:h-14 sm:w-14"
+            style={{ width: 48, height: 48, aspectRatio: "1 / 1" }}
           >
             {thumb ? (
               <img
                 src={thumb}
                 alt=""
-                className="h-full w-full rounded-full border-2 border-white object-cover"
+                className="block rounded-full border-2 border-white object-cover"
+                style={{ width: "100%", height: "100%", aspectRatio: "1 / 1", objectFit: "cover" }}
                 loading="lazy"
               />
             ) : (
-              <span className="flex h-full w-full items-center justify-center rounded-full border-2 border-white bg-[var(--accent)] font-display text-2xl font-black text-white">
+              <span className="flex h-full w-full items-center justify-center rounded-full border-2 border-white bg-[var(--accent)] font-display text-lg font-black text-white">
                 {current.name.charAt(0).toUpperCase()}
               </span>
             )}
@@ -469,9 +471,9 @@ export function StoryBubble({
               }
             }}
             aria-label={t("store.storyClose")}
-            className="absolute -right-1 -top-1 flex h-6 w-6 items-center justify-center rounded-full bg-white text-gray-600 shadow-md"
+            className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full bg-white text-gray-600 shadow-md"
           >
-            <X size={14} />
+            <X size={11} />
           </button>
         </div>
         <button
@@ -480,17 +482,17 @@ export function StoryBubble({
             if (!movedRef.current) setOpen(true);
           }}
           aria-label={t("store.storyOpen", { name: current.name })}
-          className="min-w-0 max-w-[212px] rounded-2xl bg-white/95 px-3 py-2 text-left shadow-lg backdrop-blur"
+          className="min-w-0 max-w-[158px] rounded-xl bg-white/95 px-2 py-1.5 text-left shadow-lg backdrop-blur sm:max-w-[190px]"
         >
-          <span className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wide text-emerald-600">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-            {t("store.storyNew")}
+          <span className="flex items-center gap-1 text-[9px] font-black uppercase tracking-wide text-emerald-600">
+            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" />
+            <span className="truncate">{t("store.storyNew")}</span>
           </span>
-          <span className="mt-0.5 flex items-center gap-1.5">
-            <span className="truncate text-[13px] font-bold leading-tight">{current.name}</span>
-            <Stars value={current.rating} size={11} />
+          <span className="mt-0.5 flex min-w-0 items-center gap-1">
+            <span className="truncate text-xs font-bold leading-tight">{current.name}</span>
+            <Stars value={current.rating} size={9} />
           </span>
-          <span className="mt-0.5 line-clamp-2 block text-xs leading-snug text-[var(--dim)]">
+          <span className="mt-0.5 line-clamp-1 block text-[11px] leading-snug text-[var(--dim)]">
             {(locale !== "pt" && current.titleEn ? current.titleEn : current.title) || (locale !== "pt" && current.bodyEn ? current.bodyEn : current.body)}
           </span>
         </button>
