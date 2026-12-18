@@ -227,6 +227,14 @@ export const FIELDS = {
       "maxLength": 40
     }
   },
+  "testPagarmeConnection": {
+    "pin": {
+      "name": "pin",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 40
+    }
+  },
   "importCjReviews": {
     "pin": {
       "name": "pin",
@@ -1143,6 +1151,36 @@ export const FIELDS = {
       },
       "brGateway": {
         "name": "brGateway"
+      },
+      "pagarmeEnabled": {
+        "name": "pagarmeEnabled"
+      },
+      "pagarmeEnv": {
+        "name": "pagarmeEnv"
+      },
+      "pagarmeSecretKey": {
+        "name": "pagarmeSecretKey",
+        "maxLength": 500
+      },
+      "pagarmePublicKey": {
+        "name": "pagarmePublicKey",
+        "maxLength": 300
+      },
+      "pagarmeStatementDescriptor": {
+        "name": "pagarmeStatementDescriptor",
+        "maxLength": 60
+      },
+      "pagarmeMaxInstallments": {
+        "name": "pagarmeMaxInstallments",
+        "type": "number",
+        "step": 1,
+        "required": true,
+        "min": 1,
+        "max": 12
+      },
+      "pagarmeWebhookToken": {
+        "name": "pagarmeWebhookToken",
+        "maxLength": 120
       },
       "appmaxEnabled": {
         "name": "appmaxEnabled"

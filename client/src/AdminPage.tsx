@@ -839,6 +839,13 @@ function SettingsForm({ pin, initial }: { pin: string; initial: AdminSettings })
         message: e instanceof Error ? e.message : "Erro ao testar a conexão.",
       }),
   });
+  type PagarmeTest = ApiResponse<typeof api, "testPagarmeConnection">;
+  const [pagarmeTest, setPagarmeTest] = useState<PagarmeTest | null>(null);
+  const pagarmeTestMut = useMutation({
+    mutationFn: () => api.testPagarmeConnection({ pin }),
+    onSuccess: (r) => setPagarmeTest(r),
+    onError: (e) => setPagarmeTest({ status: "error", message: e instanceof Error ? e.message : "Erro ao testar a Pagar.me." }),
+  });
   type AppmaxTest = ApiResponse<typeof api, "testAppmaxConnection">;
   const [appmaxTest, setAppmaxTest] = useState<AppmaxTest | null>(null);
   const appmaxTestMut = useMutation({
@@ -2181,8 +2188,9 @@ function SettingsForm({ pin, initial }: { pin: string; initial: AdminSettings })
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
                   <label htmlFor="s-brgateway" className={labelCls}>Gateway principal do Brasil</label>
-                  <select id="s-brgateway" value={s.brGateway} onChange={(e) => set("brGateway", e.target.value as "mercadopago" | "appmax")} className={inputCls}>
-                    <option value="appmax">Appmax (principal)</option>
+                  <select id="s-brgateway" value={s.brGateway} onChange={(e) => set("brGateway", e.target.value as "mercadopago" | "appmax" | "pagarme")} className={inputCls}>
+                    <option value="pagarme">Pagar.me (principal)</option>
+                    <option value="appmax">Appmax</option>
                     <option value="mercadopago">Mercado Pago (reserva)</option>
                   </select>
                 </div>
@@ -2237,6 +2245,66 @@ function SettingsForm({ pin, initial }: { pin: string; initial: AdminSettings })
                   <div role="status" className={`mt-3 rounded-xl px-4 py-3 text-sm ${appmaxTest.status === "ok" ? "bg-emerald-50 font-semibold text-emerald-800" : appmaxTest.status === "empty" ? "bg-slate-100 font-semibold text-slate-700" : "bg-red-50 font-semibold text-red-800"}`}>
                     <p className="leading-relaxed">{appmaxTest.message}</p>
                     {appmaxTest.capabilities.length > 0 && <p className="mt-1 text-xs font-normal opacity-80">{appmaxTest.capabilities.map((c) => `${c.id}: ${c.status}`).join(" · ")}</p>}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+          <div className="rounded-2xl border-2 border-[var(--border)] p-4">
+            <h3 className="font-display text-base font-extrabold">Pagar.me — gateway do Brasil</h3>
+            <p className="mt-1 text-xs leading-relaxed text-[var(--dim)]">
+              Com a Pagar.me como principal (seletor acima), ligada e com a chave secreta salva, Pix, boleto e cartão do Brasil passam por ela. No cartão, a fatura mostra o nome abaixo (padrão VF SHOP). No Pix, o recebedor segue o cadastro da conta Pagar.me: com CNPJ com nome fantasia aparece o nome da loja; MEI sem nome fantasia pode mostrar o nome do cadastro. Sem credencial completa, o checkout segue no gateway atual, sem erro para o cliente. Pagamento dividido continua funcionando (duas cobranças Pagar.me). Internacional continua PayPal.
+            </p>
+            <div className="mt-3 space-y-4">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="s-pmenv" className={labelCls}>Ambiente da Pagar.me</label>
+                  <select id="s-pmenv" value={s.pagarmeEnv} onChange={(e) => set("pagarmeEnv", e.target.value as "sandbox" | "production")} className={inputCls}>
+                    <option value="production">Produção (cobrança real, chaves sk_live/pk_live)</option>
+                    <option value="sandbox">Sandbox/teste (sem cobrança real, chaves sk_test/pk_test)</option>
+                  </select>
+                </div>
+                <label className="flex items-center gap-3 self-end pb-2 text-sm font-semibold">
+                  <input type="checkbox" checked={s.pagarmeEnabled} onChange={(e) => set("pagarmeEnabled", e.target.checked)} className="h-5 w-5 accent-[#0b7ab8]" />
+                  Ligar a Pagar.me
+                </label>
+              </div>
+              <div>
+                <label htmlFor="s-pmsecret" className={labelCls}>Chave secreta da Pagar.me (sk_live_… ou sk_test_…)</label>
+                <input id="s-pmsecret" type="password" value={s.pagarmeSecretKey} onChange={(e) => set("pagarmeSecretKey", e.target.value)} placeholder="Deixe vazio para manter a atual — nunca mande no chat" className={inputCls} />
+                <p className="mt-1 text-xs text-[var(--dim)]">Dashboard da Pagar.me &gt; Configurações &gt; Chaves de API (conta na API v5).</p>
+              </div>
+              <div>
+                <label htmlFor="s-pmpub" className={labelCls}>Chave pública da Pagar.me (pk_live_… ou pk_test_…, tokenização do cartão)</label>
+                <input id="s-pmpub" value={s.pagarmePublicKey} onChange={(e) => set("pagarmePublicKey", e.target.value)} placeholder="pk_live_…" className={inputCls} />
+                <p className="mt-1 text-xs text-[var(--dim)]">Mesmo ambiente da chave secreta. Libere também o domínio da loja nas configurações da conta no dashboard da Pagar.me, senão o cartão não tokeniza.</p>
+              </div>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="s-pmdescriptor" className={labelCls}>Nome na fatura do cartão</label>
+                  <input id="s-pmdescriptor" value={s.pagarmeStatementDescriptor} onChange={(e) => set("pagarmeStatementDescriptor", e.target.value)} placeholder="VF SHOP" className={inputCls} />
+                </div>
+                <div>
+                  <label htmlFor="s-pmmaxinst" className={labelCls}>Parcelas máximas no cartão</label>
+                  <select id="s-pmmaxinst" value={s.pagarmeMaxInstallments} onChange={(e) => set("pagarmeMaxInstallments", Number(e.target.value))} className={inputCls}>
+                    {Array.from({ length: 12 }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n}x</option>)}
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label htmlFor="s-pmwebhook" className={labelCls}>URL de webhook (cadastre no dashboard da Pagar.me, eventos order.paid e charge.paid)</label>
+                <input id="s-pmwebhook" readOnly value={s.pagarmeWebhookToken ? `${window.location.origin}/webhooks/pagarme/${s.pagarmeWebhookToken}` : "Salve com a Pagar.me ligada para gerar a URL"} className={inputCls} />
+                <p className="mt-1 text-xs text-[var(--dim)]">Não compartilhe esta URL. A confirmação de Pix/boleto/cartão chega por ela e a loja reconsulta a Pagar.me antes de aprovar o pedido.</p>
+              </div>
+              <div>
+                <button type="button" disabled={pagarmeTestMut.isPending} onClick={() => pagarmeTestMut.mutate()} className="flex min-h-11 items-center gap-2 rounded-full border border-[var(--accent)] px-5 text-sm font-bold text-[var(--accent)] disabled:opacity-60">
+                  <KeyRound size={16} />
+                  {pagarmeTestMut.isPending ? "Testando…" : "Testar conexão com a Pagar.me"}
+                </button>
+                <p className="mt-1 text-xs text-[var(--dim)]">Salve as chaves antes de testar. O teste não cria cobrança.</p>
+                {pagarmeTest && (
+                  <div role="status" className={`mt-3 rounded-xl px-4 py-3 text-sm ${pagarmeTest.status === "ok" ? "bg-emerald-50 font-semibold text-emerald-800" : pagarmeTest.status === "empty" ? "bg-slate-100 font-semibold text-slate-700" : "bg-red-50 font-semibold text-red-800"}`}>
+                    <p className="leading-relaxed">{pagarmeTest.message}</p>
                   </div>
                 )}
               </div>

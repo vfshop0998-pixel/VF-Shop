@@ -164,6 +164,8 @@ function CardFormFields({
   chargeCents,
   idPrefix,
   appmaxForm = false,
+  pagarmeForm = false,
+  pagarmeIndex = 0,
   maxInstallments = 12,
 }: {
   form: CardForm;
@@ -171,6 +173,8 @@ function CardFormFields({
   chargeCents: number;
   idPrefix: string;
   appmaxForm?: boolean;
+  pagarmeForm?: boolean;
+  pagarmeIndex?: number;
   maxInstallments?: number;
 }) {
   const { t: tr, money } = useLocale();
@@ -182,11 +186,15 @@ function CardFormFields({
   const cvvError = cvvDigits.length >= 3 && !/^\d{3,4}$/.test(cvvDigits);
   const nameError = form.name.trim().length > 0 && form.name.trim().length < 3;
   const errCls = "mt-1 text-xs font-semibold text-red-600";
-  const Wrapper = appmaxForm ? "form" : "div";
+  const Wrapper = appmaxForm || pagarmeForm ? "form" : "div";
   const [expMonth = "", expYear = ""] = form.expiry.split("/");
   return (
     <Wrapper
-      {...(appmaxForm ? { "data-appmax-checkout": true, method: "POST", onSubmit: (e: React.FormEvent) => e.preventDefault() } : {})}
+      {...(appmaxForm
+        ? { "data-appmax-checkout": true, method: "POST", onSubmit: (e: React.FormEvent) => e.preventDefault() }
+        : pagarmeForm
+          ? { "data-pagarmecheckout-form": true, method: "POST", onSubmit: (e: React.FormEvent) => e.preventDefault() }
+          : {})}
       className="mt-3 rounded-xl border-2 border-[var(--border)] p-4"
     >
       {appmaxForm && (
@@ -196,6 +204,18 @@ function CardFormFields({
           <input type="hidden" name="exp-month" value={expMonth} readOnly />
           <input type="hidden" name="exp-year" value={expYear} readOnly />
           <input type="hidden" name="cvv" value={cvvDigits} readOnly />
+        </>
+      )}
+      {pagarmeForm && (
+        <>
+          {/* tokenizecard.js lê estes campos e devolve só o token;
+              o índice casa a resposta com a parte do dividido. */}
+          <input type="hidden" name={`holder-name-${pagarmeIndex}`} data-pagarmecheckout-element={`holder_name-${pagarmeIndex}`} value={form.name} readOnly />
+          <input type="hidden" name={`card-number-${pagarmeIndex}`} data-pagarmecheckout-element={`number-${pagarmeIndex}`} value={digits} readOnly />
+          <input type="hidden" name={`exp-month-${pagarmeIndex}`} data-pagarmecheckout-element={`exp_month-${pagarmeIndex}`} value={expMonth} readOnly />
+          <input type="hidden" name={`exp-year-${pagarmeIndex}`} data-pagarmecheckout-element={`exp_year-${pagarmeIndex}`} value={expYear} readOnly />
+          <input type="hidden" name={`cvv-${pagarmeIndex}`} data-pagarmecheckout-element={`cvv-${pagarmeIndex}`} value={cvvDigits} readOnly />
+          <input type="hidden" name="vf-part-index" value={pagarmeIndex} readOnly />
         </>
       )}
       <p className="font-display flex items-center gap-2 text-sm font-extrabold">
@@ -483,7 +503,12 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
   // cartão fica indisponível (Pix/boleto seguem normais).
   const appmaxActive = !isIntl && settings.brGateway === "appmax" && settings.appmaxConfigured;
   const appmaxCardReady = appmaxActive && (settings.appmaxExternalId ?? "").trim().length > 0;
-  const hasCardTokenization = appmaxActive ? appmaxCardReady : hasMpPublicKey;
+  // Pagar.me principal: cartão tokenizado pelo tokenizecard.js com a
+  // chave pública. Sem chave pública o cartão fica indisponível
+  // (Pix/boleto seguem normais pela chave secreta no servidor).
+  const pagarmeActive = !isIntl && settings.brGateway === "pagarme" && settings.pagarmeConfigured;
+  const pagarmeCardReady = pagarmeActive && (settings.pagarmePublicKey ?? "").trim().length > 0;
+  const hasCardTokenization = pagarmeActive ? pagarmeCardReady : appmaxActive ? appmaxCardReady : hasMpPublicKey;
   const [customerIp, setCustomerIp] = useState("");
   const appmaxTokenWaiters = useRef<Array<{ resolve: (t: string) => void; reject: (e: Error) => void }>>([]);
   useEffect(() => {
@@ -517,6 +542,53 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
     // querySelector uma vez só — guia SPA da Appmax).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [appmaxActive, settings.appmaxEnv, settings.appmaxExternalId]);
+  const pagarmeTokenWaiters = useRef<Array<{ index: number; resolve: (t: string) => void; reject: (e: Error) => void }>>([]);
+  useEffect(() => {
+    if (!pagarmeActive || !pagarmeCardReady) return;
+    const publicKey = (settings.pagarmePublicKey ?? "").trim();
+    const init = () => {
+      const w = window as unknown as { PagarmeCheckout?: { init: (ok: (data: unknown) => boolean, fail: (err: unknown) => void) => void } };
+      try {
+        w.PagarmeCheckout?.init(
+          (data) => {
+            // Sucesso: data traz o token e os campos extras do form
+            // (vf-part-index casa com a parte). Retornar false impede
+            // o envio do formulário — quem cria o pedido é a loja.
+            const rec = (typeof data === "object" && data !== null ? data : {}) as Record<string, unknown>;
+            const idx = Number(rec["vf-part-index"] ?? rec["vfPartIndex"] ?? 0);
+            const token = String(rec.pagarmetoken ?? rec.token ?? rec.card_token ?? "");
+            const pos = pagarmeTokenWaiters.current.findIndex((x) => x.index === idx);
+            const waiter = pos >= 0 ? pagarmeTokenWaiters.current.splice(pos, 1)[0] : pagarmeTokenWaiters.current.shift();
+            if (waiter) {
+              if (token) waiter.resolve(token);
+              else waiter.reject(new Error("pagarme-tokenize"));
+            }
+            return false;
+          },
+          () => {
+            pagarmeTokenWaiters.current.shift()?.reject(new Error("pagarme-tokenize"));
+          },
+        );
+      } catch { /* sem chave/domínio liberado o init pode falhar; cartão fica bloqueado */ }
+    };
+    const src = "https://checkout.pagar.me/v1/tokenizecard.js";
+    const existing = document.querySelector<HTMLScriptElement>(`script[src="${src}"]`);
+    if (existing) {
+      if (existing.dataset.appId !== publicKey) existing.dataset.appId = publicKey;
+      init();
+      return;
+    }
+    const script = document.createElement("script");
+    script.src = src;
+    script.async = true;
+    script.dataset.appId = publicKey;
+    script.setAttribute("data-pagarmecheckout-app-id", publicKey);
+    script.onload = init;
+    document.head.appendChild(script);
+    // Re-inicializa quando os formulários de cartão montam (os campos
+    // mapeados precisam estar no DOM na chamada do init).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pagarmeActive, pagarmeCardReady, settings.pagarmePublicKey, split, step, method, part1Method, part2Method]);
   // Payment methods follow the MARKET, not the language: Brazil (PT-BR)
   // pays with Mercado Pago — Pix, credit card and boleto; the
   // international market (EN/ES, USD) pays with PayPal or credit card
@@ -857,6 +929,27 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
       jobs.push({ partIndex: 1, form: partCardForms[1], charge: part2Charge });
     }
     if (jobs.length === 0) return [];
+    if (pagarmeActive) {
+      if (!pagarmeCardReady) throw new Error("no-public-key");
+      const forms = Array.from(document.querySelectorAll<HTMLFormElement>("form[data-pagarmecheckout-form]"));
+      const outP: Array<{ partIndex: number; token: string; installments: number; paymentMethodId: string; holderName: string }> = [];
+      for (let i = 0; i < jobs.length; i++) {
+        const job = jobs[i]!;
+        const formEl = forms[i];
+        if (!formEl) throw new Error("pagarme-tokenize");
+        const token = await new Promise<string>((resolve, reject) => {
+          const waiter = { index: job.partIndex, resolve, reject };
+          pagarmeTokenWaiters.current.push(waiter);
+          setTimeout(() => {
+            const idx = pagarmeTokenWaiters.current.indexOf(waiter);
+            if (idx >= 0) { pagarmeTokenWaiters.current.splice(idx, 1); reject(new Error("pagarme-tokenize")); }
+          }, 30000);
+          formEl.requestSubmit();
+        });
+        outP.push({ partIndex: job.partIndex, token, installments: Math.min(job.form.installments, settings.pagarmeMaxInstallments || 12), paymentMethodId: detectCardBrand(job.form.number) ?? "visa", holderName: job.form.name.trim() });
+      }
+      return outP;
+    }
     if (appmaxActive) {
       if (!appmaxCardReady) throw new Error("no-public-key");
       const forms = Array.from(document.querySelectorAll<HTMLFormElement>("form[data-appmax-checkout]"));
@@ -1522,7 +1615,9 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
                   chargeCents={total}
                   idPrefix="card"
                   appmaxForm={appmaxActive}
-                  maxInstallments={appmaxActive ? settings.appmaxMaxInstallments : 12}
+                  pagarmeForm={pagarmeActive}
+                  pagarmeIndex={0}
+                  maxInstallments={pagarmeActive ? settings.pagarmeMaxInstallments : appmaxActive ? settings.appmaxMaxInstallments : 12}
                 />
               ) : (
                 <p
@@ -1663,7 +1758,9 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
                           chargeCents={part.charge}
                           idPrefix={`card-part-${part.n}`}
                           appmaxForm={appmaxActive}
-                          maxInstallments={appmaxActive ? settings.appmaxMaxInstallments : 12}
+                          pagarmeForm={pagarmeActive}
+                          pagarmeIndex={part.n === 1 ? 0 : 1}
+                          maxInstallments={pagarmeActive ? settings.pagarmeMaxInstallments : appmaxActive ? settings.appmaxMaxInstallments : 12}
                         />
                       ) : (
                         <p

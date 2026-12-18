@@ -508,7 +508,17 @@ type StoreSettings = z.infer<typeof settingsSchema> & {
   // Appmax (gateway principal do Brasil quando brGateway="appmax"):
   // credenciais do merchant geradas no painel da Appmax (tela API).
   // clientSecret nunca vai para o cliente público nem para log.
-  brGateway: "mercadopago" | "appmax";
+  brGateway: "mercadopago" | "appmax" | "pagarme";
+  // Pagar.me (gateway do Brasil quando brGateway="pagarme"): chave
+  // secreta sk_live/sk_test (nunca vai ao cliente público nem a log) e
+  // chave pública pk_live/pk_test (tokenização do cartão no navegador).
+  pagarmeEnabled: boolean;
+  pagarmeEnv: "sandbox" | "production";
+  pagarmeSecretKey: string;
+  pagarmePublicKey: string;
+  pagarmeStatementDescriptor: string;
+  pagarmeMaxInstallments: number;
+  pagarmeWebhookToken: string;
   appmaxEnabled: boolean;
   appmaxEnv: "sandbox" | "production";
   appmaxClientId: string;
@@ -719,6 +729,13 @@ const DEFAULT_SETTINGS: StoreSettings = {
   mpPublicKey: "",
   mpAccessToken: "",
   brGateway: "mercadopago",
+  pagarmeEnabled: false,
+  pagarmeEnv: "production",
+  pagarmeSecretKey: "",
+  pagarmePublicKey: "",
+  pagarmeStatementDescriptor: "VF SHOP",
+  pagarmeMaxInstallments: 12,
+  pagarmeWebhookToken: "",
   appmaxEnabled: false,
   appmaxEnv: "production",
   appmaxClientId: "",
@@ -990,7 +1007,11 @@ async function loadSettings(ctx: Ctx): Promise<StoreSettings> {
     merged.appCouponEnabled = merged.appCouponEnabled !== false;
     merged.checkoutExitOfferEnabled =
       merged.checkoutExitOfferEnabled !== false;
-    if (merged.brGateway !== "appmax") merged.brGateway = "mercadopago";
+    if (merged.brGateway !== "appmax" && merged.brGateway !== "pagarme") merged.brGateway = "mercadopago";
+    if (merged.pagarmeEnv !== "sandbox") merged.pagarmeEnv = "production";
+    merged.pagarmeEnabled = merged.pagarmeEnabled === true;
+    if (typeof merged.pagarmeStatementDescriptor !== "string" || !merged.pagarmeStatementDescriptor.trim()) merged.pagarmeStatementDescriptor = "VF SHOP";
+    if (typeof merged.pagarmeMaxInstallments !== "number" || merged.pagarmeMaxInstallments < 1 || merged.pagarmeMaxInstallments > 12) merged.pagarmeMaxInstallments = 12;
     if (merged.appmaxEnv !== "sandbox") merged.appmaxEnv = "production";
     merged.appmaxEnabled = merged.appmaxEnabled === true;
     if (typeof merged.appmaxStoreName !== "string" || !merged.appmaxStoreName.trim()) merged.appmaxStoreName = "VF Shop";
@@ -1810,6 +1831,235 @@ async function createAppmaxPayment(
   }
 }
 
+
+// ---------------------------------------------------------------------------
+// Pagar.me — gateway do Brasil (quando ligado no Admin).
+// Doc oficial (docs.pagar.me, API v5, lida em 2026-12-18):
+// - Base produção https://api.pagar.me/core/v5; teste
+//   https://sdx-api.pagar.me/core/v5. Autenticação HTTP Basic com a
+//   chave secreta (sk_live_/sk_test_) como usuário e senha vazia.
+// - POST /orders com items/customer/payments (amount em centavos):
+//   Pix (pix.expires_in obrigatório; resposta charges[].last_transaction
+//   .qr_code/qr_code_url), boleto (boleto.bank/instructions/due_at) e
+//   cartão (credit_card.card_token + installments +
+//   statement_descriptor, nome na fatura, máx. 13 caracteres).
+// - Cartão tokenizado no navegador pelo tokenizecard.js com a chave
+//   pública (pk_live_/pk_test_); dado cru nunca chega aqui. O domínio
+//   da loja precisa estar liberado no dashboard da Pagar.me.
+// - Webhook (order.paid/charge.paid etc.): a confirmação reconsulta
+//   GET /orders/{id} ou /charges/{id} antes de aprovar (idempotente).
+// Sem credencial salva, o checkout segue no gateway atual (Appmax se
+// configurada, senão Mercado Pago), sem quebrar para o cliente.
+// ---------------------------------------------------------------------------
+
+export function pagarmeConfigured(s: StoreSettings): boolean {
+  return s.pagarmeEnabled && s.pagarmeSecretKey.trim().length > 0;
+}
+function pagarmeBase(s: StoreSettings): string {
+  return s.pagarmeEnv === "sandbox"
+    ? "https://sdx-api.pagar.me/core/v5"
+    : "https://api.pagar.me/core/v5";
+}
+async function pagarmeApi(
+  s: StoreSettings,
+  method: "GET" | "POST",
+  path: string,
+  body?: unknown,
+  idempotencyKey?: string,
+): Promise<MpResponse> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 25_000);
+  try {
+    const basic = Buffer.from(`${s.pagarmeSecretKey.trim()}:`).toString("base64");
+    const res = await fetch(`${pagarmeBase(s)}${path}`, {
+      method,
+      headers: {
+        Authorization: `Basic ${basic}`,
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey.slice(0, 255) } : {}),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: ctrl.signal,
+    });
+    const data = asRecord(await res.json().catch(() => ({})));
+    return { ok: res.ok, httpStatus: res.status, data };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+function pagarmeErrorDetail(data: Record<string, unknown>, httpStatus: number): string {
+  const parts: string[] = [];
+  const msg = asString(data.message);
+  if (msg) parts.push(msg);
+  const errs = data.errors;
+  if (Array.isArray(errs)) {
+    for (const e of errs) {
+      const r = asRecord(e);
+      const d = asString(r.message) || asString(r.description);
+      if (d && !parts.includes(d)) parts.push(d);
+    }
+  } else if (errs && typeof errs === "object") {
+    for (const v of Object.values(errs as Record<string, unknown>)) {
+      const d = Array.isArray(v) ? v.map((x) => asString(x)).filter(Boolean).join(", ") : asString(v);
+      if (d && !parts.includes(d)) parts.push(d);
+    }
+  }
+  return parts.length > 0 ? parts.join(" — ").slice(0, 400) : `HTTP ${httpStatus}`;
+}
+/** Status Pagar.me (pedido/cobrança/transação) -> status interno. */
+export function pagarmeStatusToInternal(status: string): string {
+  const st = status.trim().toLowerCase();
+  if (["paid", "overpaid"].includes(st)) return "aprovado";
+  if (["failed", "canceled", "cancelled", "refunded", "chargedback"].includes(st)) return "recusado";
+  return "aguardando";
+}
+function pagarmeDescriptor(s: StoreSettings): string {
+  const clean = (s.pagarmeStatementDescriptor || "VF SHOP")
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .toUpperCase().replace(/[^A-Z0-9 ]/g, "").replace(/\s+/g, " ").trim();
+  return (clean || "VF SHOP").slice(0, 13);
+}
+
+async function createPagarmePayment(
+  s: StoreSettings,
+  method: string,
+  orderCode: string,
+  totalCents: number,
+  buyer: BuyerInfo,
+  keySuffix = "",
+  card?: CardPaymentInput,
+): Promise<PaymentResult> {
+  const fail = (detail: string, status = "erro"): PaymentResult => ({
+    status,
+    info: JSON.stringify({
+      mode: "pagarme", method, copyPaste: "", payUrl: "",
+      note: status === "recusado"
+        ? `Cartão recusado pela Pagar.me (${detail}). Verifique os dados do cartão ou use outro cartão ou outra forma de pagamento.`
+        : `Não foi possível gerar a cobrança na Pagar.me${detail ? ` (${detail})` : ""}. Seu pedido foi registrado, mas o pagamento ficou pendente — fale com a loja para concluir o pagamento.`,
+    }),
+  });
+  try {
+    const doc = buyer.cpf.replace(/\D/g, "");
+    const phoneDigits = buyer.phone.replace(/\D/g, "").replace(/^55(?=\d{10,11}$)/, "");
+    const address = {
+      line_1: `${buyer.number}, ${buyer.street}, ${buyer.neighborhood}`.slice(0, 256),
+      line_2: buyer.complement.slice(0, 256),
+      zip_code: buyer.cep.replace(/\D/g, ""),
+      city: buyer.city,
+      state: buyer.uf.toUpperCase(),
+      country: "BR",
+    };
+    let payment: Record<string, unknown>;
+    let installments = 1;
+    if (method === "pix") {
+      payment = {
+        amount: totalCents,
+        payment_method: "pix",
+        pix: {
+          expires_in: 86400,
+          additional_information: [
+            { name: "Pedido", value: orderCode },
+            { name: "Loja", value: "VF Shop" },
+          ],
+        },
+      };
+    } else if (method === "boleto") {
+      const due = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
+      payment = {
+        amount: totalCents,
+        payment_method: "boleto",
+        boleto: {
+          bank: "198",
+          instructions: `Pedido ${orderCode} — VF Shop. Pagar até o vencimento.`,
+          due_at: due.toISOString(),
+          type: "DM",
+          document_number: orderCode.replace(/[^A-Za-z0-9]/g, "").slice(0, 16),
+        },
+      };
+    } else {
+      // Cartão: token do tokenizecard.js (navegador, chave pública).
+      // Sem token não há cobrança — nunca cair para outro gateway no
+      // meio do pedido.
+      if (!card?.token) return fail("cartão não tokenizado — confira a chave pública da Pagar.me e o domínio liberado no dashboard");
+      installments = Math.min(s.pagarmeMaxInstallments || 12, 12, Math.max(1, Math.floor(card.installments || 1)));
+      payment = {
+        amount: totalCents,
+        payment_method: "credit_card",
+        credit_card: {
+          installments,
+          statement_descriptor: pagarmeDescriptor(s),
+          card_token: card.token,
+          capture: true,
+        },
+      };
+    }
+    const r = await pagarmeApi(s, "POST", "/orders", {
+      code: `${orderCode}${keySuffix}`.slice(0, 64),
+      closed: true,
+      items: [{
+        amount: totalCents,
+        description: `Pedido ${orderCode} — VF Shop`.slice(0, 256),
+        quantity: 1,
+        code: `${orderCode}${keySuffix}`.slice(0, 64),
+      }],
+      customer: {
+        name: buyer.name.trim(),
+        email: buyer.email,
+        type: "individual",
+        document: doc,
+        document_type: doc.length > 11 ? "cnpj" : "cpf",
+        phones: phoneDigits.length >= 10 ? {
+          mobile_phone: {
+            country_code: "55",
+            area_code: phoneDigits.slice(0, 2),
+            number: phoneDigits.slice(2),
+          },
+        } : {},
+        address,
+      },
+      payments: [payment],
+      metadata: { vf_order_code: orderCode, vf_part: keySuffix || "unico" },
+    }, `vf-${orderCode}${keySuffix}-${method}`);
+    if (!r.ok) {
+      const detail = pagarmeErrorDetail(r.data, r.httpStatus);
+      const refused = method === "cartao" && /declin|recus|negad|not authorized|failed/i.test(detail);
+      return fail(detail, refused ? "recusado" : "erro");
+    }
+    const pagarmeOrderId = asString(r.data.id);
+    const charges = Array.isArray(r.data.charges) ? r.data.charges : [];
+    const charge = asRecord(charges[0]);
+    const chargeId = asString(charge.id);
+    const lastTx = asRecord(charge.last_transaction);
+    const remoteStatus = asString(charge.status) || asString(r.data.status) || asString(lastTx.status);
+    const status = pagarmeStatusToInternal(remoteStatus);
+    const base = {
+      mode: "pagarme", method,
+      paymentId: chargeId || pagarmeOrderId,
+      pagarmeOrderId, pagarmeChargeId: chargeId, pagarmeStatus: remoteStatus,
+    };
+    if (method === "pix") {
+      const copyPaste = asString(lastTx.qr_code);
+      if (!copyPaste) return fail("QR Code Pix não retornado pela Pagar.me");
+      return { status: status === "aprovado" ? "aprovado" : "aguardando", info: JSON.stringify({ ...base, copyPaste, qrCodeUrl: asString(lastTx.qr_code_url), payUrl: "", pixExpirationDate: asString(lastTx.expires_at), note: "Pague com o QR Code ou com o código Pix copia e cola abaixo. A confirmação é automática." }) };
+    }
+    if (method === "boleto") {
+      const payUrl = asString(lastTx.pdf) || asString(lastTx.url) || asString(lastTx.boleto_url);
+      const copyPaste = asString(lastTx.line) || asString(lastTx.barcode) || asString(lastTx.boleto_barcode);
+      if (!payUrl && !copyPaste) return fail("boleto não retornado pela Pagar.me");
+      return { status: status === "aprovado" ? "aprovado" : "aguardando", info: JSON.stringify({ ...base, copyPaste, payUrl, dueDate: asString(charge.due_at) || asString(lastTx.due_at), note: "Boleto gerado. Toque no botão abaixo para abrir o boleto e pagar em qualquer banco ou lotérica. Compensação em 1 a 3 dias úteis." }) };
+    }
+    const instLabel = installments > 1 ? ` em ${installments}x de ${formatBRL(totalCents / 100 / installments)}` : " à vista";
+    if (status === "recusado") {
+      const detail = asString(lastTx.acquirer_message) || asString(asRecord(lastTx.gateway_response).message) || remoteStatus || "recusado";
+      return { status, info: JSON.stringify({ ...base, copyPaste: "", payUrl: "", installments, note: `Cartão recusado pela Pagar.me (${detail}). Verifique os dados do cartão ou use outro cartão ou outra forma de pagamento.` }) };
+    }
+    return { status, info: JSON.stringify({ ...base, copyPaste: "", payUrl: "", installments, note: status === "aprovado" ? `Pagamento aprovado no cartão${instLabel}.` : `Pagamento com cartão${instLabel} em análise — a confirmação é automática.` }) };
+  } catch (e) {
+    return fail(e instanceof Error ? e.message : "sem resposta da Pagar.me");
+  }
+}
+
 async function createPayment(
   s: StoreSettings,
   method: string,
@@ -1824,9 +2074,15 @@ async function createPayment(
   if (method === "paypal") {
     return createPayPalPayment(s, orderCode, totalCents, keySuffix, currency, locale);
   }
+  // Pagar.me principal do Brasil (Admin): Pix/boleto/cartão por ela.
+  // Sem credencial completa, segue no gateway atual (Appmax se
+  // configurada, senão Mercado Pago), sem quebrar para o cliente.
+  if (s.brGateway === "pagarme" && pagarmeConfigured(s)) {
+    return createPagarmePayment(s, method, orderCode, totalCents, buyer, keySuffix, card);
+  }
   // Appmax principal do Brasil (Admin): Pix/boleto/cartão por ela.
   // Sem credencial completa, segue no Mercado Pago como hoje.
-  if (s.brGateway === "appmax" && appmaxConfigured(s)) {
+  if ((s.brGateway === "appmax" || s.brGateway === "pagarme") && appmaxConfigured(s)) {
     return createAppmaxPayment(s, method, orderCode, totalCents, buyer, keySuffix, card);
   }
   const idemKey = `${orderCode}${keySuffix}`;
@@ -2075,7 +2331,12 @@ const publicSettings = settingsSchema.omit({ whatsappTemplates: true, affiliateC
   defaultCommissionPercent: z.number(),
   mpConfigured: z.boolean(),
   paypalConfigured: z.boolean(),
-  brGateway: z.enum(["mercadopago", "appmax"]),
+  brGateway: z.enum(["mercadopago", "appmax", "pagarme"]),
+  pagarmeConfigured: z.boolean(),
+  pagarmePublicKey: z.string(),
+  pagarmeEnv: z.enum(["sandbox", "production"]),
+  pagarmeMaxInstallments: z.number(),
+  pagarmeStatementDescriptor: z.string(),
   appmaxConfigured: z.boolean(),
   appmaxExternalId: z.string(),
   appmaxEnv: z.enum(["sandbox", "production"]),
@@ -9215,6 +9476,9 @@ export const Actions = {
         affiliateCustomerMsgLead: _affCustMsgL,
         emailRemarketing: _emailRemarketing,
         affiliateCommission30Migrated: _commission30Migrated,
+        pagarmeEnabled: _pmEnabled,
+        pagarmeSecretKey: _pmSecret,
+        pagarmeWebhookToken: _pmWebhook,
         appmaxEnabled: _amEnabled,
         appmaxClientId: _amClientId,
         appmaxClientSecret: _amSecret,
@@ -9235,6 +9499,7 @@ export const Actions = {
       void _emailPass;
       void _whatsappTemplates; void _affCustEnabled; void _affCustMsgP; void _affCustMsgL; void _emailRemarketing; void _commission30Migrated;
       void _amEnabled; void _amClientId; void _amSecret; void _amWebhook;
+      void _pmEnabled; void _pmSecret; void _pmWebhook;
       // Personalização do afiliado (oferta/ledzinho/botões dele):
       // só com ref válido de afiliado aprovado; sem edição dele,
       // herda a oficial. Nunca altera a loja oficial.
@@ -9281,6 +9546,7 @@ export const Actions = {
           paypalConfigured:
             s.paypalClientId.trim().length > 0 && s.paypalSecret.trim().length > 0,
           appmaxConfigured: appmaxConfigured(s),
+          pagarmeConfigured: pagarmeConfigured(s),
         },
         reviews: rows.map((r) => ({
           id: r.id,
@@ -10225,7 +10491,14 @@ export const Actions = {
         emailSmtpPort: z.number(),
         emailSmtpUser: z.string(),
         emailSmtpPass: z.string(),
-        brGateway: z.enum(["mercadopago", "appmax"]),
+        brGateway: z.enum(["mercadopago", "appmax", "pagarme"]),
+        pagarmeEnabled: z.boolean(),
+        pagarmeEnv: z.enum(["sandbox", "production"]),
+        pagarmeSecretKey: z.string(),
+        pagarmePublicKey: z.string(),
+        pagarmeStatementDescriptor: z.string(),
+        pagarmeMaxInstallments: z.number(),
+        pagarmeWebhookToken: z.string(),
         appmaxEnabled: z.boolean(),
         appmaxEnv: z.enum(["sandbox", "production"]),
         appmaxClientId: z.string(),
@@ -10244,7 +10517,7 @@ export const Actions = {
       // A senha do SMTP nunca é devolvida ao Admin depois de salva: o
       // campo volta vazio e "Deixe vazio para manter a senha atual" —
       // ao salvar vazio, o updateSettings mantém a senha antiga.
-      return { settings: { ...rest, emailSmtpPass: "", appmaxClientSecret: "", mpTokenKind: classifyMpToken(s.mpAccessToken).kind } };
+      return { settings: { ...rest, emailSmtpPass: "", appmaxClientSecret: "", pagarmeSecretKey: "", mpTokenKind: classifyMpToken(s.mpAccessToken).kind } };
     },
   }),
 
@@ -10398,6 +10671,42 @@ export const Actions = {
         return { status: "ok" as const, capabilities, message: `Conexão com a Appmax OK (${s.appmaxEnv === "sandbox" ? "sandbox" : "produção"}).${inactive.length ? ` Capacidades inativas: ${inactive.join(", ")} — confira a aprovação da conta na Appmax.` : " Pix, boleto e cartão ativos."} Agora faça um pedido de teste pequeno de cada método.` };
       } catch (e) {
         return { status: "error" as const, capabilities: [], message: `Sem resposta da Appmax (${e instanceof Error ? e.message : "erro"}). Confira as credenciais e tente de novo.` };
+      }
+    },
+  }),
+
+
+  testPagarmeConnection: defineAction({
+    description:
+      "Diagnóstico da Pagar.me no Admin (PIN required): consulta de leitura GET /orders?size=1 com a chave secreta salva. Não cria cobrança e nunca expõe a chave. Confere também se os prefixos das chaves combinam com o ambiente (sk_test/pk_test em sandbox, sk_live/pk_live em produção).",
+    request: z.object({ pin: z.string().min(1).max(40) }),
+    response: z.object({
+      status: z.enum(["empty", "ok", "invalid", "error"]),
+      message: z.string(),
+    }),
+    async handler(ctx, args) {
+      const s = await loadSettings(ctx);
+      assertAdmin(s, args.pin);
+      const secret = s.pagarmeSecretKey.trim();
+      const pub = s.pagarmePublicKey.trim();
+      if (!secret) {
+        return { status: "empty" as const, message: "Falta salvar a chave secreta da Pagar.me no Admin (dashboard da Pagar.me > Configurações > Chaves de API). Nunca mande a chave no chat." };
+      }
+      const wantTest = s.pagarmeEnv === "sandbox";
+      if ((wantTest && secret.startsWith("sk_live")) || (!wantTest && secret.startsWith("sk_test"))) {
+        return { status: "invalid" as const, message: `A chave secreta salva é de ${secret.startsWith("sk_test") ? "TESTE (sk_test_)" : "PRODUÇÃO (sk_live_)"}, mas o ambiente escolhido no Admin é ${wantTest ? "sandbox" : "produção"}. Troque a chave ou o ambiente para combinarem e salve de novo.` };
+      }
+      if (pub && ((wantTest && pub.startsWith("pk_live")) || (!wantTest && pub.startsWith("pk_test")))) {
+        return { status: "invalid" as const, message: `A chave pública salva é de ${pub.startsWith("pk_test") ? "TESTE (pk_test_)" : "PRODUÇÃO (pk_live_)"}, mas o ambiente escolhido é ${wantTest ? "sandbox" : "produção"}. O cartão só tokeniza com a chave pública do mesmo ambiente da secreta.` };
+      }
+      try {
+        const r = await pagarmeApi(s, "GET", "/orders?size=1");
+        if (!r.ok) {
+          return { status: r.httpStatus === 401 || r.httpStatus === 403 ? ("invalid" as const) : ("error" as const), message: `A Pagar.me recusou a consulta (${pagarmeErrorDetail(r.data, r.httpStatus)}). Confira a chave secreta, o ambiente (sandbox x produção) e se a conta está na API v5 (dashboard > Configurações > Chaves de API).` };
+        }
+        return { status: "ok" as const, message: `Conexão com a Pagar.me OK (${wantTest ? "sandbox/teste, sem cobrança real" : "produção"}).${pub ? "" : " Falta a chave pública (pk_) para o cartão tokenizar no checkout — Pix e boleto já funcionam só com a secreta."} Lembre de liberar o domínio da loja no dashboard da Pagar.me para a tokenização do cartão e de cadastrar a URL de webhook. Agora faça um pedido de teste pequeno de cada método.` };
+      } catch (e) {
+        return { status: "error" as const, message: `Sem resposta da Pagar.me (${e instanceof Error ? e.message : "erro"}). Confira as credenciais e tente de novo.` };
       }
     },
   }),
@@ -10597,7 +10906,14 @@ export const Actions = {
         emailSmtpPort: z.number().int().min(1).max(65535),
         emailSmtpUser: z.string().max(200),
         emailSmtpPass: z.string().max(500),
-        brGateway: z.enum(["mercadopago", "appmax"]),
+        brGateway: z.enum(["mercadopago", "appmax", "pagarme"]),
+        pagarmeEnabled: z.boolean(),
+        pagarmeEnv: z.enum(["sandbox", "production"]),
+        pagarmeSecretKey: z.string().max(500),
+        pagarmePublicKey: z.string().max(300),
+        pagarmeStatementDescriptor: z.string().max(60),
+        pagarmeMaxInstallments: z.number().int().min(1).max(12),
+        pagarmeWebhookToken: z.string().max(120),
         appmaxEnabled: z.boolean(),
         appmaxEnv: z.enum(["sandbox", "production"]),
         appmaxClientId: z.string().max(300),
@@ -10660,6 +10976,17 @@ export const Actions = {
         emailSmtpUser: args.settings.emailSmtpUser.trim(),
         emailSmtpPass: keepSecret(args.settings.emailSmtpPass, s.emailSmtpPass),
         brGateway: args.settings.brGateway,
+        pagarmeEnabled: args.settings.pagarmeEnabled,
+        pagarmeEnv: args.settings.pagarmeEnv,
+        pagarmeSecretKey: keepSecret(args.settings.pagarmeSecretKey, s.pagarmeSecretKey),
+        pagarmePublicKey: args.settings.pagarmePublicKey.trim(),
+        pagarmeStatementDescriptor: args.settings.pagarmeStatementDescriptor.trim() || "VF SHOP",
+        pagarmeMaxInstallments: args.settings.pagarmeMaxInstallments,
+        pagarmeWebhookToken:
+          keepSecret(args.settings.pagarmeWebhookToken, s.pagarmeWebhookToken) ||
+          (args.settings.pagarmeEnabled
+            ? Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2)
+            : ""),
         appmaxEnabled: args.settings.appmaxEnabled,
         appmaxEnv: args.settings.appmaxEnv,
         appmaxClientId: args.settings.appmaxClientId.trim(),
@@ -15732,6 +16059,98 @@ export async function handleAppmaxWebhook(
       for (const part of parsed.parts as Array<Record<string, unknown>>) {
         const info = asRecord(part.info);
         if (info.appmaxOrderId === appmaxOrderId) part.status = "aprovado";
+      }
+      allPaid = (parsed.parts as Array<Record<string, unknown>>).every((part) => part.status === "aprovado");
+      paymentInfo = JSON.stringify(parsed);
+    }
+  } catch { /* mantém info original */ }
+  const now = new Date();
+  let stages: Record<string, string> = {};
+  try { stages = JSON.parse(row.stageTimestamps || "{}") as Record<string, string>; } catch { stages = {}; }
+  if (allPaid && !stages.confirmado) stages.confirmado = now.toISOString();
+  await db.update(schema.orders).set({
+    paymentInfo,
+    paymentStatus: allPaid ? "aprovado" : row.paymentStatus,
+    status: allPaid && row.status === "pendente" ? "confirmado" : row.status,
+    stageTimestamps: JSON.stringify(stages),
+  }).where(eq(schema.orders.id, row.id));
+  if (allPaid) {
+    const updated = { ...row, paymentInfo, paymentStatus: "aprovado", status: row.status === "pendente" ? "confirmado" : row.status, stageTimestamps: JSON.stringify(stages) };
+    notifyOrderPush(ctx, "paid", toOrder(updated as OrderRow));
+    void sendOrderEmail(s, {
+      code: row.code, customerName: row.customerName, email: row.email,
+      productTitle: row.productTitle, quantity: row.quantity,
+      subtotalCents: row.subtotalCents, discountCents: row.discountCents,
+      shippingCents: row.shippingCents, shippingName: row.shippingName,
+      orderBumpCents: row.orderBumpCents, orderBumpTitle: row.orderBumpTitle,
+      totalCents: row.totalCents, couponCode: row.couponCode,
+      paymentMethod: row.paymentMethod, paymentStatus: "aprovado",
+      parts: null, single: { copyPaste: "", payUrl: "", qrCodeBase64: "" },
+      market: "br", usdRate: s.usdRate, locale: "pt",
+    });
+  }
+  ctx.invalidateQueries();
+  return { ok: true, message: allPaid ? "pedido aprovado" : "parte aprovada" };
+}
+
+// ---------------------------------------------------------------------------
+// Webhook da Pagar.me (POST /webhooks/pagarme/<token>, ver server.ts).
+// Proteção: token secreto no caminho + RECONSULTAR pedido/cobrança na
+// API antes de aprovar. Idempotente: evento repetido de pedido já
+// aprovado não faz nada. Dividido: aprova só a parte paga.
+// ---------------------------------------------------------------------------
+export async function handlePagarmeWebhook(
+  ctx: Ctx,
+  token: string,
+  body: unknown,
+): Promise<{ ok: boolean; message: string }> {
+  const s = await loadSettings(ctx);
+  if (!pagarmeConfigured(s)) return { ok: false, message: "pagarme nao configurada" };
+  if (s.pagarmeWebhookToken && token !== s.pagarmeWebhookToken) {
+    return { ok: false, message: "token invalido" };
+  }
+  const payload = asRecord(body);
+  const data = asRecord(payload.data);
+  const remoteId = asString(data.id);
+  if (!remoteId) return { ok: true, message: "sem id; ignorado" };
+  // Reconsulta oficial: nunca aprovar só pelo corpo do webhook.
+  const isCharge = remoteId.startsWith("ch_");
+  const check = await pagarmeApi(s, "GET", isCharge ? `/charges/${encodeURIComponent(remoteId)}` : `/orders/${encodeURIComponent(remoteId)}`);
+  if (!check.ok) {
+    return check.httpStatus === 404
+      ? { ok: true, message: "nao existe na Pagar.me; ignorado" }
+      : { ok: false, message: "reconsulta falhou" };
+  }
+  const remoteStatus = asString(check.data.status);
+  const internal = pagarmeStatusToInternal(remoteStatus);
+  const orderId = isCharge ? asString(asRecord(check.data.order).id) : remoteId;
+  const chargeId = isCharge ? remoteId : "";
+  const db = ctx.db<typeof schema>();
+  const rows = await db.select().from(schema.orders).orderBy(desc(schema.orders.id)).limit(500);
+  const matches = (info: unknown): boolean => {
+    if (typeof info !== "object" || info === null) return false;
+    const r = info as Record<string, unknown>;
+    if (orderId && r.pagarmeOrderId === orderId) return true;
+    if (chargeId && r.pagarmeChargeId === chargeId) return true;
+    if (Array.isArray(r.parts)) return r.parts.some((part) => matches(asRecord(part).info));
+    return false;
+  };
+  const row = rows.find((r) => {
+    try { return matches(JSON.parse(r.paymentInfo)); } catch { return false; }
+  });
+  if (!row) return { ok: true, message: "pedido nao encontrado; ignorado" };
+  if (internal !== "aprovado") return { ok: true, message: `status ${remoteStatus}; sem aprovacao` };
+  if (row.paymentStatus === "aprovado") return { ok: true, message: "ja aprovado" };
+  let paymentInfo = row.paymentInfo;
+  let allPaid = true;
+  try {
+    const parsed = JSON.parse(row.paymentInfo) as Record<string, unknown>;
+    if (parsed.split === true && Array.isArray(parsed.parts)) {
+      for (const part of parsed.parts as Array<Record<string, unknown>>) {
+        const info = asRecord(part.info);
+        if ((orderId && info.pagarmeOrderId === orderId) || (chargeId && info.pagarmeChargeId === chargeId)) {
+          part.status = "aprovado";
+        }
       }
       allPaid = (parsed.parts as Array<Record<string, unknown>>).every((part) => part.status === "aprovado");
       paymentInfo = JSON.stringify(parsed);
