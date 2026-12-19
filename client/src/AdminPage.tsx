@@ -69,6 +69,7 @@ import {
   currentPushSubscription,
   isIOS,
   isStandaloneApp,
+  playCashRegisterSound,
   pushSupported,
   subscribeToPush,
   unsubscribeFromPush,
@@ -2790,15 +2791,27 @@ function PushNotificationsPanel({ pin }: { pin: string }) {
       setBusy(false);
     }
   };
+  const hearSound = async () => {
+    setError("");
+    const heard = await playCashRegisterSound({ force: true });
+    setMsg(
+      heard
+        ? "Som da caixa tocado neste aparelho. Se não ouviu, aumente o volume de mídia e tire o Não perturbar."
+        : "O navegador bloqueou o som. Toque de novo neste botão com o aplicativo aberto e o volume de mídia alto.",
+    );
+  };
   const test = async () => {
     setBusy(true);
     setMsg("");
     setError("");
     try {
+      // Toca direto no toque do botão, antes da ida e volta do push:
+      // fora do gesto do usuário o Android pode manter o áudio mudo.
+      const heard = await playCashRegisterSound({ force: true, suppressPushMs: 10000 });
       const r = await api.sendTestPush({ pin });
       setMsg(
         r.sent > 0
-          ? `Teste enviado para ${r.sent} aparelho(s). Confere a notificação aí.`
+          ? `Teste enviado para ${r.sent} aparelho(s). ${heard ? "Som da caixa tocado neste aparelho." : "Notificação enviada, mas o som foi bloqueado neste aparelho: toque em Ouvir som da caixa."}`
           : "Nenhum aparelho recebeu. Ative as notificações neste aparelho primeiro.",
       );
     } catch (e) {
@@ -2816,8 +2829,9 @@ function PushNotificationsPanel({ pin }: { pin: string }) {
       <p className="mt-1 text-sm text-[var(--dim)]">
         Receba um aviso no celular a cada pedido criado e a cada pagamento
         confirmado, com valor total. No pedido pago, com o aplicativo
-        aberto, toca som de caixa registradora; com ele fechado, o Android
-        usa o som padrão da notificação. Tocando nela, abre o Admin.
+        aberto e o som liberado por um toque na tela, toca a caixa
+        registradora. Com o aplicativo fechado, o Android usa o som
+        padrão da notificação. Tocando nela, abre o Admin.
       </p>
       {isIOS() && !isStandaloneApp() && (
         <p className="mt-3 rounded-xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800">
@@ -2859,6 +2873,10 @@ function PushNotificationsPanel({ pin }: { pin: string }) {
               className="font-display flex min-h-11 items-center gap-2 rounded-full bg-[var(--accent)] px-5 text-sm font-extrabold text-white disabled:opacity-60"
             >
               <BellRing size={17} /> Enviar notificação de teste
+            </button>
+            <button type="button" onClick={hearSound} disabled={busy}
+              className="flex min-h-11 items-center gap-2 rounded-full border-2 border-[var(--accent)] px-4 text-sm font-extrabold text-[var(--accent)] disabled:opacity-60">
+              <BellRing size={17} /> Ouvir som da caixa
             </button>
             <button
               type="button"

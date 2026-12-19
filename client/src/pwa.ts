@@ -59,6 +59,7 @@ export function isIOS(): boolean {
 let initialized = false;
 let audioCtx: AudioContext | null = null;
 let lastCashSoundAt = 0;
+let suppressPushCashSoundUntil = 0;
 
 function ensureAudioContext(): AudioContext | null {
   if (typeof window === "undefined") return null;
@@ -72,22 +73,66 @@ function ensureAudioContext(): AudioContext | null {
 }
 
 /**
- * Som curto e original de caixa registradora, sintetizado no aparelho
- * (sem arquivo externo): sino metálico + moedas + gaveta. Toca quando
- * o push de pedido pago/teste chega com o aplicativo aberto. Com o
- * aplicativo fechado, o Android decide o som da notificação.
+ * Desbloqueia o áudio dentro do toque do usuário. No Android/Chrome,
+ * criar o AudioContext ou chamar resume() sem aguardar não basta: ele
+ * pode continuar "suspended" e o push que chega depois (fora do toque)
+ * fica mudo. O buffer silencioso confirma a liberação neste aparelho.
  */
-export function playCashRegisterSound(): void {
-  const nowMs = Date.now();
-  if (nowMs - lastCashSoundAt < 1200) return;
-  lastCashSoundAt = nowMs;
+export async function unlockCashRegisterSound(): Promise<boolean> {
   const ctx = ensureAudioContext();
-  if (!ctx) return;
-  void ctx.resume().catch(() => {});
-  const t = ctx.currentTime + 0.02;
+  if (!ctx) return false;
+  try {
+    if (ctx.state !== "running") {
+      await Promise.race([
+        ctx.resume(),
+        new Promise((resolve) => window.setTimeout(resolve, 1500)),
+      ]);
+    }
+    if (ctx.state !== "running") return false;
+    const silent = ctx.createBuffer(1, 1, ctx.sampleRate);
+    const source = ctx.createBufferSource();
+    source.buffer = silent;
+    source.connect(ctx.destination);
+    source.start();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Som curto e original de caixa registradora, sintetizado no aparelho
+ * (sem arquivo externo): sino metálico + moedas + gaveta. O botão de
+ * teste chama esta função diretamente no toque, sem depender da volta
+ * do push. Push de pedido pago também toca com o aplicativo aberto e
+ * áudio já liberado. Com o aplicativo fechado, o Android decide o som
+ * da notificação (Web Push não aceita som personalizado).
+ */
+export async function playCashRegisterSound(options?: {
+  force?: boolean;
+  suppressPushMs?: number;
+}): Promise<boolean> {
+  const nowMs = Date.now();
+  if (!options?.force && nowMs < suppressPushCashSoundUntil) return false;
+  if (nowMs - lastCashSoundAt < 900) return false;
+  const unlocked = await unlockCashRegisterSound();
+  if (!unlocked) return false;
+  const ctx = ensureAudioContext();
+  if (!ctx || ctx.state !== "running") return false;
+  lastCashSoundAt = Date.now();
+  if (options?.suppressPushMs) {
+    suppressPushCashSoundUntil = Date.now() + options.suppressPushMs;
+  }
+  const t = ctx.currentTime + 0.03;
   const master = ctx.createGain();
-  master.gain.setValueAtTime(0.9, t);
-  master.connect(ctx.destination);
+  master.gain.setValueAtTime(0.95, t);
+  const compressor = ctx.createDynamicsCompressor();
+  compressor.threshold.setValueAtTime(-18, t);
+  compressor.knee.setValueAtTime(18, t);
+  compressor.ratio.setValueAtTime(10, t);
+  compressor.attack.setValueAtTime(0.003, t);
+  compressor.release.setValueAtTime(0.18, t);
+  master.connect(compressor).connect(ctx.destination);
 
   const tone = (
     freq: number,
@@ -108,15 +153,15 @@ export function playCashRegisterSound(): void {
     osc.stop(t + start + dur + 0.05);
   };
 
-  // Sino da caixa (duas notas metálicas) + tilintar de moedas.
-  tone(1568, 0, 0.55, 0.22, "triangle");
-  tone(2093, 0.07, 0.65, 0.2, "triangle");
-  tone(2637, 0.16, 0.35, 0.1);
-  tone(3136, 0.24, 0.3, 0.08);
-  tone(4186, 0.31, 0.22, 0.05);
+  // Frequências audíveis no alto-falante do celular + sino da caixa.
+  tone(1318, 0, 0.6, 0.34, "triangle");
+  tone(1760, 0.08, 0.7, 0.32, "triangle");
+  tone(2093, 0.18, 0.45, 0.2);
+  tone(2637, 0.27, 0.36, 0.14);
+  tone(3136, 0.36, 0.28, 0.09);
 
   // Gaveta abrindo: ruído curto filtrado.
-  const noiseDur = 0.28;
+  const noiseDur = 0.3;
   const buffer = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * noiseDur), ctx.sampleRate);
   const channel = buffer.getChannelData(0);
   for (let i = 0; i < channel.length; i++) {
@@ -126,15 +171,16 @@ export function playCashRegisterSound(): void {
   noise.buffer = buffer;
   const filter = ctx.createBiquadFilter();
   filter.type = "bandpass";
-  filter.frequency.setValueAtTime(900, t + 0.1);
-  filter.frequency.exponentialRampToValueAtTime(2400, t + 0.32);
+  filter.frequency.setValueAtTime(850, t + 0.1);
+  filter.frequency.exponentialRampToValueAtTime(2200, t + 0.34);
   filter.Q.value = 0.8;
   const noiseGain = ctx.createGain();
   noiseGain.gain.setValueAtTime(0.0001, t + 0.1);
-  noiseGain.gain.exponentialRampToValueAtTime(0.16, t + 0.16);
+  noiseGain.gain.exponentialRampToValueAtTime(0.22, t + 0.17);
   noiseGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.1 + noiseDur);
   noise.connect(filter).connect(noiseGain).connect(master);
   noise.start(t + 0.1);
+  return true;
 }
 
 export function initPwa(): void {
@@ -154,16 +200,21 @@ export function initPwa(): void {
   // Libera o áudio no primeiro toque/clique (regra dos navegadores),
   // para o som de venda poder tocar quando o push chegar depois.
   const primeAudio = () => {
-    const ctx = ensureAudioContext();
-    void ctx?.resume().catch(() => {});
+    void unlockCashRegisterSound();
   };
   window.addEventListener("pointerdown", primeAudio, { passive: true });
+  window.addEventListener("touchend", primeAudio, { passive: true });
+  window.addEventListener("click", primeAudio, { passive: true });
   window.addEventListener("keydown", primeAudio);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") primeAudio();
+  });
+  window.addEventListener("focus", primeAudio);
 
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.addEventListener("message", (event) => {
       if (event.data?.type === "VF_CASH_REGISTER_SOUND") {
-        playCashRegisterSound();
+        void playCashRegisterSound();
       }
     });
   }
