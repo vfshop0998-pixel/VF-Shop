@@ -35,7 +35,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { api } from "./api";
-import { Footer, InstallAppButton, Logo, OfferTopBar, PromoBanner, offerName, offerSubtitle, resolveMedia, useCountdown, WhatsAppSupport, type Settings } from "./lib";
+import { Footer, InstallAppButton, Logo, OfferTopBar, PromoBanner, offerName, offerSubtitle, resolveMedia, useCountdown, type Settings } from "./lib";
 import { canInstallWithPrompt, isIOS, isStandaloneApp, promptInstall } from "./pwa";
 import { useLocale } from "./i18n";
 
@@ -205,11 +205,18 @@ function ProductCard({
                 }`}
               />
             )}
-            {discount > 0 && (
-              <span className="font-display absolute left-2 top-2 rounded bg-[#00a650] px-1.5 py-0.5 text-xs font-black text-white">
-                {discount}% OFF
-              </span>
-            )}
+            <span className="absolute left-2 top-2 flex flex-col items-start gap-1">
+              {discount > 0 && (
+                <span className="font-display rounded bg-[#00a650] px-1.5 py-0.5 text-xs font-black text-white">
+                  {discount}% OFF
+                </span>
+              )}
+              {(p.featured || p.reviewsCount >= 50) && canAdd && (
+                <span className="font-display rounded bg-[var(--orange)] px-1.5 py-0.5 text-[10px] font-black uppercase text-white">
+                  {locale === "pt" ? "Mais vendido" : locale === "es" ? "Más vendido" : "Best seller"}
+                </span>
+              )}
+            </span>
             {!canAdd && (
               <span className="font-display absolute left-2 top-2 rounded bg-slate-700 px-1.5 py-0.5 text-xs font-black text-white">
                 {t("home.outOfStock")}
@@ -267,7 +274,7 @@ function ProductCard({
             </span>
           )}
           <span className="mt-0.5 flex flex-wrap items-baseline gap-x-1.5">
-            <span className="font-display text-xl font-black leading-tight">
+            <span className="font-display text-[22px] font-black leading-tight">
               {money(price)}
             </span>
             {discount > 0 && (
@@ -621,6 +628,46 @@ function Sheets({
     return <MoreSheet onClose={close} openSheet={setSheet} />;
   if (sheet === "install") return <InstallSheet onClose={close} />;
   return <CartSheet onClose={close} />;
+}
+
+/** Ícone interativo flutuante de cupom/pontos (pedido a partir do
+ *  print circulado): substitui o WhatsApp na vitrine principal, fica
+ *  acima da barra inferior sem tampar o centro dos produtos e abre
+ *  a gaveta de cupons reais da loja. */
+function CouponFloating({ onClick }: { onClick: () => void }) {
+  const { t, locale } = useLocale();
+  const [hidden, setHidden] = useState(false);
+  if (hidden) return null;
+  return (
+    <div className="fixed bottom-[76px] right-3 z-40 flex items-center">
+      <button
+        type="button"
+        onClick={onClick}
+        aria-label={t("coupons.title")}
+        className="vf-coupon-float flex min-h-12 items-center gap-2 rounded-full bg-[#07507e] py-1.5 pl-1.5 pr-4 text-left text-white shadow-xl ring-2 ring-white active:scale-[0.97]"
+      >
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--orange)]">
+          <TicketPercent size={20} />
+        </span>
+        <span className="leading-tight">
+          <span className="font-display block text-[13px] font-black">
+            {locale === "pt" ? "Cupom VF15" : locale === "es" ? "Cupón VF15" : "VF15 coupon"}
+          </span>
+          <span className="block text-[11px] font-semibold text-white/85">
+            {locale === "pt" ? "toque para usar" : locale === "es" ? "toca para usar" : "tap to use"}
+          </span>
+        </span>
+      </button>
+      <button
+        type="button"
+        aria-label="×"
+        onClick={() => setHidden(true)}
+        className="absolute -right-1 -top-2 flex h-6 w-6 items-center justify-center rounded-full bg-slate-700 text-white shadow"
+      >
+        <X size={13} />
+      </button>
+    </div>
+  );
 }
 
 /** Barra de navegação fixa de baixo, estilo aplicativo. */
@@ -1006,15 +1053,19 @@ export function HomePage({ settings }: { settings: Settings }) {
         )}
 
         {offers.length > 0 && (
-          <section id="ofertas" className="mt-8 scroll-mt-40" aria-label={t("home.offers")}>
-            <h2 className="font-display mb-3 flex items-center gap-2 text-xl font-black">
-              <Percent size={21} className="text-[#b91c1c]" /> {t("home.offers")}
-            </h2>
-            <div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-              {offers.map((p) => (
-                <div key={p.slug} className="w-[168px] shrink-0 sm:w-[200px]">
-                  <ProductCard p={p} settings={settings} />
-                </div>
+          <section id="ofertas" className="mt-6 scroll-mt-40 rounded-3xl bg-[#fff3e6] p-3 ring-1 ring-orange-200 sm:p-4" aria-label={t("home.offers")}>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 px-1">
+              <h2 className="font-display flex items-center gap-2 text-xl font-black uppercase text-[#7a0d0d]">
+                <Flame size={22} className="vf-pulse text-[var(--orange)]" />
+                {locale === "pt" ? "Ofertas relâmpago" : locale === "es" ? "Ofertas relámpago" : "Flash deals"}
+              </h2>
+              <span className="font-display rounded-lg bg-[#7a0d0d] px-2.5 py-1 text-sm font-black tabular-nums text-white">
+                {countdown}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+              {offers.slice(0, 10).map((p) => (
+                <ProductCard key={p.slug} p={p} settings={settings} />
               ))}
             </div>
           </section>
@@ -1073,7 +1124,7 @@ export function HomePage({ settings }: { settings: Settings }) {
         )}
       </main>
       <Footer settings={settings} />
-      <WhatsAppSupport lifted />
+      <CouponFloating onClick={() => setSheet("coupons")} />
       <BottomNav active={isOffersRoute ? "offers" : "home"} openSheet={setSheet} />
       <Sheets sheet={sheet} setSheet={setSheet} settings={settings} categories={categories} />
     </div>
@@ -1166,7 +1217,7 @@ export function CategoryPage({
         )}
       </main>
       <Footer settings={settings} />
-      <WhatsAppSupport lifted />
+      <CouponFloating onClick={() => setSheet("coupons")} />
       <BottomNav active="other" openSheet={setSheet} />
       <Sheets sheet={sheet} setSheet={setSheet} settings={settings} categories={categories} />
     </div>
