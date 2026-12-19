@@ -9754,6 +9754,12 @@ export const Actions = {
         if (allMethods.includes("paypal")) {
           throw new Error("PayPal só existe no checkout internacional.");
         }
+        // Boleto desativado pelo dono (2026-12-18): novos pedidos no
+        // Brasil só Pix/cartão, mesmo por chamada direta à API.
+        // Pedidos antigos em boleto continuam no rastreio/Admin.
+        if (allMethods.includes("boleto")) {
+          throw new Error("Boleto desativado — pague com Pix ou cartão de crédito.");
+        }
       } else {
         if (args.cep.trim().length < 2) {
           throw new Error("Informe o código postal.");
@@ -10114,13 +10120,10 @@ export const Actions = {
         // ---- Split payment in two parts (one single order) ----
         const [p1, p2] = args.paymentParts;
         if (!p1 || !p2) throw new Error("Pagamento dividido inválido.");
-        // Boleto não entra no pagamento dividido — só Pix e cartão de
-        // crédito (Pix + cartão, Pix + Pix ou cartão + cartão). O boleto
-        // continua valendo no pagamento único; aqui é rejeitado mesmo que
-        // chegue por uma chamada direta à API, sem passar pela tela.
+        // Boleto desativado também no dividido — só Pix e cartão.
         if (p1.method === "boleto" || p2.method === "boleto") {
           throw new Error(
-            "O pagamento dividido não aceita boleto — divida apenas entre Pix e cartão de crédito.",
+            "Boleto desativado — divida apenas entre Pix e cartão de crédito.",
           );
         }
         if (p1.amountCents + p2.amountCents !== prePixTotal) {

@@ -1021,10 +1021,10 @@ function Badge({ label, children }: { label: string; children: ReactNode }) {
  * Selos das formas de pagamento no rodapé e na seção "Parcele suas
  * compras nas melhores bandeiras".
  *
- * A ordem é exatamente a do print enviado pelo dono — boleto, American
- * Express, Visa, Diners Club, Mastercard, Discover, Aura, Elo,
- * Hipercard e Pix — e é definida uma única vez aqui, valendo para os
- * dois lugares. Não acrescente outras bandeiras nem troque a ordem.
+ * Ordem das bandeiras do Brasil, sem boleto (desativado pelo dono em
+ * 2026-12-18): American Express, Visa, Diners Club, Mastercard,
+ * Discover, Aura, Elo, Hipercard e Pix. Definida uma única vez aqui,
+ * valendo para rodapé e seção de bandeiras.
  * Fora do Brasil aparecem só Visa, Mastercard, Amex, Discover e
  * PayPal — nada de boleto, Pix, Elo, Aura, Hipercard ou Diners, que
  * não são meios da venda internacional (PayPal).
@@ -1043,7 +1043,6 @@ type PaymentBrandId =
   | "paypal";
 
 const PAYMENT_BRAND_ORDER: PaymentBrandId[] = [
-  "boleto",
   "amex",
   "visa",
   "diners",

@@ -74,9 +74,30 @@ export function initPwa(): void {
 
   if ("serviceWorker" in navigator) {
     const register = () => {
-      navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {
-        // Sem service worker a loja continua normal no navegador.
-      });
+      navigator.serviceWorker
+        .register("/sw.js", { scope: "/", updateViaCache: "none" })
+        .then((reg) => {
+          // Força conferir service worker novo ao abrir/voltar ao
+          // aplicativo: push usa o SW ativo, então sem update o
+          // celular pode continuar com notificação antiga por dias.
+          const check = () => reg.update().catch(() => {});
+          check();
+          document.addEventListener("visibilitychange", () => {
+            if (document.visibilityState === "visible") check();
+          });
+          window.addEventListener("focus", check);
+          reg.addEventListener("updatefound", () => {
+            const worker = reg.installing;
+            worker?.addEventListener("statechange", () => {
+              if (worker.state === "installed" && navigator.serviceWorker.controller) {
+                worker.postMessage({ type: "SKIP_WAITING" });
+              }
+            });
+          });
+        })
+        .catch(() => {
+          // Sem service worker a loja continua normal no navegador.
+        });
     };
     if (document.readyState === "complete") register();
     else window.addEventListener("load", register, { once: true });

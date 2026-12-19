@@ -207,7 +207,7 @@ const server = createServer(async (req, res) => {
         "Content-Type": "image/png",
         "Cache-Control": "public, max-age=31536000, immutable",
       });
-      res.end(pwaIconPng(icon.size, icon.maskable, icon.badge));
+      res.end(pwaIconPng(icon.size, icon.maskable, icon.badge, icon.transparent));
       return;
     }
     if (req.method === "POST" && url.pathname.startsWith("/webhooks/appmax/")) {

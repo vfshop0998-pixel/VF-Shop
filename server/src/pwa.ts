@@ -87,7 +87,7 @@ export const PWA_OFFLINE_HTML = `<!doctype html>
 // da rede (/api/ nunca entra em cache), então nada velho é vendido
 // como se fosse atual.
 export const PWA_SERVICE_WORKER = `
-const CACHE = "vf-shop-shell-v4";
+const CACHE = "vf-shop-shell-v5";
 const SHELL = [
   "/",
   "/index.html",
@@ -98,6 +98,7 @@ const SHELL = [
   "/icons/icon-maskable-512.png",
   "/icons/apple-touch-icon.png",
   "/icons/badge-96.png",
+  "/icons/transparent-96.png",
 ];
 
 self.addEventListener("install", (event) => {
@@ -131,7 +132,11 @@ self.addEventListener("push", (event) => {
   event.waitUntil(
     self.registration.showNotification(title, {
       body: data.body || "",
-      // Sem icon grande: Android mostrava segunda logomarca no canto direito.
+      // Ícone grande transparente de propósito: sem "icon", o Chrome
+      // Android gera automaticamente um ícone à direita (segunda
+      // logomarca). Com PNG transparente, esse espaço fica vazio e só
+      // restam o ícone do aplicativo à esquerda e o badge.
+      icon: "/icons/transparent-96.png",
       // Badge da barra de status: silhueta transparente da bolsinha.
       // Ícone colorido com fundo branco opaco vira quadradinho branco
       // no Android, que usa só o canal alfa do badge.
@@ -307,8 +312,8 @@ function iconPixel(u: number, v: number, maskable: boolean): RGBA {
 
 const iconCache = new Map<string, Buffer>();
 
-export function pwaIconPng(size: number, maskable = false, badge = false): Buffer {
-  const key = `${size}:${badge ? "badge" : maskable ? "maskable" : "any"}`;
+export function pwaIconPng(size: number, maskable = false, badge = false, transparent = false): Buffer {
+  const key = `${size}:${transparent ? "transparent" : badge ? "badge" : maskable ? "maskable" : "any"}`;
   const cached = iconCache.get(key);
   if (cached) return cached;
   const raw = Buffer.alloc(size * (1 + size * 4));
@@ -320,9 +325,11 @@ export function pwaIconPng(size: number, maskable = false, badge = false): Buffe
       let r = 0, g = 0, b = 0, a = 0;
       for (const dy of [0.25, 0.75]) {
         for (const dx of [0.25, 0.75]) {
-          const px = badge
-            ? badgePixel((col + dx) / size, (row + dy) / size)
-            : iconPixel((col + dx) / size, (row + dy) / size, maskable);
+          const px = transparent
+            ? ([0, 0, 0, 0] as RGBA)
+            : badge
+              ? badgePixel((col + dx) / size, (row + dy) / size)
+              : iconPixel((col + dx) / size, (row + dy) / size, maskable);
           r += px[0]; g += px[1]; b += px[2]; a += px[3];
         }
       }
@@ -349,11 +356,12 @@ export function pwaIconPng(size: number, maskable = false, badge = false): Buffe
 
 export const PWA_ICON_ROUTES: Record<
   string,
-  { size: number; maskable?: boolean; badge?: boolean }
+  { size: number; maskable?: boolean; badge?: boolean; transparent?: boolean }
 > = {
   "/icons/icon-192.png": { size: 192 },
   "/icons/icon-512.png": { size: 512 },
   "/icons/icon-maskable-512.png": { size: 512, maskable: true },
   "/icons/apple-touch-icon.png": { size: 180 },
   "/icons/badge-96.png": { size: 96, badge: true },
+  "/icons/transparent-96.png": { size: 96, transparent: true },
 };

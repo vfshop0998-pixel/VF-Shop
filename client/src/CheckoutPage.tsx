@@ -590,15 +590,14 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pagarmeActive, pagarmeCardReady, settings.pagarmePublicKey, split, step, method, part1Method, part2Method]);
   // Payment methods follow the MARKET, not the language: Brazil (PT-BR)
-  // pays with Mercado Pago — Pix, credit card and boleto; the
+  // pays with Pix and credit card (boleto desativado pelo dono); the
   // international market (EN/ES, USD) pays with PayPal or credit card
   // charged on PayPal's secure page. The two never mix.
   const availableMethods: Method[] = isIntl
     ? ["paypal", "cartao"]
-    : ["pix", "cartao", "boleto"];
-  // Split payment: boleto is NOT allowed — only Pix and credit card
-  // (Pix + card, Pix + Pix, or card + card). Single payment still
-  // offers boleto; the split parts never do.
+    : ["pix", "cartao"];
+  // Split payment: only Pix and credit card (Pix + card, Pix + Pix,
+  // or card + card). Boleto está desativado também no pagamento único.
   const splitMethods: Method[] = isIntl ? availableMethods : ["pix", "cartao"];
   // International shipping is a single option, priced in the Admin
   // (Mercado Internacional) and charged in USD via PayPal.
