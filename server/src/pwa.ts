@@ -87,7 +87,7 @@ export const PWA_OFFLINE_HTML = `<!doctype html>
 // da rede (/api/ nunca entra em cache), então nada velho é vendido
 // como se fosse atual.
 export const PWA_SERVICE_WORKER = `
-const CACHE = "vf-shop-shell-v8";
+const CACHE = "vf-shop-shell-v9";
 const SHELL = [
   "/",
   "/index.html",
@@ -99,6 +99,7 @@ const SHELL = [
   "/icons/apple-touch-icon.png",
   "/icons/badge-96.png",
   "/icons/transparent-96.png",
+  "/cash-register.mp3",
 ];
 
 self.addEventListener("install", (event) => {
@@ -131,7 +132,7 @@ self.addEventListener("push", (event) => {
   const title = data.title || "VF Shop — nova venda";
   // Som de caixa registradora: Web Push não tem som personalizado com
   // aplicativo fechado (Android usa som do canal/sistema). Com o
-  // aplicativo aberto, avisamos a página para tocar o som sintetizado.
+  // aplicativo aberto, avisamos a página para tocar o som da caixa registradora.
   const soundPromise =
     data.sound === "cash-register"
       ? clients

@@ -34,6 +34,7 @@ import {
   PWA_SERVICE_WORKER,
   pwaIconPng,
 } from "./pwa";
+import { CASH_REGISTER_MP3_BASE64 } from "./cash-register-sound";
 
 const __dirname = join(fileURLToPath(import.meta.url), "..");
 const DIST_DIR = resolve(__dirname, "..", "..", "client", "dist");
@@ -199,6 +200,14 @@ const server = createServer(async (req, res) => {
         "Cache-Control": "no-cache, must-revalidate",
       });
       res.end(PWA_OFFLINE_HTML);
+      return;
+    }
+    if (req.method === "GET" && url.pathname === "/cash-register.mp3") {
+      res.writeHead(200, {
+        "Content-Type": "audio/mpeg",
+        "Cache-Control": "public, max-age=31536000, immutable",
+      });
+      res.end(Buffer.from(CASH_REGISTER_MP3_BASE64, "base64"));
       return;
     }
     if (req.method === "GET" && url.pathname in PWA_ICON_ROUTES) {
