@@ -101,12 +101,15 @@ export async function unlockCashRegisterSound(): Promise<boolean> {
 }
 
 /**
- * Som curto e original de caixa registradora, sintetizado no aparelho
- * (sem arquivo externo): sino metálico + moedas + gaveta. O botão de
- * teste chama esta função diretamente no toque, sem depender da volta
- * do push. Push de pedido pago também toca com o aplicativo aberto e
- * áudio já liberado. Com o aplicativo fechado, o Android decide o som
- * da notificação (Web Push não aceita som personalizado).
+ * Som curto e original de caixa registradora clássica ("cha-ching"),
+ * sintetizado no aparelho (sem arquivo externo): tecla mecânica,
+ * gaveta deslizando e batendo, um sino metálico único e moedas
+ * tilintando. Nada de sequência de notas musicais, que soa eletrônica.
+ * O botão de teste chama esta função diretamente no toque, sem
+ * depender da volta do push. Push de pedido pago também toca com o
+ * aplicativo aberto e áudio já liberado. Com o aplicativo fechado, o
+ * Android decide o som da notificação (Web Push não aceita som
+ * personalizado).
  */
 export async function playCashRegisterSound(options?: {
   force?: boolean;
@@ -134,52 +137,105 @@ export async function playCashRegisterSound(options?: {
   compressor.release.setValueAtTime(0.18, t);
   master.connect(compressor).connect(ctx.destination);
 
-  const tone = (
-    freq: number,
+  // Ruído mecânico curto (tecla, trava, gaveta): sempre filtrado e com
+  // envelope rápido, para soar como metal/madeira e não como chiado.
+  const noiseBurst = (
     start: number,
     dur: number,
     gain: number,
-    type: OscillatorType = "sine",
+    filterType: BiquadFilterType,
+    freqStart: number,
+    freqEnd: number,
+    q = 0.9,
   ) => {
-    const osc = ctx.createOscillator();
+    const frames = Math.max(1, Math.ceil(ctx.sampleRate * dur));
+    const buffer = ctx.createBuffer(1, frames, ctx.sampleRate);
+    const channel = buffer.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < frames; i++) {
+      // Ruído levemente "amassado" (média com a amostra anterior) tira
+      // o brilho artificial de ruído branco puro.
+      const white = Math.random() * 2 - 1;
+      last = last * 0.35 + white * 0.65;
+      channel[i] = last * (1 - i / frames);
+    }
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = filterType;
+    filter.frequency.setValueAtTime(freqStart, t + start);
+    filter.frequency.exponentialRampToValueAtTime(
+      Math.max(40, freqEnd),
+      t + start + dur,
+    );
+    filter.Q.value = q;
     const g = ctx.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(freq, t + start);
-    g.gain.setValueAtTime(0, t + start);
-    g.gain.linearRampToValueAtTime(gain, t + start + 0.008);
+    g.gain.setValueAtTime(0.0001, t + start);
+    g.gain.exponentialRampToValueAtTime(gain, t + start + 0.012);
     g.gain.exponentialRampToValueAtTime(0.0001, t + start + dur);
-    osc.connect(g).connect(master);
-    osc.start(t + start);
-    osc.stop(t + start + dur + 0.05);
+    source.connect(filter).connect(g).connect(master);
+    source.start(t + start);
   };
 
-  // Frequências audíveis no alto-falante do celular + sino da caixa.
-  tone(1318, 0, 0.6, 0.34, "triangle");
-  tone(1760, 0.08, 0.7, 0.32, "triangle");
-  tone(2093, 0.18, 0.45, 0.2);
-  tone(2637, 0.27, 0.36, 0.14);
-  tone(3136, 0.36, 0.28, 0.09);
+  // Batida metálica única (sino ou moeda): parciais inarmônicos com
+  // decaimentos diferentes, como metal de verdade. Um sino só, sem
+  // arpejo — é o "ching" da caixa antiga.
+  const metalStrike = (
+    baseFreq: number,
+    start: number,
+    gain: number,
+    decay: number,
+  ) => {
+    const partials: Array<[number, number, number]> = [
+      // [razão da frequência, ganho relativo, fração do decaimento]
+      [1, 1, 1],
+      [2.02, 0.55, 0.72],
+      [2.74, 0.42, 0.5],
+      [3.76, 0.26, 0.34],
+      [5.4, 0.13, 0.2],
+    ];
+    for (const [ratio, rel, frac] of partials) {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(baseFreq * ratio, t + start);
+      const dur = decay * frac;
+      g.gain.setValueAtTime(0, t + start);
+      g.gain.linearRampToValueAtTime(gain * rel, t + start + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + start + dur);
+      osc.connect(g).connect(master);
+      osc.start(t + start);
+      osc.stop(t + start + dur + 0.05);
+    }
+    // Ataque do martelo no metal.
+    noiseBurst(start, 0.03, gain * 0.5, "highpass", 3800, 5200, 0.7);
+  };
 
-  // Gaveta abrindo: ruído curto filtrado.
-  const noiseDur = 0.3;
-  const buffer = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * noiseDur), ctx.sampleRate);
-  const channel = buffer.getChannelData(0);
-  for (let i = 0; i < channel.length; i++) {
-    channel[i] = (Math.random() * 2 - 1) * (1 - i / channel.length);
+  // 1) "Cha": tecla mecânica + trava soltando.
+  noiseBurst(0, 0.05, 0.5, "bandpass", 1900, 900, 1.1);
+  noiseBurst(0.035, 0.04, 0.34, "bandpass", 2600, 1300, 1.4);
+
+  // 2) Gaveta deslizando para fora e batendo no fim do trilho.
+  noiseBurst(0.06, 0.3, 0.2, "bandpass", 520, 1500, 0.7);
+  noiseBurst(0.3, 0.09, 0.42, "lowpass", 700, 180, 0.8);
+  noiseBurst(0.315, 0.05, 0.2, "bandpass", 1500, 700, 1.2);
+
+  // 3) "Ching": sino único da caixa, bem no impacto da gaveta.
+  metalStrike(1975, 0.31, 0.42, 0.85);
+
+  // 4) Moedas tilintando na gaveta logo depois do sino.
+  const coins: Array<[number, number, number]> = [
+    // [início, frequência base, ganho]
+    [0.44, 5230, 0.1],
+    [0.5, 6110, 0.085],
+    [0.55, 4680, 0.09],
+    [0.63, 5740, 0.07],
+    [0.7, 4920, 0.055],
+  ];
+  for (const [start, freq, gain] of coins) {
+    metalStrike(freq, start, gain, 0.22);
   }
-  const noise = ctx.createBufferSource();
-  noise.buffer = buffer;
-  const filter = ctx.createBiquadFilter();
-  filter.type = "bandpass";
-  filter.frequency.setValueAtTime(850, t + 0.1);
-  filter.frequency.exponentialRampToValueAtTime(2200, t + 0.34);
-  filter.Q.value = 0.8;
-  const noiseGain = ctx.createGain();
-  noiseGain.gain.setValueAtTime(0.0001, t + 0.1);
-  noiseGain.gain.exponentialRampToValueAtTime(0.22, t + 0.17);
-  noiseGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.1 + noiseDur);
-  noise.connect(filter).connect(noiseGain).connect(master);
-  noise.start(t + 0.1);
+
   return true;
 }
 
