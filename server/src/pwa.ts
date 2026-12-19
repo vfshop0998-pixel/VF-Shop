@@ -87,7 +87,7 @@ export const PWA_OFFLINE_HTML = `<!doctype html>
 // da rede (/api/ nunca entra em cache), então nada velho é vendido
 // como se fosse atual.
 export const PWA_SERVICE_WORKER = `
-const CACHE = "vf-shop-shell-v3";
+const CACHE = "vf-shop-shell-v4";
 const SHELL = [
   "/",
   "/index.html",
@@ -131,7 +131,7 @@ self.addEventListener("push", (event) => {
   event.waitUntil(
     self.registration.showNotification(title, {
       body: data.body || "",
-      icon: "/icons/icon-192.png",
+      // Sem icon grande: Android mostrava segunda logomarca no canto direito.
       // Badge da barra de status: silhueta transparente da bolsinha.
       // Ícone colorido com fundo branco opaco vira quadradinho branco
       // no Android, que usa só o canal alfa do badge.

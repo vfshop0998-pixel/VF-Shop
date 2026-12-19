@@ -2620,13 +2620,13 @@ function salePushPayload(
   return kind === "paid"
     ? {
         title: `Pedido pago ${method ? `${method} ` : ""}com sucesso`,
-        body: `${total} · VF Shop`,
+        body: `Valor total: ${total}`,
         url: "/#/admin",
         tag: `vf-shop-pago-${order.code}`,
       }
     : {
         title: `Novo pedido gerado ${method}`.trim(),
-        body: `${total} · VF Shop`,
+        body: `Valor total: ${total}`,
         url: "/#/admin",
         tag: `vf-shop-pedido-${order.code}`,
       };
@@ -2660,13 +2660,13 @@ function affiliateSalePushPayload(
   return kind === "paid"
     ? {
         title: `Venda paga ${method ? `${method} ` : ""}com sucesso`,
-        body: `${total}${gain} · VF Shop`,
+        body: `Valor total: ${total}${gain}`,
         url: "/#/afiliado",
         tag: `vf-shop-afiliado-pago-${order.code}`,
       }
     : {
         title: `Nova venda gerada ${method} pelo seu link`.replace("  ", " ").trim(),
-        body: `${total}${gain} · VF Shop`,
+        body: `Valor total: ${total}${gain}`,
         url: "/#/afiliado",
         tag: `vf-shop-afiliado-pedido-${order.code}`,
       };
