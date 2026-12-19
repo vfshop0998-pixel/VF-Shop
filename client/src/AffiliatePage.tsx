@@ -1962,14 +1962,11 @@ function AffiliateStoreCustomizationPanel({ aff }: { aff: NonNullable<PanelData[
               onChange={(e) => setOffer({ ...offer, countdownEndsAt: e.target.value })} />
           )}
         </div>
-        <div className="flex items-end gap-4 pb-1">
+        <div className="flex items-end pb-1">
           <label className="flex min-h-11 items-center gap-2 text-sm font-semibold">
-            <input type="checkbox" checked={offer.showMarquee !== false}
-              onChange={(e) => setOffer({ ...offer, showMarquee: e.target.checked })} /> Ledzinho
-          </label>
-          <label className="flex min-h-11 items-center gap-2 text-sm font-semibold">
-            <input type="checkbox" checked={offer.showOfferBar !== false}
-              onChange={(e) => setOffer({ ...offer, showOfferBar: e.target.checked })} /> Faixa da oferta
+            <input type="checkbox" checked={offer.topBarEnabled === true}
+              onChange={(e) => setOffer({ ...offer, topBarEnabled: e.target.checked, ...(e.target.checked ? { showMarquee: true, showOfferBar: true } : {}) })}
+              className="h-5 w-5 accent-[#0b7ab8]" /> Ledzinho + cronômetro do topo no meu link
           </label>
         </div>
       </div>

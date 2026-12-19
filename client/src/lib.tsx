@@ -814,7 +814,7 @@ export function withNoTranslate(text: string, token: string): ReactNode {
  *  (Configurações > Ofertas), nos três idiomas. */
 export function OfferMarquee({ settings }: { settings: Settings }) {
   const { t, locale, isIntl, money } = useLocale();
-  if (settings.offer?.showMarquee === false) return null;
+  if (settings.offer?.topBarEnabled !== true || settings.offer?.showMarquee === false) return null;
   const configured = offerMarqueeItems(settings, locale);
   const items = configured.length > 0
     ? configured
@@ -857,6 +857,9 @@ export function OfferMarquee({ settings }: { settings: Settings }) {
 export function OfferTopBar({ settings, sticky = true }: { settings: Settings; sticky?: boolean }) {
   const { t, locale } = useLocale();
   const countdown = useCountdown(settings);
+  // Desligado por padrão (2026-12-18): só volta se o dono ligar no
+  // Admin > Configurações > Ofertas. Oferta interna da página fica.
+  if (settings.offer?.topBarEnabled !== true) return null;
   return (
     <>
       <OfferMarquee settings={settings} />

@@ -992,32 +992,39 @@ function SettingsForm({ pin, initial }: { pin: string; initial: AdminSettings })
       <section className={sectionCls}>
         <h2 className={h2Cls}>Ofertas</h2>
         <p className="mt-1 text-sm text-[var(--dim)]">
-          Aqui você edita a oferta da loja: o nome dela, os textos do
-          “ledzinho” que fica passando no topo, a faixa com o relógio
-          contando para expirar e até quando o cronômetro conta. Salvar
-          vale na loja na hora, sem mexer em código.
+          Aqui você edita a oferta da loja. O ledzinho e o cronômetro
+          do topo ficam desligados por padrão; ligue só se quiser que
+          eles voltem na vitrine, no produto e no checkout. As ofertas
+          dentro da página continuam aparecendo normalmente.
         </p>
         <div className="mt-4 space-y-5">
-          <div className="flex flex-wrap gap-x-6 gap-y-2">
-            <label className="flex min-h-11 items-center gap-2 text-sm font-semibold">
-              <input
-                type="checkbox"
-                checked={s.offer.showMarquee}
-                onChange={(e) => set("offer", { ...s.offer, showMarquee: e.target.checked })}
-                className="h-5 w-5 accent-[#0b7ab8]"
-              />
-              Mostrar a faixinha rolante do topo (ledzinho)
-            </label>
-            <label className="flex min-h-11 items-center gap-2 text-sm font-semibold">
-              <input
-                type="checkbox"
-                checked={s.offer.showOfferBar}
-                onChange={(e) => set("offer", { ...s.offer, showOfferBar: e.target.checked })}
-                className="h-5 w-5 accent-[#0b7ab8]"
-              />
-              Mostrar a faixa da oferta com o cronômetro
-            </label>
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-[var(--border)] p-4">
+            <div className="min-w-0">
+              <p className="font-display text-base font-black">Ledzinho + cronômetro do topo</p>
+              <p className="mt-1 text-sm text-[var(--dim)]">
+                {s.offer.topBarEnabled ? "Ativado: aparece no topo das páginas." : "Desativado: topo limpo, só logomarca, busca e categorias."}
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={!!s.offer.topBarEnabled}
+              aria-label="Ativar ou desativar ledzinho e cronômetro do topo"
+              onClick={() => {
+                const enabled = !s.offer.topBarEnabled;
+                set("offer", {
+                  ...s.offer,
+                  topBarEnabled: enabled,
+                  ...(enabled ? { showMarquee: true, showOfferBar: true } : {}),
+                });
+              }}
+              className={`relative h-12 w-24 shrink-0 rounded-full font-display text-sm font-black text-white transition ${s.offer.topBarEnabled ? "bg-emerald-600" : "bg-slate-400"}`}
+            >
+              <span className={`absolute top-1 h-10 w-10 rounded-full bg-white shadow transition-all ${s.offer.topBarEnabled ? "left-[52px]" : "left-1"}`} />
+              <span className={s.offer.topBarEnabled ? "pr-9" : "pl-9"}>{s.offer.topBarEnabled ? "Ligado" : "Desligado"}</span>
+            </button>
           </div>
+          <p className="-mt-2 text-sm text-[var(--dim)]">Depois de ligar ou desligar, toque em salvar as configurações.</p>
 
           <div>
             <span className={labelCls}>Nome da oferta</span>

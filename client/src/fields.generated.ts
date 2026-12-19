@@ -538,6 +538,9 @@ export const FIELDS = {
         }
       },
       "offer": {
+        "topBarEnabled": {
+          "name": "topBarEnabled"
+        },
         "showMarquee": {
           "name": "showMarquee"
         },
@@ -1725,6 +1728,9 @@ export const FIELDS = {
       "maxLength": 40
     },
     "offer": {
+      "topBarEnabled": {
+        "name": "topBarEnabled"
+      },
       "showMarquee": {
         "name": "showMarquee"
       },

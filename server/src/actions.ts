@@ -244,6 +244,9 @@ const EMPTY_SUPPLIER: Suppliers["aliexpress"] = {
 // nenhuma outra configuração do dono.
 const offerText = z.string().max(120);
 const offerSchema = z.object({
+  // Ledzinho + cronômetro do topo: desligado por padrão desde
+  // 2026-12-18 (pedido do Flavio). Ofertas dentro da página seguem.
+  topBarEnabled: z.boolean().default(false),
   showMarquee: z.boolean().default(true),
   showOfferBar: z.boolean().default(true),
   namePt: offerText.default("OFERTA DO DIA"),
@@ -262,6 +265,7 @@ const offerSchema = z.object({
 });
 type StoreOffer = z.infer<typeof offerSchema>;
 const DEFAULT_OFFER: StoreOffer = {
+  topBarEnabled: false,
   showMarquee: true,
   showOfferBar: true,
   namePt: "OFERTA DO DIA",
@@ -8484,10 +8488,10 @@ async function runAssistantCommand(
       );
     }
     if (/(desliga|desativa|esconde|tira)/.test(norm)) {
-      s.offer = { ...s.offer, showOfferBar: false };
+      s.offer = { ...s.offer, topBarEnabled: false };
       await saveSettings(ctx, s);
       ctx.invalidateQueries();
-      return assistantDone("Desliguei a faixa da oferta com cronômetro.");
+      return assistantDone("Desliguei o ledzinho e o cronômetro do topo. As ofertas dentro da página continuam.");
     }
     const nameMatch = command.match(
       /(?:oferta\s+para|para|chama(?:r)?\s+de|nome\s+para)\s+(.+?)(?:\s+at[eé](?=\s|$)|\s+por\s+\d|\s*$)/i,
@@ -8499,7 +8503,7 @@ async function runAssistantCommand(
       .replace(/^(a|o)\s+/i, "")
       .trim();
     if (rawName && !/^oferta\b/i.test(rawName)) rawName = `Oferta ${rawName}`;
-    const offer = { ...s.offer, showOfferBar: true };
+    const offer = { ...s.offer, topBarEnabled: true, showMarquee: true, showOfferBar: true };
     const details: string[] = [];
     if (rawName) {
       offer.namePt = rawName.toUpperCase().slice(0, 120);
@@ -9517,7 +9521,7 @@ export const Actions = {
             const co = aff.customOffer ? JSON.parse(aff.customOffer) : null;
             if (co && typeof co === "object") {
               offer = { ...offer };
-              for (const k of ["showMarquee","showOfferBar","namePt","nameEn","nameEs","subtitlePt","subtitleEn","subtitleEs","countdownMode","countdownEndsAt"] as const) {
+              for (const k of ["topBarEnabled","showMarquee","showOfferBar","namePt","nameEn","nameEs","subtitlePt","subtitleEn","subtitleEs","countdownMode","countdownEndsAt"] as const) {
                 if (co[k] !== undefined && co[k] !== "") (offer as Record<string, unknown>)[k] = co[k];
               }
               for (const k of ["marqueePt","marqueeEn","marqueeEs"] as const) {
