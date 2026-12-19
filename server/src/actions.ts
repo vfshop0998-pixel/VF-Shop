@@ -2536,12 +2536,6 @@ async function ensureVapidKeys(ctx: Ctx): Promise<VapidKeys> {
   return keys;
 }
 
-function fmtBRLPush(cents: number): string {
-  return (cents / 100).toLocaleString("pt-BR", {
-    style: "currency",
-    currency: "BRL",
-  });
-}
 
 /**
  * Dispara push só para os aparelhos do dono certo: affiliateCode ""
@@ -2587,71 +2581,92 @@ async function notifySalePush(
   }
 }
 
+function pushMoney(cents: number, currency = "BRL"): string {
+  const cur = ["BRL", "USD", "EUR"].includes(currency) ? currency : "BRL";
+  return (cents / 100).toLocaleString(cur === "BRL" ? "pt-BR" : "en-US", {
+    style: "currency",
+    currency: cur,
+  });
+}
+
+function pushMethodLabel(method = ""): string {
+  if (method === "pix") return "no Pix";
+  if (method === "boleto") return "no boleto";
+  if (method === "cartao") return "no cartão";
+  if (method === "paypal") return "no PayPal";
+  if (method === "dividido") return "no pagamento dividido";
+  return "";
+}
+
 function salePushPayload(
   kind: "created" | "paid" | "test",
-  order: { code: string; productTitle: string; quantity: number; totalCents: number },
+  order: {
+    code: string;
+    totalCents: number;
+    paymentMethod?: string;
+    currency?: string;
+  },
 ): PushPayload {
   if (kind === "test") {
     return {
-      title: "VF Shop — notificação de teste",
-      body: "Funcionou! É assim que você vai receber os avisos de venda neste aparelho.",
+      title: "VF Shop — teste",
+      body: "Notificações ativadas neste aparelho.",
       url: "/#/admin",
       tag: "vf-shop-teste",
     };
   }
-  const item = `${order.quantity}x ${order.productTitle}`;
-  const total = fmtBRLPush(order.totalCents);
+  const total = pushMoney(order.totalCents, order.currency);
+  const method = pushMethodLabel(order.paymentMethod);
   return kind === "paid"
     ? {
-        title: `Pagamento confirmado — ${total}`,
-        body: `${item} · Pedido ${order.code}`,
+        title: `Pedido pago ${method ? `${method} ` : ""}com sucesso`,
+        body: `${total} · VF Shop`,
         url: "/#/admin",
         tag: `vf-shop-pago-${order.code}`,
       }
     : {
-        title: `Novo pedido na VF Shop — ${total}`,
-        body: `${item} · Pedido ${order.code}`,
+        title: `Novo pedido gerado ${method}`.trim(),
+        body: `${total} · VF Shop`,
         url: "/#/admin",
         tag: `vf-shop-pedido-${order.code}`,
       };
 }
 
-
-/** Push para o afiliado: só venda dele, com a comissão dele. */
+/** Push para o afiliado: só venda dele, curto, com a comissão dele. */
 function affiliateSalePushPayload(
   kind: "created" | "paid" | "test",
   order: {
     code: string;
-    productTitle: string;
-    quantity: number;
     totalCents: number;
     affiliateGainCents: number;
+    paymentMethod?: string;
+    currency?: string;
   },
 ): PushPayload {
   if (kind === "test") {
     return {
-      title: "VF Shop — notificação de teste",
-      body: "Funcionou! É assim que você vai receber os avisos das suas vendas neste aparelho.",
+      title: "VF Shop — teste",
+      body: "Notificações das suas vendas ativadas neste aparelho.",
       url: "/#/afiliado",
       tag: "vf-shop-afiliado-teste",
     };
   }
-  const item = `${order.quantity}x ${order.productTitle}`;
-  const total = fmtBRLPush(order.totalCents);
+  const total = pushMoney(order.totalCents, order.currency);
+  const method = pushMethodLabel(order.paymentMethod);
   const gain =
     order.affiliateGainCents > 0
-      ? ` · Sua comissão: ${fmtBRLPush(order.affiliateGainCents)}`
+      ? ` · Comissão: ${pushMoney(order.affiliateGainCents, order.currency)}`
       : "";
   return kind === "paid"
     ? {
-        title: `Pagamento confirmado — ${total}`,
-        body: `${item} · Pedido ${order.code}${gain}`,
+        title: `Venda paga ${method ? `${method} ` : ""}com sucesso`,
+        body: `${total}${gain} · VF Shop`,
         url: "/#/afiliado",
         tag: `vf-shop-afiliado-pago-${order.code}`,
       }
     : {
-        title: `Nova venda pelo seu link — ${total}`,
-        body: `${item} · Pedido ${order.code}${gain}`,
+        title: `Nova venda gerada ${method} pelo seu link`.replace("  ", " ").trim(),
+        body: `${total}${gain} · VF Shop`,
         url: "/#/afiliado",
         tag: `vf-shop-afiliado-pedido-${order.code}`,
       };
@@ -10422,10 +10437,10 @@ export const Actions = {
       // o pedido segue normal.
       {
         const order = toOrder(row);
-        notifyOrderPush(ctx, "created", order);
-        if (order.paymentStatus === "aprovado") {
-          notifyOrderPush(ctx, "paid", order);
-        }
+        // Pago já na criação: só o aviso de pago, sem duplicar com
+        // "gerado". Pendente (ex.: Pix gerado): só o aviso de gerado;
+        // o de pago sai quando a confirmação chegar.
+        notifyOrderPush(ctx, order.paymentStatus === "aprovado" ? "paid" : "created", order);
       }
       return { order: toOrder(row) };
     },
@@ -11401,8 +11416,6 @@ export const Actions = {
         ctx,
         salePushPayload("test", {
           code: "",
-          productTitle: "",
-          quantity: 0,
           totalCents: 0,
         }),
       );
@@ -11539,8 +11552,6 @@ export const Actions = {
         ctx,
         affiliateSalePushPayload("test", {
           code: "",
-          productTitle: "",
-          quantity: 0,
           totalCents: 0,
           affiliateGainCents: 0,
         }),

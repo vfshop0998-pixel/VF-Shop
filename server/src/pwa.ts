@@ -87,7 +87,7 @@ export const PWA_OFFLINE_HTML = `<!doctype html>
 // da rede (/api/ nunca entra em cache), então nada velho é vendido
 // como se fosse atual.
 export const PWA_SERVICE_WORKER = `
-const CACHE = "vf-shop-shell-v2";
+const CACHE = "vf-shop-shell-v3";
 const SHELL = [
   "/",
   "/index.html",
@@ -97,6 +97,7 @@ const SHELL = [
   "/icons/icon-512.png",
   "/icons/icon-maskable-512.png",
   "/icons/apple-touch-icon.png",
+  "/icons/badge-96.png",
 ];
 
 self.addEventListener("install", (event) => {
@@ -131,7 +132,10 @@ self.addEventListener("push", (event) => {
     self.registration.showNotification(title, {
       body: data.body || "",
       icon: "/icons/icon-192.png",
-      badge: "/icons/icon-192.png",
+      // Badge da barra de status: silhueta transparente da bolsinha.
+      // Ícone colorido com fundo branco opaco vira quadradinho branco
+      // no Android, que usa só o canal alfa do badge.
+      badge: "/icons/badge-96.png",
       tag: data.tag || "vf-shop-venda",
       data: { url: data.url || "/#/admin" },
     })
@@ -271,6 +275,21 @@ const BOLT: [number, number][] = [
   [0.515, 0.545],
 ];
 
+function badgePixel(u: number, v: number): RGBA {
+  // Silhueta monocromática com fundo transparente: sacola cheia com o
+  // raio vazado. O Android tinge o badge e usa só o alfa; fundo
+  // transparente é o que faz a bolsinha aparecer na barra de status
+  // em vez de um quadrado branco.
+  const x = 0.5 + (u - 0.5) / 0.92;
+  const y = 0.5 + (v - 0.5) / 0.92;
+  const handleDist = Math.hypot(x - 0.5, y - 0.315);
+  if (y <= 0.33 && handleDist >= 0.105 && handleDist <= 0.155) return WHITE;
+  if (insideRoundedRect(x, y, 0.21, 0.295, 0.79, 0.85, 0.11)) {
+    return insidePolygon(x, y, BOLT) ? [0, 0, 0, 0] : WHITE;
+  }
+  return [0, 0, 0, 0];
+}
+
 function iconPixel(u: number, v: number, maskable: boolean): RGBA {
   // Maskable: conteúdo dentro da zona segura (80% centrais).
   const s = maskable ? 0.8 : 1;
@@ -288,8 +307,8 @@ function iconPixel(u: number, v: number, maskable: boolean): RGBA {
 
 const iconCache = new Map<string, Buffer>();
 
-export function pwaIconPng(size: number, maskable = false): Buffer {
-  const key = `${size}:${maskable ? "maskable" : "any"}`;
+export function pwaIconPng(size: number, maskable = false, badge = false): Buffer {
+  const key = `${size}:${badge ? "badge" : maskable ? "maskable" : "any"}`;
   const cached = iconCache.get(key);
   if (cached) return cached;
   const raw = Buffer.alloc(size * (1 + size * 4));
@@ -301,7 +320,9 @@ export function pwaIconPng(size: number, maskable = false): Buffer {
       let r = 0, g = 0, b = 0, a = 0;
       for (const dy of [0.25, 0.75]) {
         for (const dx of [0.25, 0.75]) {
-          const px = iconPixel((col + dx) / size, (row + dy) / size, maskable);
+          const px = badge
+            ? badgePixel((col + dx) / size, (row + dy) / size)
+            : iconPixel((col + dx) / size, (row + dy) / size, maskable);
           r += px[0]; g += px[1]; b += px[2]; a += px[3];
         }
       }
@@ -326,9 +347,13 @@ export function pwaIconPng(size: number, maskable = false): Buffer {
   return png;
 }
 
-export const PWA_ICON_ROUTES: Record<string, { size: number; maskable?: boolean }> = {
+export const PWA_ICON_ROUTES: Record<
+  string,
+  { size: number; maskable?: boolean; badge?: boolean }
+> = {
   "/icons/icon-192.png": { size: 192 },
   "/icons/icon-512.png": { size: 512 },
   "/icons/icon-maskable-512.png": { size: 512, maskable: true },
   "/icons/apple-touch-icon.png": { size: 180 },
+  "/icons/badge-96.png": { size: 96, badge: true },
 };
