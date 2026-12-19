@@ -57,6 +57,85 @@ export function isIOS(): boolean {
 }
 
 let initialized = false;
+let audioCtx: AudioContext | null = null;
+let lastCashSoundAt = 0;
+
+function ensureAudioContext(): AudioContext | null {
+  if (typeof window === "undefined") return null;
+  const Ctor =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext })
+      .webkitAudioContext;
+  if (!Ctor) return null;
+  audioCtx ??= new Ctor();
+  return audioCtx;
+}
+
+/**
+ * Som curto e original de caixa registradora, sintetizado no aparelho
+ * (sem arquivo externo): sino metálico + moedas + gaveta. Toca quando
+ * o push de pedido pago/teste chega com o aplicativo aberto. Com o
+ * aplicativo fechado, o Android decide o som da notificação.
+ */
+export function playCashRegisterSound(): void {
+  const nowMs = Date.now();
+  if (nowMs - lastCashSoundAt < 1200) return;
+  lastCashSoundAt = nowMs;
+  const ctx = ensureAudioContext();
+  if (!ctx) return;
+  void ctx.resume().catch(() => {});
+  const t = ctx.currentTime + 0.02;
+  const master = ctx.createGain();
+  master.gain.setValueAtTime(0.9, t);
+  master.connect(ctx.destination);
+
+  const tone = (
+    freq: number,
+    start: number,
+    dur: number,
+    gain: number,
+    type: OscillatorType = "sine",
+  ) => {
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, t + start);
+    g.gain.setValueAtTime(0, t + start);
+    g.gain.linearRampToValueAtTime(gain, t + start + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + start + dur);
+    osc.connect(g).connect(master);
+    osc.start(t + start);
+    osc.stop(t + start + dur + 0.05);
+  };
+
+  // Sino da caixa (duas notas metálicas) + tilintar de moedas.
+  tone(1568, 0, 0.55, 0.22, "triangle");
+  tone(2093, 0.07, 0.65, 0.2, "triangle");
+  tone(2637, 0.16, 0.35, 0.1);
+  tone(3136, 0.24, 0.3, 0.08);
+  tone(4186, 0.31, 0.22, 0.05);
+
+  // Gaveta abrindo: ruído curto filtrado.
+  const noiseDur = 0.28;
+  const buffer = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * noiseDur), ctx.sampleRate);
+  const channel = buffer.getChannelData(0);
+  for (let i = 0; i < channel.length; i++) {
+    channel[i] = (Math.random() * 2 - 1) * (1 - i / channel.length);
+  }
+  const noise = ctx.createBufferSource();
+  noise.buffer = buffer;
+  const filter = ctx.createBiquadFilter();
+  filter.type = "bandpass";
+  filter.frequency.setValueAtTime(900, t + 0.1);
+  filter.frequency.exponentialRampToValueAtTime(2400, t + 0.32);
+  filter.Q.value = 0.8;
+  const noiseGain = ctx.createGain();
+  noiseGain.gain.setValueAtTime(0.0001, t + 0.1);
+  noiseGain.gain.exponentialRampToValueAtTime(0.16, t + 0.16);
+  noiseGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.1 + noiseDur);
+  noise.connect(filter).connect(noiseGain).connect(master);
+  noise.start(t + 0.1);
+}
 
 export function initPwa(): void {
   if (initialized || typeof window === "undefined") return;
@@ -71,6 +150,23 @@ export function initPwa(): void {
     deferredPrompt = null;
     notify();
   });
+
+  // Libera o áudio no primeiro toque/clique (regra dos navegadores),
+  // para o som de venda poder tocar quando o push chegar depois.
+  const primeAudio = () => {
+    const ctx = ensureAudioContext();
+    void ctx?.resume().catch(() => {});
+  };
+  window.addEventListener("pointerdown", primeAudio, { passive: true });
+  window.addEventListener("keydown", primeAudio);
+
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.addEventListener("message", (event) => {
+      if (event.data?.type === "VF_CASH_REGISTER_SOUND") {
+        playCashRegisterSound();
+      }
+    });
+  }
 
   if ("serviceWorker" in navigator) {
     const register = () => {

@@ -87,7 +87,7 @@ export const PWA_OFFLINE_HTML = `<!doctype html>
 // da rede (/api/ nunca entra em cache), então nada velho é vendido
 // como se fosse atual.
 export const PWA_SERVICE_WORKER = `
-const CACHE = "vf-shop-shell-v5";
+const CACHE = "vf-shop-shell-v6";
 const SHELL = [
   "/",
   "/index.html",
@@ -129,8 +129,24 @@ self.addEventListener("push", (event) => {
     data = { body: event.data ? event.data.text() : "" };
   }
   const title = data.title || "VF Shop — nova venda";
+  // Som de caixa registradora: Web Push não tem som personalizado com
+  // aplicativo fechado (Android usa som do canal/sistema). Com o
+  // aplicativo aberto, avisamos a página para tocar o som sintetizado.
+  const soundPromise =
+    data.sound === "cash-register"
+      ? clients
+          .matchAll({ type: "window", includeUncontrolled: true })
+          .then((list) => {
+            for (const client of list) {
+              client.postMessage({ type: "VF_CASH_REGISTER_SOUND" });
+            }
+          })
+          .catch(() => {})
+      : Promise.resolve();
   event.waitUntil(
-    self.registration.showNotification(title, {
+    Promise.all([
+      soundPromise,
+      self.registration.showNotification(title, {
       body: data.body || "",
       // Ícone grande transparente de propósito: sem "icon", o Chrome
       // Android gera automaticamente um ícone à direita (segunda
@@ -141,9 +157,12 @@ self.addEventListener("push", (event) => {
       // Ícone colorido com fundo branco opaco vira quadradinho branco
       // no Android, que usa só o canal alfa do badge.
       badge: "/icons/badge-96.png",
-      tag: data.tag || "vf-shop-venda",
-      data: { url: data.url || "/#/admin" },
-    })
+        tag: data.tag || "vf-shop-venda",
+        silent: false,
+        vibrate: data.sound === "cash-register" ? [90, 45, 90] : undefined,
+        data: { url: data.url || "/#/admin" },
+      }),
+    ])
   );
 });
 

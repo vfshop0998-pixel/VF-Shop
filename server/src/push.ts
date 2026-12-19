@@ -41,6 +41,8 @@ export type PushPayload = {
   body: string;
   url: string;
   tag: string;
+  /** Som curto no aplicativo aberto (caixa registradora sintetizada). */
+  sound?: "cash-register";
 };
 
 function b64url(buf: Buffer): string {

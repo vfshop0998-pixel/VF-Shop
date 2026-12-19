@@ -2815,8 +2815,9 @@ function PushNotificationsPanel({ pin }: { pin: string }) {
       </h2>
       <p className="mt-1 text-sm text-[var(--dim)]">
         Receba um aviso no celular a cada pedido criado e a cada pagamento
-        confirmado, com produto, valor e código do pedido. Tocando na
-        notificação, abre o Admin.
+        confirmado, com valor total. No pedido pago, com o aplicativo
+        aberto, toca som de caixa registradora; com ele fechado, o Android
+        usa o som padrão da notificação. Tocando nela, abre o Admin.
       </p>
       {isIOS() && !isStandaloneApp() && (
         <p className="mt-3 rounded-xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800">

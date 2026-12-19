@@ -2613,6 +2613,7 @@ function salePushPayload(
       body: "Notificações ativadas neste aparelho.",
       url: "/#/admin",
       tag: "vf-shop-teste",
+      sound: "cash-register",
     };
   }
   const total = pushMoney(order.totalCents, order.currency);
@@ -2623,6 +2624,7 @@ function salePushPayload(
         body: `Valor total: ${total}`,
         url: "/#/admin",
         tag: `vf-shop-pago-${order.code}`,
+        sound: "cash-register",
       }
     : {
         title: `Novo pedido gerado ${method}`.trim(),
@@ -2649,6 +2651,7 @@ function affiliateSalePushPayload(
       body: "Notificações das suas vendas ativadas neste aparelho.",
       url: "/#/afiliado",
       tag: "vf-shop-afiliado-teste",
+      sound: "cash-register",
     };
   }
   const total = pushMoney(order.totalCents, order.currency);
@@ -2663,6 +2666,7 @@ function affiliateSalePushPayload(
         body: `Valor total: ${total}${gain}`,
         url: "/#/afiliado",
         tag: `vf-shop-afiliado-pago-${order.code}`,
+        sound: "cash-register",
       }
     : {
         title: `Nova venda gerada ${method} pelo seu link`.replace("  ", " ").trim(),

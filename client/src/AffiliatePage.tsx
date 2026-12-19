@@ -1841,8 +1841,10 @@ function AffiliatePushPanel({ code }: { code: string }) {
       </h2>
       <p className="mt-1 text-sm text-[var(--dim)]">
         Receba um aviso no celular a cada venda pelo seu link e a cada
-        pagamento confirmado, com produto, valor e sua comissão. Só as
-        suas vendas — nunca as de outro afiliado.
+        pagamento confirmado, com valor e sua comissão. Na venda paga, com
+        o aplicativo aberto, toca som de caixa registradora; com ele
+        fechado, o Android usa o som padrão. Só as suas vendas — nunca as
+        de outro afiliado.
       </p>
       {isIOS() && !isStandaloneApp() && (
         <p className="mt-3 rounded-xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800">
