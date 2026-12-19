@@ -5,6 +5,10 @@ import {
   Bell,
   ChefHat,
   Copy,
+  Gift,
+  Play,
+  Star as StarIcon,
+  Clapperboard,
   Download,
   Dumbbell,
   Flame,
@@ -35,7 +39,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { api } from "./api";
-import { Footer, InstallAppButton, Logo, OfferTopBar, PromoBanner, offerName, offerSubtitle, resolveMedia, useCountdown, type Settings } from "./lib";
+import { Footer, InstallAppButton, Logo, OfferTopBar, offerName, offerSubtitle, resolveMedia, useCountdown, type Settings } from "./lib";
 import { canInstallWithPrompt, isIOS, isStandaloneApp, promptInstall } from "./pwa";
 import { useLocale } from "./i18n";
 
@@ -98,9 +102,11 @@ function categoryName(c: CatalogCategory, locale: string): string {
 function ProductCard({
   p,
   settings,
+  variant = "normal",
 }: {
   p: CatalogProduct;
   settings: Settings;
+  variant?: "normal" | "tall" | "compact";
 }) {
   const { t, money, locale, isIntl } = useLocale();
   const title = locale !== "pt" && p.titleEn ? p.titleEn : p.title;
@@ -175,7 +181,7 @@ function ProductCard({
   };
 
   return (
-    <article className="flex min-w-0 flex-col overflow-hidden rounded-2xl bg-[var(--surface)] shadow-sm ring-1 ring-[var(--border)]">
+    <article className="mb-3 flex min-w-0 break-inside-avoid flex-col overflow-hidden rounded-2xl bg-[var(--surface)] shadow-sm ring-1 ring-[var(--border)]">
       <div className="relative">
         <button
           type="button"
@@ -183,7 +189,7 @@ function ProductCard({
           className="block w-full min-w-0 text-left"
           aria-label={title}
         >
-          <span className="relative block aspect-square w-full overflow-hidden bg-white">
+          <span className={`relative block w-full overflow-hidden bg-white ${variant === "tall" ? "aspect-[3/4]" : variant === "compact" ? "aspect-[4/3]" : "aspect-square"}`}>
             <span className="absolute inset-0 flex items-center justify-center text-[var(--dim)]">
               <Store size={34} />
             </span>
@@ -744,37 +750,20 @@ function StoreHeader({
     if (term) go(`#/busca?q=${encodeURIComponent(term)}`);
   };
   const tab = (isActive: boolean) =>
-    `flex min-h-10 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-sm font-bold active:scale-[0.98] ${
-      isActive
-        ? "bg-[var(--orange)] text-white"
-        : "bg-white/12 text-white hover:bg-white/20"
+    `relative flex min-h-10 shrink-0 items-center px-2.5 text-[15px] active:scale-[0.98] ${
+      isActive ? "font-black text-white" : "font-semibold text-white/75"
+    } after:absolute after:inset-x-2 after:bottom-0 after:h-[3px] after:rounded-full ${
+      isActive ? "after:bg-[var(--orange)]" : "after:bg-transparent"
     }`;
-  const shortcuts: Array<{ icon: LucideIcon; label: string; onClick: () => void }> = [
-    {
-      icon: TicketPercent,
-      label: "VF15",
-      onClick: () => openSheet("coupons"),
-    },
-    {
-      icon: Flame,
-      label: offerName(settings, locale),
-      onClick: () => go("#/ofertas"),
-    },
-    {
-      icon: Percent,
-      label: t("shortcut.coupons"),
-      onClick: () => openSheet("coupons"),
-    },
-    {
-      icon: LayoutGrid,
-      label: t("home.categories"),
-      onClick: () => openSheet("categories"),
-    },
-    {
-      icon: PackageSearch,
-      label: t("common.track"),
-      onClick: () => go("#/rastrear"),
-    },
+  const L = (pt: string, es: string, en: string) => (locale === "pt" ? pt : locale === "es" ? es : en);
+  const shortcuts: Array<{ icon: LucideIcon; label: string; badge?: string; onClick: () => void }> = [
+    { icon: Gift, label: L("Presente", "Regalo", "Gift"), badge: "VF15", onClick: () => openSheet("coupons") },
+    { icon: Flame, label: L("Ofertaço", "Ofertón", "Big deals"), badge: "%", onClick: () => go("#/ofertas") },
+    { icon: TicketPercent, label: t("shortcut.coupons"), onClick: () => openSheet("coupons") },
+    { icon: Store, label: L("Lojas", "Tiendas", "Shops"), onClick: () => openSheet("categories") },
+    { icon: Clapperboard, label: L("Novelinhas", "Videos", "Clips"), badge: L("NOVO", "NUEVO", "NEW"), onClick: () => go("#/ofertas") },
+    { icon: StarIcon, label: L("Pontos", "Puntos", "Points"), badge: L("GANHE", "GANA", "EARN"), onClick: () => openSheet("coupons") },
+    { icon: PackageSearch, label: t("common.track"), onClick: () => go("#/rastrear") },
   ];
   if (!isStandaloneApp()) {
     shortcuts.push({
@@ -864,7 +853,6 @@ function StoreHeader({
                 {t("home.all")}
               </button>
               {categories.map((c) => {
-                const Icon = ICONS[c.icon] ?? LayoutGrid;
                 return (
                   <button
                     key={c.slug}
@@ -872,7 +860,7 @@ function StoreHeader({
                     className={tab(activeCategory === c.slug)}
                     onClick={() => go(`#/categoria/${c.slug}`)}
                   >
-                    <Icon size={16} /> {categoryName(c, locale)}
+                    {categoryName(c, locale)}
                   </button>
                 );
               })}
@@ -888,12 +876,17 @@ function StoreHeader({
               key={s.label}
               type="button"
               onClick={s.onClick}
-              className="flex w-[76px] shrink-0 flex-col items-center gap-1.5 active:scale-[0.97]"
+              className="relative flex w-[72px] shrink-0 flex-col items-center gap-1 active:scale-[0.97]"
             >
-              <span className="flex h-14 w-14 items-center justify-center rounded-full bg-[var(--surface)] text-[var(--accent)] shadow-sm ring-1 ring-[var(--border)]">
+              <span className="relative flex h-[52px] w-[52px] items-center justify-center rounded-2xl bg-[var(--surface)] text-[var(--accent)] shadow-sm ring-1 ring-[var(--border)]">
                 <s.icon size={25} />
+                {s.badge && (
+                  <span className="font-display absolute -bottom-2 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-[#00a650] px-1.5 py-px text-[9px] font-black text-white">
+                    {s.badge}
+                  </span>
+                )}
               </span>
-              <span className="line-clamp-2 min-h-8 text-center text-[11px] font-bold leading-tight">
+              <span className="mt-1.5 line-clamp-2 min-h-8 text-center text-[11px] font-bold leading-tight">
                 {s.label}
               </span>
             </button>
@@ -963,6 +956,127 @@ function InstallInviteCard({ settings }: { settings: Settings }) {
   );
 }
 
+
+/** Carrossel do topo tipo stories (print circulado): banners menores e
+ *  mais estreitos passando sozinhos — cupom 15, cupom 10, app, oferta
+ *  do dia e frete — com pontinhos e arrastar com o dedo. Só anuncia
+ *  cupom real/ativo nas configurações. */
+function HeroCarousel({ settings, openSheet }: { settings: Settings; openSheet: (s: Sheet) => void }) {
+  const { locale, isIntl } = useLocale();
+  const countdown = useCountdown(settings);
+  const [idx, setIdx] = useState(0);
+  const L = (pt: string, es: string, en: string) => (locale === "pt" ? pt : locale === "es" ? es : en);
+  const has = (code: string) => (settings.coupons ?? []).some((c) => c.code.toUpperCase() === code && c.active !== false);
+  type Slide = { key: string; bg: string; title: string; sub: string; btn: string; onClick: () => void };
+  const slides: Slide[] = [];
+  if (has("VF15")) slides.push({ key: "vf15", bg: "from-[#07507e] to-[#2563eb]", title: L("15% OFF no pré-cadastro", "15% OFF en el registro", "15% OFF when you sign up"), sub: L("Cupom VF15 na primeira compra", "Cupón VF15 en la primera compra", "VF15 coupon on your first order"), btn: L("Quero me cadastrar", "Quiero registrarme", "Sign me up"), onClick: () => openSheet("coupons") });
+  if (has("VFSHOP10")) slides.push({ key: "vf10", bg: "from-[#7a0d0d] to-[#b91c1c]", title: L("10% OFF na primeira compra", "10% OFF en la primera compra", "10% OFF your first order"), sub: L("Use o cupom VFSHOP10 no checkout", "Usa el cupón VFSHOP10", "Use coupon VFSHOP10 at checkout"), btn: L("Quero o desconto", "Quiero el descuento", "Get my discount"), onClick: () => openSheet("coupons") });
+  slides.push({ key: "oferta", bg: "from-[#7c2d12] to-[#ea580c]", title: offerName(settings, locale), sub: `${L("Termina em", "Termina en", "Ends in")} ${countdown}`, btn: L("Ver ofertas", "Ver ofertas", "See deals"), onClick: () => go("#/ofertas") });
+  if (has("VFAPP20") && !isStandaloneApp()) slides.push({ key: "app", bg: "from-[#312e81] to-[#07507e]", title: L("20% OFF no aplicativo", "20% OFF en la app", "20% OFF in the app"), sub: L("Instale e use o cupom VFAPP20", "Instala y usa el cupón VFAPP20", "Install and use coupon VFAPP20"), btn: L("Instalar aplicativo", "Instalar la app", "Install the app"), onClick: () => openSheet("install") });
+  slides.push({ key: "frete", bg: "from-[#065f46] to-[#059669]", title: isIntl ? L("Compra garantida", "Compra garantizada", "Buyer protection") : L("Frete grátis no Brasil", "Envío gratis en Brasil", "Free shipping in Brazil"), sub: L("Devolução grátis em até 7 dias", "Devolución gratis en 7 días", "Free returns within 7 days"), btn: L("Aproveitar", "Aprovechar", "Shop now"), onClick: () => go("#/ofertas") });
+  useEffect(() => {
+    if (slides.length < 2) return;
+    const id = window.setInterval(() => setIdx((i) => (i + 1) % slides.length), 4200);
+    return () => window.clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slides.length]);
+  const cur = slides[idx % slides.length];
+  if (!cur) return null;
+  return (
+    <section aria-label={cur.title} className="relative mx-auto mt-3 w-[94%] max-w-xl overflow-hidden rounded-3xl text-white shadow-sm sm:w-full">
+      <div key={cur.key} className={`relative bg-gradient-to-r ${cur.bg} px-5 py-4`}>
+        <div aria-hidden="true" className="pointer-events-none absolute -right-6 -top-8 h-28 w-28 rounded-full bg-white/15" />
+        <p className="font-display relative max-w-[88%] text-xl font-black leading-tight">{cur.title}</p>
+        <p className="relative mt-0.5 max-w-[88%] text-[13px] font-semibold text-white/90">{cur.sub}</p>
+        <button type="button" onClick={cur.onClick} className="font-display relative mt-2.5 min-h-10 rounded-full bg-white px-5 text-sm font-black uppercase text-[#07507e] active:scale-[0.98]">
+          {cur.btn}
+        </button>
+      </div>
+      <div className="absolute bottom-2.5 right-4 flex gap-1.5">
+        {slides.map((sl, i) => (
+          <button key={sl.key} type="button" aria-label={`${i + 1}`} onClick={() => setIdx(i)}
+            className={`h-2 rounded-full transition-all ${i === idx % slides.length ? "w-5 bg-white" : "w-2 bg-white/50"}`} />
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/** Cartão grande intercalado no mosaico (produto em destaque com foto
+ *  alta e preço por cima, igual ao vídeo/produto grande do print). */
+function BigProductCard({ p, settings }: { p: CatalogProduct; settings: Settings }) {
+  const { locale, money, isIntl } = useLocale();
+  const title = locale !== "pt" && p.titleEn ? p.titleEn : p.title;
+  const price = isIntl && p.priceUsdCents > 0 ? Math.round(p.priceUsdCents * settings.usdRate) : p.priceCents;
+  const compare = isIntl && p.compareAtUsdCents > 0 ? Math.round(p.compareAtUsdCents * settings.usdRate) : p.compareAtCents;
+  const discount = compare > price ? Math.round((1 - price / compare) * 100) : 0;
+  const href = p.slug === "escova" ? `#/escova${refSuffix()}` : `#/produto/${p.slug}${refSuffix()}`;
+  return (
+    <button type="button" onClick={() => go(href)} aria-label={title}
+      className="relative mb-3 block w-full break-inside-avoid overflow-hidden rounded-2xl text-left shadow-sm ring-1 ring-[var(--border)] active:scale-[0.99]">
+      <span className="relative block aspect-[3/4] w-full bg-white">
+        {p.photo && <img src={resolveMedia(p.photo)} alt={title} loading="lazy" decoding="async" referrerPolicy="no-referrer" className="absolute inset-0 h-full w-full object-cover" />}
+        <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 via-black/35 to-transparent p-3 pt-10 text-white">
+          <span className="line-clamp-2 block text-sm font-bold leading-snug">{title}</span>
+          <span className="mt-1 flex flex-wrap items-baseline gap-x-2">
+            <span className="font-display text-xl font-black">{money(price)}</span>
+            {discount > 0 && <span className="rounded bg-[#00a650] px-1.5 py-0.5 text-[11px] font-black">{discount}% OFF</span>}
+          </span>
+        </span>
+        <span className="absolute left-2.5 top-2.5 flex h-9 w-9 items-center justify-center rounded-full bg-black/45 text-white">
+          <Play size={16} className="fill-white" />
+        </span>
+      </span>
+    </button>
+  );
+}
+
+/** Banner de categoria intercalado no mosaico (igual ao banner de
+ *  marca do print, com categoria real da loja). */
+function CategoryBannerCard({ c }: { c: CatalogCategory }) {
+  const { locale } = useLocale();
+  const Icon = ICONS[c.icon] ?? LayoutGrid;
+  return (
+    <button type="button" onClick={() => go(`#/categoria/${c.slug}`)} aria-label={categoryName(c, locale)}
+      className="relative mb-3 block w-full break-inside-avoid overflow-hidden rounded-2xl bg-gradient-to-br from-[#07507e] to-[#0b7ea8] text-left text-white shadow-sm active:scale-[0.99]">
+      {c.imageUrl && <img src={resolveMedia(c.imageUrl)} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover opacity-45" />}
+      <span className="relative block p-4">
+        <Icon size={26} />
+        <span className="font-display mt-2 block text-lg font-black uppercase leading-tight">{categoryName(c, locale)}</span>
+        <span className="mt-1 block text-[13px] font-semibold text-white/90">
+          {locale === "pt" ? "Conheça a linha completa ›" : locale === "es" ? "Conoce la línea completa ›" : "See the full range ›"}
+        </span>
+      </span>
+    </button>
+  );
+}
+
+
+/** Linha da caixa Ofertas relâmpago (foto pequena à esquerda,
+ *  desconto e preços à direita, igual ao print circulado). */
+function FlashRow({ p, settings }: { p: CatalogProduct; settings: Settings }) {
+  const { locale, money, isIntl } = useLocale();
+  const title = locale !== "pt" && p.titleEn ? p.titleEn : p.title;
+  const price = isIntl && p.priceUsdCents > 0 ? Math.round(p.priceUsdCents * settings.usdRate) : p.priceCents;
+  const compare = isIntl && p.compareAtUsdCents > 0 ? Math.round(p.compareAtUsdCents * settings.usdRate) : p.compareAtCents;
+  const discount = compare > price ? Math.round((1 - price / compare) * 100) : 0;
+  const href = p.slug === "escova" ? `#/escova${refSuffix()}` : `#/produto/${p.slug}${refSuffix()}`;
+  return (
+    <button type="button" onClick={() => go(href)} aria-label={title}
+      className="flex min-w-0 items-center gap-3 rounded-2xl bg-[var(--surface)] p-2.5 text-left shadow-sm ring-1 ring-[var(--border)] active:scale-[0.99]">
+      <span className="relative h-[72px] w-[72px] shrink-0 overflow-hidden rounded-xl bg-white">
+        {p.photo && <img src={resolveMedia(p.photo)} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" className="absolute inset-0 h-full w-full object-cover" />}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="line-clamp-1 block text-[13px] font-semibold">{title}</span>
+        {discount > 0 && <span className="font-display mt-0.5 inline-block rounded bg-amber-100 px-1.5 py-px text-[11px] font-black text-amber-800">{discount}% OFF</span>}
+        {compare > price && <span className="block text-xs text-[var(--dim)]"><s>{money(compare)}</s></span>}
+        <span className="font-display block text-lg font-black leading-tight">{money(price)}</span>
+      </span>
+    </button>
+  );
+}
+
 export function HomePage({ settings }: { settings: Settings }) {
   const { t, locale } = useLocale();
   const [sheet, setSheet] = useState<Sheet>(null);
@@ -1007,16 +1121,52 @@ export function HomePage({ settings }: { settings: Settings }) {
       <StoreHeader settings={settings} categories={categories} openSheet={setSheet} />
       <main className="mx-auto max-w-6xl px-4 pb-12">
         <InstallInviteCard settings={settings} />
-        <PromoBanner settings={settings} />
-        {/* Banner da oferta + destaque (a escova) */}
+        <HeroCarousel settings={settings} openSheet={setSheet} />
+
+        {/* Mosaico estilo Mercado Livre/TikTok: 2 colunas com cartões
+            de alturas variadas, produto grande e banner de categoria
+            intercalados. */}
+        {products.length > 0 && (
+          <section className="mt-4 columns-2 gap-3 sm:columns-3 lg:columns-5" aria-label={t("home.offers")}>
+            {products.filter((p) => !p.featured).slice(0, 4).map((p, i) => (
+              <ProductCard key={p.slug} p={p} settings={settings} variant={i % 3 === 0 ? "tall" : i % 3 === 1 ? "normal" : "compact"} />
+            ))}
+            {featured && <BigProductCard p={featured} settings={settings} />}
+            {products.filter((p) => !p.featured).slice(4, 7).map((p, i) => (
+              <ProductCard key={p.slug} p={p} settings={settings} variant={i % 2 === 0 ? "compact" : "tall"} />
+            ))}
+            {categories[0] && <CategoryBannerCard c={categories[0]} />}
+            {products.filter((p) => !p.featured).slice(7, 10).map((p, i) => (
+              <ProductCard key={p.slug} p={p} settings={settings} variant={i % 2 === 0 ? "normal" : "tall"} />
+            ))}
+          </section>
+        )}
+
+        {offers.length > 0 && (
+          <section id="ofertas" className="mt-2 scroll-mt-40 rounded-3xl bg-[#fff3e6] p-3 ring-2 ring-[var(--orange)]/60 sm:p-4" aria-label={t("home.offers")}>
+            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 px-1">
+              <h2 className="font-display flex items-center gap-2 text-xl font-black uppercase text-[#7a0d0d]">
+                <Flame size={22} className="vf-pulse text-[var(--orange)]" />
+                {locale === "pt" ? "Ofertas relâmpago" : locale === "es" ? "Ofertas relámpago" : "Flash deals"}
+              </h2>
+              <span className="font-display rounded-lg bg-[#7a0d0d] px-2.5 py-1 text-sm font-black tabular-nums text-white">
+                {countdown}
+              </span>
+            </div>
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {offers.slice(0, 6).map((p) => (
+                <FlashRow key={p.slug} p={p} settings={settings} />
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* Oferta do Dia mais para baixo, como pedido no print. */}
         {settings.offer?.showOfferBar !== false && (
-        <section id="oferta-do-dia" className="mt-4 scroll-mt-40 overflow-hidden rounded-3xl bg-gradient-to-r from-[#7a0d0d] to-[#b91c1c] text-white shadow-sm">
+        <section id="oferta-do-dia" className="mt-5 scroll-mt-40 overflow-hidden rounded-3xl bg-gradient-to-r from-[#7a0d0d] to-[#b91c1c] text-white shadow-sm">
           <div className="grid items-center gap-4 p-5 sm:grid-cols-[1fr_auto] sm:p-7">
             <div className="min-w-0">
-              <p
-                translate="no"
-                className="notranslate font-display text-2xl font-black uppercase leading-tight sm:text-3xl"
-              >
+              <p translate="no" className="notranslate font-display text-2xl font-black uppercase leading-tight sm:text-3xl">
                 {offerName(settings, locale)}
               </p>
               <p className="mt-1 text-sm font-semibold text-white/90">
@@ -1026,49 +1176,18 @@ export function HomePage({ settings }: { settings: Settings }) {
                 <Flame size={16} className="vf-pulse text-[var(--orange)]" /> {countdown}
               </p>
               {featured && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    go(
-                      featured.slug === "escova"
-                        ? `#/escova${refSuffix()}`
-                        : `#/produto/${featured.slug}${refSuffix()}`,
-                    )
-                  }
-                  className="font-display mt-4 min-h-12 rounded-full bg-white px-6 font-black uppercase text-[#b91c1c] active:scale-[0.98]"
-                >
+                <button type="button"
+                  onClick={() => go(featured.slug === "escova" ? `#/escova${refSuffix()}` : `#/produto/${featured.slug}${refSuffix()}`)}
+                  className="font-display mt-4 block min-h-12 rounded-full bg-white px-6 font-black uppercase text-[#b91c1c] active:scale-[0.98]">
                   {t("home.featured")}
                 </button>
               )}
             </div>
             {featured?.photo && (
-              <img
-                src={resolveMedia(featured.photo)}
-                alt=""
-                className="mx-auto aspect-square w-40 rounded-2xl object-cover shadow-lg sm:w-52"
-              />
+              <img src={resolveMedia(featured.photo)} alt="" className="mx-auto aspect-square w-36 rounded-2xl object-cover shadow-lg sm:w-52" />
             )}
           </div>
         </section>
-        )}
-
-        {offers.length > 0 && (
-          <section id="ofertas" className="mt-6 scroll-mt-40 rounded-3xl bg-[#fff3e6] p-3 ring-1 ring-orange-200 sm:p-4" aria-label={t("home.offers")}>
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 px-1">
-              <h2 className="font-display flex items-center gap-2 text-xl font-black uppercase text-[#7a0d0d]">
-                <Flame size={22} className="vf-pulse text-[var(--orange)]" />
-                {locale === "pt" ? "Ofertas relâmpago" : locale === "es" ? "Ofertas relámpago" : "Flash deals"}
-              </h2>
-              <span className="font-display rounded-lg bg-[#7a0d0d] px-2.5 py-1 text-sm font-black tabular-nums text-white">
-                {countdown}
-              </span>
-            </div>
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
-              {offers.slice(0, 10).map((p) => (
-                <ProductCard key={p.slug} p={p} settings={settings} />
-              ))}
-            </div>
-          </section>
         )}
 
         {catalog.isPending && (
@@ -1103,9 +1222,9 @@ export function HomePage({ settings }: { settings: Settings }) {
                   {t("home.seeAll")} →
                 </button>
               </div>
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-                {items.slice(0, 10).map((p) => (
-                  <ProductCard key={p.slug} p={p} settings={settings} />
+              <div className="columns-2 gap-3 sm:columns-3 lg:columns-5">
+                {items.slice(0, 10).map((p, i) => (
+                  <ProductCard key={p.slug} p={p} settings={settings} variant={i % 3 === 0 ? "tall" : i % 3 === 1 ? "compact" : "normal"} />
                 ))}
               </div>
             </section>
@@ -1115,9 +1234,9 @@ export function HomePage({ settings }: { settings: Settings }) {
         {uncategorized.length > 0 && (
           <section className="mt-8" aria-label={t("home.offers")}>
             <h2 className="font-display mb-3 text-xl font-black">{t("home.offers")}</h2>
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-              {uncategorized.slice(0, 10).map((p) => (
-                <ProductCard key={p.slug} p={p} settings={settings} />
+            <div className="columns-2 gap-3 sm:columns-3 lg:columns-5">
+              {uncategorized.slice(0, 10).map((p, i) => (
+                <ProductCard key={p.slug} p={p} settings={settings} variant={i % 2 === 0 ? "tall" : "normal"} />
               ))}
             </div>
           </section>
@@ -1209,9 +1328,9 @@ export function CategoryPage({
             </p>
           </div>
         ) : (
-          <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-            {items.map((p) => (
-              <ProductCard key={p.slug} p={p} settings={settings} />
+          <div className="mt-5 columns-2 gap-3 sm:columns-3 lg:columns-5">
+            {items.map((p, i) => (
+              <ProductCard key={p.slug} p={p} settings={settings} variant={i % 3 === 0 ? "tall" : i % 3 === 1 ? "compact" : "normal"} />
             ))}
           </div>
         )}
