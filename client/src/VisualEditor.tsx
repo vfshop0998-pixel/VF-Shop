@@ -21,7 +21,7 @@ import {
 } from "lucide-react";
 import { api } from "./api";
 import { fileToBase64 } from "./sdk-client";
-import { BeforeAfterSlider, Logo, OfferRedStrip, OfferTopBar, fmtBRL, resolveMedia } from "./lib";
+import { BeforeAfterSlider, OfferRedStrip, OfferTopBar, fmtBRL, resolveMedia } from "./lib";
 import { useQuery } from "@tanstack/react-query";
 import { useLocale } from "./i18n";
 
@@ -886,15 +886,6 @@ export function VisualEditor({
           </p>
         </div>
       )}
-      <header className="border-b border-[var(--border)] bg-[var(--surface)]">
-        <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-3">
-          <Logo height={46} />
-          <span className="text-sm font-semibold text-[var(--accent)]">
-            Rastrear
-          </span>
-        </div>
-      </header>
-
       <main className="mx-auto max-w-5xl pb-40">
         <div className="grid min-w-0 gap-0 md:grid-cols-2 md:gap-6 md:px-4 md:pt-5">
           {/* Galeria */}

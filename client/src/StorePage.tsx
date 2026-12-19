@@ -12,7 +12,6 @@ Gauge,
 Package,
 Play,
 Ruler,
-Search,
 ShieldCheck,
 ShoppingBag,
 Sparkles,
@@ -25,7 +24,6 @@ import {
 DeliveryEstimate,
 Footer,
 InstallmentBrands,
-Logo,
 WhatsAppSupport,
 PRODUCT_VIDEO,
 PRODUCT_VIDEO_POSTER,
@@ -1094,28 +1092,8 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
       {/* Bolinha Stories flutuante (fixed): acompanha a rolagem */}
       <StoryBubble reviews={reviews} settings={settings} />
 
-      {/* Header */}
-      <header className="border-b border-[var(--border)] bg-[var(--surface)]">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3">
-          <a href="#/" aria-label={t("common.homeAria")} className="flex items-center">
-            <Logo height={46} src={copy?.logoUrl} name={copy?.storeName} />
-          </a>
-          {/* Cabeçalho público limpo: só logo e Rastrear. As entradas de
-              Vitrine, Afiliados e Ajustes/Admin ficam SOMENTE dentro do
-              painel do administrador. */}
-          <nav className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => go("#/rastrear")}
-              className="flex min-h-11 items-center gap-1.5 rounded-full px-3 text-sm font-semibold text-[var(--accent)] hover:bg-[var(--space-surface-alt)]"
-            >
-              <Search size={17} /> <span className="hidden sm:inline">{t("common.track")}</span>
-              <span className="sm:hidden">{t("common.trackShort")}</span>
-            </button>
-          </nav>
-        </div>
-      </header>
-
+      {/* Sem barra de logo/Rastrear na página de vendas: a logomarca
+          fica só na frente/vitrine da loja, foco total no produto. */}
       <main className="mx-auto max-w-5xl">
         {/* Gallery + buy box */}
         <div className="grid min-w-0 gap-0 md:grid-cols-2 md:gap-6 md:px-4 md:pt-5">

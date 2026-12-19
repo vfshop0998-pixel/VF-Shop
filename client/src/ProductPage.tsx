@@ -7,7 +7,6 @@ import {
   ChevronRight,
   Clock3,
   Play,
-  Search,
   ShieldCheck,
   ShoppingBag,
   Timer,
@@ -21,7 +20,6 @@ import {
   DeliveryEstimate,
   Footer,
   InstallmentBrands,
-  Logo,
   OfferTopBar,
   OfferRedStrip,
   Stars,
@@ -377,25 +375,8 @@ export function ProductPage({
         <StoryBubble reviews={reviews} settings={settings} fallback={false} />
       )}
 
-      {/* Header igual ao da escova: só logo e Rastrear. */}
-      <header className="border-b border-[var(--border)] bg-[var(--surface)]">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3">
-          <a href="#/" aria-label={tr("common.homeAria")} className="flex items-center">
-            <Logo height={46} src={product?.logoUrl} name={product?.storeName} />
-          </a>
-          <nav className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => go("#/rastrear")}
-              className="flex min-h-11 items-center gap-1.5 rounded-full px-3 text-sm font-semibold text-[var(--accent)] hover:bg-[var(--space-surface-alt)]"
-            >
-              <Search size={17} /> <span className="hidden sm:inline">{tr("common.track")}</span>
-              <span className="sm:hidden">{tr("common.trackShort")}</span>
-            </button>
-          </nav>
-        </div>
-      </header>
-
+      {/* Sem barra de logo/Rastrear na página de vendas: a logomarca
+          fica só na frente/vitrine da loja, foco total no produto. */}
       <main className="mx-auto max-w-5xl">
         {query.isPending && (
           <p className="py-16 text-center text-[var(--dim)]">
