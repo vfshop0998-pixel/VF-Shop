@@ -789,10 +789,13 @@ export function Logo({ height = 44, src, name }: { height?: number; src?: string
  * topo ao rolar, sem categorias nem atalhos, para não empurrar o
  * produto nem roubar foco da venda. Em link de afiliado com marca
  * própria, mostra a marca dele; sem marca própria, VF Shop.
+ * Somente mercado Brasil (PT/BRL): internacional fica limpo, sem
+ * barra de logomarca/busca/carrinho (decisão do dono em 21/12/2026).
  */
 export function ProductTopBar({ branding, onCart }: { branding?: { storeName: string; logoUrl: string }; onCart?: () => void }) {
-  const { t } = useLocale();
+  const { t, locale, currency, market } = useLocale();
   const [q, setQ] = useState("");
+  if (market !== "br" || locale !== "pt" || currency !== "BRL") return null;
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     const term = q.trim();
