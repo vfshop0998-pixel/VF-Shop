@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   Baby,
   Bell,
   ChefHat,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   Gift,
   Play,
@@ -974,27 +976,56 @@ function HeroCarousel({ settings, openSheet }: { settings: Settings; openSheet: 
   slides.push({ key: "oferta", bg: "from-[#7c2d12] to-[#ea580c]", title: offerName(settings, locale), sub: `${L("Termina em", "Termina en", "Ends in")} ${countdown}`, btn: L("Ver ofertas", "Ver ofertas", "See deals"), onClick: () => go("#/ofertas") });
   if (has("VFAPP20") && !isStandaloneApp()) slides.push({ key: "app", bg: "from-[#312e81] to-[#07507e]", title: L("20% OFF no aplicativo", "20% OFF en la app", "20% OFF in the app"), sub: L("Instale e use o cupom VFAPP20", "Instala y usa el cupón VFAPP20", "Install and use coupon VFAPP20"), btn: L("Instalar aplicativo", "Instalar la app", "Install the app"), onClick: () => openSheet("install") });
   slides.push({ key: "frete", bg: "from-[#065f46] to-[#059669]", title: isIntl ? L("Compra garantida", "Compra garantizada", "Buyer protection") : L("Frete grátis no Brasil", "Envío gratis en Brasil", "Free shipping in Brazil"), sub: L("Devolução grátis em até 7 dias", "Devolución gratis en 7 días", "Free returns within 7 days"), btn: L("Aproveitar", "Aprovechar", "Shop now"), onClick: () => go("#/ofertas") });
+  const [autoTick, setAutoTick] = useState(0);
+  const touchX = useRef<number | null>(null);
+  const goSlide = (next: number) => {
+    setIdx(((next % slides.length) + slides.length) % slides.length);
+    setAutoTick((v) => v + 1);
+  };
   useEffect(() => {
     if (slides.length < 2) return;
     const id = window.setInterval(() => setIdx((i) => (i + 1) % slides.length), 4200);
     return () => window.clearInterval(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [slides.length]);
+  }, [slides.length, autoTick]);
   const cur = slides[idx % slides.length];
   if (!cur) return null;
+  const prevLabel = L("Banner anterior", "Banner anterior", "Previous banner");
+  const nextLabel = L("Próximo banner", "Siguiente banner", "Next banner");
   return (
-    <section aria-label={cur.title} className="relative mx-auto mt-3 w-[94%] max-w-xl overflow-hidden rounded-3xl text-white shadow-sm sm:w-full">
-      <div key={cur.key} className={`relative bg-gradient-to-r ${cur.bg} px-5 py-4`}>
+    <section
+      aria-label={cur.title}
+      className="relative mx-auto mt-3 w-[94%] max-w-xl touch-pan-y overflow-hidden rounded-3xl text-white shadow-sm sm:w-full"
+      onTouchStart={(e) => { touchX.current = e.touches[0]?.clientX ?? null; }}
+      onTouchEnd={(e) => {
+        const start = touchX.current;
+        const end = e.changedTouches[0]?.clientX;
+        touchX.current = null;
+        if (start == null || end == null || Math.abs(end - start) < 42) return;
+        goSlide(idx + (end < start ? 1 : -1));
+      }}
+    >
+      <div key={cur.key} className={`relative bg-gradient-to-r ${cur.bg} px-12 py-4 sm:px-14`}>
         <div aria-hidden="true" className="pointer-events-none absolute -right-6 -top-8 h-28 w-28 rounded-full bg-white/15" />
-        <p className="font-display relative max-w-[88%] text-xl font-black leading-tight">{cur.title}</p>
-        <p className="relative mt-0.5 max-w-[88%] text-[13px] font-semibold text-white/90">{cur.sub}</p>
+        <p className="font-display relative text-xl font-black leading-tight">{cur.title}</p>
+        <p className="relative mt-0.5 text-[13px] font-semibold text-white/90">{cur.sub}</p>
         <button type="button" onClick={cur.onClick} className="font-display relative mt-2.5 min-h-10 rounded-full bg-white px-5 text-sm font-black uppercase text-[#07507e] active:scale-[0.98]">
           {cur.btn}
         </button>
       </div>
-      <div className="absolute bottom-2.5 right-4 flex gap-1.5">
+      {slides.length > 1 && (
+        <>
+          <button type="button" aria-label={prevLabel} onClick={() => goSlide(idx - 1)} className="absolute left-2 top-1/2 z-10 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-black/35 text-white shadow-sm backdrop-blur-sm active:scale-[0.96]">
+            <ChevronLeft size={24} strokeWidth={3} />
+          </button>
+          <button type="button" aria-label={nextLabel} onClick={() => goSlide(idx + 1)} className="absolute right-2 top-1/2 z-10 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-black/35 text-white shadow-sm backdrop-blur-sm active:scale-[0.96]">
+            <ChevronRight size={24} strokeWidth={3} />
+          </button>
+        </>
+      )}
+      <div className="absolute bottom-2.5 right-14 flex gap-1.5">
         {slides.map((sl, i) => (
-          <button key={sl.key} type="button" aria-label={`${i + 1}`} onClick={() => setIdx(i)}
+          <button key={sl.key} type="button" aria-label={`${i + 1}`} onClick={() => goSlide(i)}
             className={`h-2 rounded-full transition-all ${i === idx % slides.length ? "w-5 bg-white" : "w-2 bg-white/50"}`} />
         ))}
       </div>
