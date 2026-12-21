@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ShieldCheck, Lock, BadgeCheck, Star, ChevronLeft, Truck, X, RotateCcw, Award, Zap, MoveHorizontal, Flame, Download, Check } from "lucide-react";
+import { ShieldCheck, Lock, BadgeCheck, Star, ChevronLeft, Truck, X, RotateCcw, Award, Zap, MoveHorizontal, Flame, Download, Check, Search, ShoppingCart } from "lucide-react";
 import { translate, useLocale, type Locale } from "./i18n";
 import {
   canInstallWithPrompt,
@@ -779,6 +779,53 @@ export function Logo({ height = 44, src, name }: { height?: number; src?: string
       style={{ height }}
       className="w-auto object-contain"
     />
+  );
+}
+
+
+/**
+ * Barra fina da página do produto, estilo marketplace: logomarca nova
+ * VF Shop à esquerda, busca no meio e carrinho à direita. Fica fixa no
+ * topo ao rolar, sem categorias nem atalhos, para não empurrar o
+ * produto nem roubar foco da venda. Em link de afiliado com marca
+ * própria, mostra a marca dele; sem marca própria, VF Shop.
+ */
+export function ProductTopBar({ branding, onCart }: { branding?: { storeName: string; logoUrl: string }; onCart?: () => void }) {
+  const { t } = useLocale();
+  const [q, setQ] = useState("");
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const term = q.trim();
+    if (term) window.location.hash = `#/busca?q=${encodeURIComponent(term)}`;
+  };
+  return (
+    <header className="sticky top-0 z-40 bg-[#07507e] text-white shadow-md">
+      <div className="mx-auto flex max-w-5xl items-center gap-2 px-3 py-2 sm:gap-3 sm:px-4">
+        <a href="#/" aria-label={t("common.homeAria")} className="flex h-10 shrink-0 items-center rounded-xl bg-white px-1.5 py-0.5 active:scale-[0.98]">
+          <Logo height={30} src={branding?.logoUrl} name={branding?.storeName} />
+        </a>
+        <form onSubmit={submit} className="min-w-0 flex-1" role="search">
+          <label className="relative block">
+            <span className="sr-only">{t("home.searchAria")}</span>
+            <Search size={17} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--dim)]" />
+            <input
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder={t("home.searchPlaceholder")}
+              className="min-h-10 w-full rounded-full border-0 bg-white py-2 pl-9 pr-3 text-[14px] text-slate-800 outline-none placeholder:text-slate-500 focus:ring-2 focus:ring-[var(--orange)]"
+            />
+          </label>
+        </form>
+        <button
+          type="button"
+          aria-label={t("nav.cart")}
+          onClick={onCart}
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/12 active:scale-[0.97]"
+        >
+          <ShoppingCart size={20} />
+        </button>
+      </div>
+    </header>
   );
 }
 
