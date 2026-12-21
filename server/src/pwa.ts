@@ -3,16 +3,22 @@
 // Manifesto, service worker, tela sem internet e ícones são gerados por
 // código aqui no servidor: o push de arquivos do projeto não sobe
 // binários novos, então nenhum PNG precisa existir no repositório.
-// O ícone redesenha o símbolo da logo (sacola azul com raio laranja)
-// em PNG de verdade nos tamanhos que o Android/Chrome pede.
+// O ícone usa o símbolo oficial aprovado da VF Shop (sacola VF azul
+// com seta verde), em PNG nos tamanhos que o Android/Chrome pede.
 
 import { deflateSync } from "node:zlib";
+import {
+  VF_SHOP_BADGE_96,
+  VF_SHOP_ICON_180,
+  VF_SHOP_ICON_192,
+  VF_SHOP_ICON_512,
+  VF_SHOP_ICON_MASKABLE_512,
+} from "./brand-icons";
 
 export const PWA_MANIFEST = {
-  name: "VF Shop — Ofertas & Tecnologia",
+  name: "VF Shop",
   short_name: "VF Shop",
-  description:
-    "Loja da VF Shop: ofertas do dia, produtos para casa, cozinha, eletrônicos, pet e muito mais, com compra protegida.",
+  description: "VF Shop",
   lang: "pt-BR",
   dir: "ltr",
   id: "/",
@@ -87,7 +93,7 @@ export const PWA_OFFLINE_HTML = `<!doctype html>
 // da rede (/api/ nunca entra em cache), então nada velho é vendido
 // como se fosse atual.
 export const PWA_SERVICE_WORKER = `
-const CACHE = "vf-shop-shell-v9";
+const CACHE = "vf-shop-shell-v10";
 const SHELL = [
   "/",
   "/index.html",
@@ -240,7 +246,7 @@ self.addEventListener("fetch", (event) => {
 `;
 
 // ---------------------------------------------------------------------------
-// Ícone PNG gerado em código (sacola azul + raio laranja, como a logo)
+// Ícone PNG oficial da VF Shop (símbolo VF azul/verde aprovado)
 // ---------------------------------------------------------------------------
 
 const CRC_TABLE = (() => {
@@ -333,6 +339,13 @@ function iconPixel(u: number, v: number, maskable: boolean): RGBA {
 const iconCache = new Map<string, Buffer>();
 
 export function pwaIconPng(size: number, maskable = false, badge = false, transparent = false): Buffer {
+  if (!transparent) {
+    if (badge) return Buffer.from(VF_SHOP_BADGE_96, "base64");
+    if (maskable) return Buffer.from(VF_SHOP_ICON_MASKABLE_512, "base64");
+    if (size <= 180) return Buffer.from(VF_SHOP_ICON_180, "base64");
+    if (size <= 192) return Buffer.from(VF_SHOP_ICON_192, "base64");
+    return Buffer.from(VF_SHOP_ICON_512, "base64");
+  }
   const key = `${size}:${transparent ? "transparent" : badge ? "badge" : maskable ? "maskable" : "any"}`;
   const cached = iconCache.get(key);
   if (cached) return cached;

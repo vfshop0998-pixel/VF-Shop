@@ -11,7 +11,7 @@ import {
 } from "./pwa";
 import { api, type ApiResponse } from "./api";
 import { APP_COUPON_CODE, CouponReveal } from "./WelcomePopup";
-import logoImg from "./assets/logo.jpg";
+import { VF_SHOP_LOGO } from "./logo";
 import heroImg from "./assets/product-hero.jpg";
 import vsImg from "./assets/vs-clean.jpg";
 import speedsImg from "./assets/speeds.jpg";
@@ -774,7 +774,7 @@ export function Logo({ height = 44, src, name }: { height?: number; src?: string
   }
   return (
     <img
-      src={logoImg}
+      src={VF_SHOP_LOGO}
       alt="VF Shop"
       style={{ height }}
       className="w-auto object-contain"
