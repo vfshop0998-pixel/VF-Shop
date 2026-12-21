@@ -847,6 +847,13 @@ function SettingsForm({ pin, initial }: { pin: string; initial: AdminSettings })
     onSuccess: (r) => setPagarmeTest(r),
     onError: (e) => setPagarmeTest({ status: "error", message: e instanceof Error ? e.message : "Erro ao testar a Pagar.me." }),
   });
+  type StripeTest = ApiResponse<typeof api, "testStripeConnection">;
+  const [stripeTest, setStripeTest] = useState<StripeTest | null>(null);
+  const stripeTestMut = useMutation({
+    mutationFn: () => api.testStripeConnection({ pin }),
+    onSuccess: (r) => setStripeTest(r),
+    onError: (e) => setStripeTest({ status: "error", message: e instanceof Error ? e.message : "Erro ao testar a Stripe." }),
+  });
   type AppmaxTest = ApiResponse<typeof api, "testAppmaxConnection">;
   const [appmaxTest, setAppmaxTest] = useState<AppmaxTest | null>(null);
   const appmaxTestMut = useMutation({
@@ -2313,6 +2320,63 @@ function SettingsForm({ pin, initial }: { pin: string; initial: AdminSettings })
                 {pagarmeTest && (
                   <div role="status" className={`mt-3 rounded-xl px-4 py-3 text-sm ${pagarmeTest.status === "ok" ? "bg-emerald-50 font-semibold text-emerald-800" : pagarmeTest.status === "empty" ? "bg-slate-100 font-semibold text-slate-700" : "bg-red-50 font-semibold text-red-800"}`}>
                     <p className="leading-relaxed">{pagarmeTest.message}</p>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="rounded-2xl border-2 border-[var(--border)] p-4">
+            <h3 className="font-display text-base font-extrabold">Stripe — checkout internacional (cartão US$/€)</h3>
+            <p className="mt-1 text-xs leading-relaxed text-[var(--dim)]">
+              Com a Stripe ligada e a chave secreta de produção salva, o checkout internacional mostra cartão via Stripe (página segura da Stripe, US$ ou €) ao lado do PayPal. Brasil não muda: Pix e cartão seguem no gateway brasileiro, sem Pix/boleto fora do Brasil. A conta atual é VF Shop Express — esse nome pode aparecer no checkout/fatura do cliente. Ative cartão em USD/EUR no dashboard da Stripe (Settings &gt; Payment methods), cadastre o webhook abaixo e faça um pedido de teste pequeno antes de anunciar. Chaves só aqui no Admin, nunca no chat.
+            </p>
+            <div className="mt-3 space-y-4">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="s-stenv" className={labelCls}>Ambiente da Stripe</label>
+                  <select id="s-stenv" value={s.stripeEnv} onChange={(e) => set("stripeEnv", e.target.value as "sandbox" | "production")} className={inputCls}>
+                    <option value="production">Produção (cobrança real, chaves sk_live/pk_live)</option>
+                    <option value="sandbox">Teste (sem cobrança real, chaves sk_test/pk_test)</option>
+                  </select>
+                </div>
+                <label className="flex items-center gap-3 self-end pb-2 text-sm font-semibold">
+                  <input type="checkbox" checked={s.stripeEnabled} onChange={(e) => set("stripeEnabled", e.target.checked)} className="h-5 w-5 accent-[#0b7ab8]" />
+                  Ligar a Stripe no internacional
+                </label>
+              </div>
+              <div>
+                <label htmlFor="s-stsecret" className={labelCls}>Chave secreta da Stripe (sk_live_…)</label>
+                <input id="s-stsecret" type="password" value={s.stripeSecretKey} onChange={(e) => set("stripeSecretKey", e.target.value)} placeholder="Deixe vazio para manter a atual — nunca mande no chat" className={inputCls} />
+              </div>
+              <div>
+                <label htmlFor="s-stpub" className={labelCls}>Chave publicável da Stripe (pk_live_…)</label>
+                <input id="s-stpub" value={s.stripePublishableKey} onChange={(e) => set("stripePublishableKey", e.target.value)} placeholder="pk_live_…" className={inputCls} />
+              </div>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="s-stdescriptor" className={labelCls}>Nome na fatura do cartão</label>
+                  <input id="s-stdescriptor" value={s.stripeStatementDescriptor} onChange={(e) => set("stripeStatementDescriptor", e.target.value)} placeholder="VF SHOP" className={inputCls} />
+                </div>
+                <div>
+                  <label htmlFor="s-stwebhook" className={labelCls}>URL de webhook (cadastre na Stripe: Developers &gt; Webhooks, evento checkout.session.completed)</label>
+                  <input id="s-stwebhook" readOnly value={`${window.location.origin}/webhooks/stripe`} className={inputCls} />
+                </div>
+              </div>
+              <div>
+                <label htmlFor="s-stwhsecret" className={labelCls}>Segredo do webhook da Stripe (whsec_…)</label>
+                <input id="s-stwhsecret" type="password" value={s.stripeWebhookSecret} onChange={(e) => set("stripeWebhookSecret", e.target.value)} placeholder="Deixe vazio para manter o atual — nunca mande no chat" className={inputCls} />
+                <p className="mt-1 text-xs text-[var(--dim)]">A loja valida a assinatura e reconsulta a Stripe antes de aprovar o pedido.</p>
+              </div>
+              <div>
+                <button type="button" disabled={stripeTestMut.isPending} onClick={() => stripeTestMut.mutate()} className="flex min-h-11 items-center gap-2 rounded-full border border-[var(--accent)] px-5 text-sm font-bold text-[var(--accent)] disabled:opacity-60">
+                  <KeyRound size={16} />
+                  {stripeTestMut.isPending ? "Testando…" : "Testar conexão com a Stripe"}
+                </button>
+                <p className="mt-1 text-xs text-[var(--dim)]">Salve as chaves antes de testar. O teste não cria cobrança.</p>
+                {stripeTest && (
+                  <div role="status" className={`mt-3 rounded-xl px-4 py-3 text-sm ${stripeTest.status === "ok" ? "bg-emerald-50 font-semibold text-emerald-800" : stripeTest.status === "empty" ? "bg-slate-100 font-semibold text-slate-700" : "bg-red-50 font-semibold text-red-800"}`}>
+                    <p className="leading-relaxed">{stripeTest.message}</p>
                   </div>
                 )}
               </div>

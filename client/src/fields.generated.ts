@@ -219,6 +219,14 @@ export const FIELDS = {
       "maxLength": 40
     }
   },
+  "testStripeConnection": {
+    "pin": {
+      "name": "pin",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 40
+    }
+  },
   "testAppmaxConnection": {
     "pin": {
       "name": "pin",
@@ -1218,6 +1226,28 @@ export const FIELDS = {
       "appmaxWebhookToken": {
         "name": "appmaxWebhookToken",
         "maxLength": 120
+      },
+      "stripeEnabled": {
+        "name": "stripeEnabled"
+      },
+      "stripeEnv": {
+        "name": "stripeEnv"
+      },
+      "stripePublishableKey": {
+        "name": "stripePublishableKey",
+        "maxLength": 300
+      },
+      "stripeSecretKey": {
+        "name": "stripeSecretKey",
+        "maxLength": 500
+      },
+      "stripeWebhookSecret": {
+        "name": "stripeWebhookSecret",
+        "maxLength": 500
+      },
+      "stripeStatementDescriptor": {
+        "name": "stripeStatementDescriptor",
+        "maxLength": 60
       },
       "newPin": {
         "name": "newPin",

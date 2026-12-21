@@ -534,6 +534,15 @@ type StoreSettings = z.infer<typeof settingsSchema> & {
   paypalClientId: string;
   paypalSecret: string;
   paypalEnv: "sandbox" | "live";
+  // Stripe (checkout internacional com cartão USD/EUR, ao lado do
+  // PayPal): chave secreta e segredo do webhook nunca vão ao cliente
+  // público nem a log; só a chave publicável é pública.
+  stripeEnabled: boolean;
+  stripeEnv: "sandbox" | "production";
+  stripePublishableKey: string;
+  stripeSecretKey: string;
+  stripeWebhookSecret: string;
+  stripeStatementDescriptor: string;
   suppliers: Suppliers;
   defaultCommissionPercent: number;
   // E-mail automático de pedido/pagamento (Admin > Configurações,
@@ -753,6 +762,12 @@ const DEFAULT_SETTINGS: StoreSettings = {
   // Produção por padrão: o seletor no Admin continua existindo, mas a
   // loja nasce em "live" — credenciais de sandbox não cobram de verdade.
   paypalEnv: "live",
+  stripeEnabled: false,
+  stripeEnv: "production",
+  stripePublishableKey: "",
+  stripeSecretKey: "",
+  stripeWebhookSecret: "",
+  stripeStatementDescriptor: "VF SHOP",
   // E-mail de pedidos desligado por padrão: sem SMTP configurado o
   // pedido funciona normal e nenhum e-mail é tentado. O dono liga e
   // preenche o SMTP no Admin (Configurações > E-mail de pedidos).
@@ -1016,6 +1031,9 @@ async function loadSettings(ctx: Ctx): Promise<StoreSettings> {
     merged.pagarmeEnabled = merged.pagarmeEnabled === true;
     if (typeof merged.pagarmeStatementDescriptor !== "string" || !merged.pagarmeStatementDescriptor.trim()) merged.pagarmeStatementDescriptor = "VF SHOP";
     if (typeof merged.pagarmeMaxInstallments !== "number" || merged.pagarmeMaxInstallments < 1 || merged.pagarmeMaxInstallments > 12) merged.pagarmeMaxInstallments = 12;
+    if (merged.stripeEnv !== "sandbox") merged.stripeEnv = "production";
+    merged.stripeEnabled = merged.stripeEnabled === true;
+    if (typeof merged.stripeStatementDescriptor !== "string" || !merged.stripeStatementDescriptor.trim()) merged.stripeStatementDescriptor = "VF SHOP";
     if (merged.appmaxEnv !== "sandbox") merged.appmaxEnv = "production";
     merged.appmaxEnabled = merged.appmaxEnabled === true;
     if (typeof merged.appmaxStoreName !== "string" || !merged.appmaxStoreName.trim()) merged.appmaxStoreName = "VF Shop";
@@ -1632,6 +1650,63 @@ async function createPayPalPayment(
 }
 
 
+
+// ---------------------------------------------------------------------------
+// Stripe — checkout internacional com cartão (USD/EUR), ao lado do
+// PayPal. Hosted Checkout: o cliente paga na página segura da Stripe;
+// nenhum dado de cartão passa pela loja. Sem chave salva/ligada, o
+// método nem aparece como configurado e o PayPal continua valendo.
+// ---------------------------------------------------------------------------
+export function stripeConfigured(s: StoreSettings): boolean {
+  return s.stripeEnabled && s.stripeSecretKey.trim().length > 0;
+}
+async function stripeApi(s: StoreSettings, method: string, path: string, form?: URLSearchParams) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 25_000);
+  try {
+    const res = await fetch(`https://api.stripe.com${path}`, {
+      method,
+      headers: {
+        Authorization: `Bearer ${s.stripeSecretKey.trim()}`,
+        ...(form ? { "Content-Type": "application/x-www-form-urlencoded" } : {}),
+      },
+      body: form?.toString(),
+      signal: ctrl.signal,
+    });
+    const data = asRecord(await res.json().catch(() => ({})));
+    return { ok: res.ok, httpStatus: res.status, data };
+  } finally { clearTimeout(timer); }
+}
+async function createStripePayment(s: StoreSettings, orderCode: string, totalBrlCents: number, buyer: BuyerInfo, _keySuffix = "", currency: "USD" | "EUR" = "USD", locale: "pt" | "en" | "es" = "en"): Promise<PaymentResult> {
+  const usdAmount = totalBrlCents / 100 / (s.usdRate > 0 ? s.usdRate : 5);
+  const amountValue = (currency === "EUR" ? usdAmount * (s.eurPerUsd > 0 ? s.eurPerUsd : 0.92) : usdAmount).toFixed(2);
+  const amountLabel = currency === "EUR" ? `€ ${amountValue}` : `US$ ${amountValue}`;
+  const fail = (detail: string): PaymentResult => ({ status: "erro", info: JSON.stringify({ mode: "stripe", method: "stripe", copyPaste: "", payUrl: "", amountUsd: amountValue, currency, note: locale === "es" ? `No fue posible iniciar el pago con tarjeta vía Stripe${detail ? ` (${detail})` : ""}. Tu pedido quedó registrado, pero el pago está pendiente.` : locale === "pt" ? `Não foi possível iniciar o pagamento com cartão via Stripe${detail ? ` (${detail})` : ""}. Seu pedido foi registrado, mas o pagamento ficou pendente.` : `We could not start the Stripe card payment${detail ? ` (${detail})` : ""}. Your order was registered, but payment is pending.` }) });
+  if (!stripeConfigured(s)) return fail(locale === "en" ? "Stripe is not configured yet" : "Stripe ainda não configurada");
+  const form = new URLSearchParams();
+  form.set("mode", "payment");
+  form.set("client_reference_id", orderCode);
+  form.set("customer_email", buyer.email);
+  form.set("success_url", `https://vf-shop-zmeb.onrender.com/rastrear?code=${encodeURIComponent(orderCode)}`);
+  form.set("cancel_url", `https://vf-shop-zmeb.onrender.com/rastrear?code=${encodeURIComponent(orderCode)}`);
+  form.set("payment_method_types[0]", "card");
+  form.set("line_items[0][quantity]", "1");
+  form.set("line_items[0][price_data][currency]", currency.toLowerCase());
+  form.set("line_items[0][price_data][unit_amount]", String(Math.round(Number(amountValue) * 100)));
+  form.set("line_items[0][price_data][product_data][name]", s.productTitle.slice(0, 120) || "VF Shop");
+  form.set("metadata[order_code]", orderCode);
+  form.set("payment_intent_data[metadata][order_code]", orderCode);
+  const descriptor = (s.stripeStatementDescriptor || "VF SHOP").trim().slice(0, 22);
+  if (descriptor) form.set("payment_intent_data[statement_descriptor]", descriptor);
+  try {
+    const r = await stripeApi(s, "POST", "/v1/checkout/sessions", form);
+    if (!r.ok) return fail(asString(asRecord(r.data.error).message) || `HTTP ${r.httpStatus}`);
+    const payUrl = asString(r.data.url);
+    if (!payUrl) return fail("checkout link not returned");
+    return { status: "aguardando", info: JSON.stringify({ mode: "stripe", method: "stripe", copyPaste: "", payUrl, paymentId: asString(r.data.id), stripeSessionId: asString(r.data.id), amountUsd: amountValue, currency, note: locale === "es" ? `Toca el botón de abajo para pagar ${amountLabel} con tarjeta en la página segura de Stripe.` : locale === "pt" ? `Toque no botão abaixo para pagar ${amountLabel} com cartão na página segura da Stripe.` : `Tap below to pay ${amountLabel} by card on Stripe's secure page.` }) };
+  } catch { return fail("sem resposta da Stripe"); }
+}
+
 // ---------------------------------------------------------------------------
 // Appmax — gateway principal do Brasil (quando ligado no Admin).
 // Doc oficial (docs.appmax.com.br, lida em 2026-12-16): OAuth2
@@ -2078,6 +2153,9 @@ async function createPayment(
   if (method === "paypal") {
     return createPayPalPayment(s, orderCode, totalCents, keySuffix, currency, locale);
   }
+  if (method === "stripe") {
+    return createStripePayment(s, orderCode, totalCents, buyer, keySuffix, currency, locale);
+  }
   // Pagar.me principal do Brasil (Admin): Pix/boleto/cartão por ela.
   // Sem credencial completa, segue no gateway atual (Appmax se
   // configurada, senão Mercado Pago), sem quebrar para o cliente.
@@ -2335,6 +2413,9 @@ const publicSettings = settingsSchema.omit({ whatsappTemplates: true, affiliateC
   defaultCommissionPercent: z.number(),
   mpConfigured: z.boolean(),
   paypalConfigured: z.boolean(),
+  stripeConfigured: z.boolean(),
+  stripePublishableKey: z.string(),
+  stripeEnv: z.enum(["sandbox", "production"]),
   brGateway: z.enum(["mercadopago", "appmax", "pagarme"]),
   pagarmeConfigured: z.boolean(),
   pagarmePublicKey: z.string(),
@@ -9506,6 +9587,10 @@ export const Actions = {
         appmaxClientId: _amClientId,
         appmaxClientSecret: _amSecret,
         appmaxWebhookToken: _amWebhook,
+        stripeEnabled: _stEnabled,
+        stripeSecretKey: _stSecret,
+        stripeWebhookSecret: _stWebhook,
+        stripeStatementDescriptor: _stDescriptor,
         ...pub
       } = s;
       void _pin;
@@ -9522,6 +9607,7 @@ export const Actions = {
       void _emailPass;
       void _whatsappTemplates; void _affCustEnabled; void _affCustMsgP; void _affCustMsgL; void _emailRemarketing; void _commission30Migrated;
       void _amEnabled; void _amClientId; void _amSecret; void _amWebhook;
+      void _stEnabled; void _stSecret; void _stWebhook; void _stDescriptor;
       void _pmEnabled; void _pmSecret; void _pmWebhook;
       // Personalização do afiliado (oferta/ledzinho/botões dele):
       // só com ref válido de afiliado aprovado; sem edição dele,
@@ -9570,6 +9656,7 @@ export const Actions = {
             s.paypalClientId.trim().length > 0 && s.paypalSecret.trim().length > 0,
           appmaxConfigured: appmaxConfigured(s),
           pagarmeConfigured: pagarmeConfigured(s),
+          stripeConfigured: stripeConfigured(s),
         },
         reviews: rows.map((r) => ({
           id: r.id,
@@ -9660,14 +9747,14 @@ export const Actions = {
       quantity: z.number().int().min(1).max(20),
       shippingId: z.string().min(1).max(30),
       couponCode: z.string().max(30).default(""),
-      paymentMethod: z.enum(["cartao", "pix", "boleto", "paypal"]),
+      paymentMethod: z.enum(["cartao", "pix", "boleto", "paypal", "stripe"]),
       // Split payment: exactly two parts whose amounts (shares of the
       // pre-Pix-discount total) must add up to the order total. Empty =
       // single payment with paymentMethod.
       paymentParts: z
         .array(
           z.object({
-            method: z.enum(["cartao", "pix", "boleto", "paypal"]),
+            method: z.enum(["cartao", "pix", "boleto", "paypal", "stripe"]),
             amountCents: z.number().int().min(100).max(100000000),
           }),
         )
@@ -9755,8 +9842,8 @@ export const Actions = {
           throw new Error("Informe a UF com 2 letras.");
         }
         const allMethods = [args.paymentMethod, ...args.paymentParts.map((p) => p.method)];
-        if (allMethods.includes("paypal")) {
-          throw new Error("PayPal só existe no checkout internacional.");
+        if (allMethods.includes("paypal") || allMethods.includes("stripe")) {
+          throw new Error("PayPal e Stripe só existem no checkout internacional.");
         }
         // Boleto desativado pelo dono (2026-12-18): novos pedidos no
         // Brasil só Pix/cartão, mesmo por chamada direta à API.
@@ -10167,7 +10254,7 @@ export const Actions = {
           // Cartão internacional é cobrado pelo PayPal, não pelo
           // Mercado Pago (que só existe no Brasil).
           const payMethod =
-            market === "intl" && part.method === "cartao" ? "paypal" : part.method;
+            market === "intl" && part.method === "cartao" ? (stripeConfigured(s) ? "stripe" : "paypal") : part.method;
           // Checkout próprio de cartão (só no Brasil): o token da parte,
           // buscado por partIndex em cardPayments.
           const card =
@@ -10238,7 +10325,7 @@ export const Actions = {
         // paymentInfo é o que diz onde ele foi cobrado.
         const payMethod =
           market === "intl" && args.paymentMethod === "cartao"
-            ? "paypal"
+            ? (stripeConfigured(s) ? "stripe" : "paypal")
             : args.paymentMethod;
         // Checkout próprio de cartão (só no Brasil): o token criado no
         // navegador, com as parcelas escolhidas (partIndex 0).
@@ -10533,6 +10620,12 @@ export const Actions = {
         appmaxStoreName: z.string(),
         appmaxMaxInstallments: z.number(),
         appmaxWebhookToken: z.string(),
+        stripeEnabled: z.boolean(),
+        stripeEnv: z.enum(["sandbox", "production"]),
+        stripePublishableKey: z.string(),
+        stripeSecretKey: z.string(),
+        stripeWebhookSecret: z.string(),
+        stripeStatementDescriptor: z.string(),
       }),
     }),
     async handler(ctx, args) {
@@ -10543,7 +10636,7 @@ export const Actions = {
       // A senha do SMTP nunca é devolvida ao Admin depois de salva: o
       // campo volta vazio e "Deixe vazio para manter a senha atual" —
       // ao salvar vazio, o updateSettings mantém a senha antiga.
-      return { settings: { ...rest, emailSmtpPass: "", appmaxClientSecret: "", pagarmeSecretKey: "", mpTokenKind: classifyMpToken(s.mpAccessToken).kind } };
+      return { settings: { ...rest, emailSmtpPass: "", appmaxClientSecret: "", pagarmeSecretKey: "", stripeSecretKey: "", stripeWebhookSecret: "", mpTokenKind: classifyMpToken(s.mpAccessToken).kind } };
     },
   }),
 
@@ -10670,6 +10763,24 @@ export const Actions = {
     },
   }),
 
+
+  testStripeConnection: defineAction({
+    description: "Diagnóstico da Stripe no Admin (PIN required): lê a conta com a chave secreta salva e devolve só se cobranças/payouts estão habilitados — sem expor a chave e sem criar cobrança.",
+    request: z.object({ pin: z.string().min(1).max(40) }),
+    response: z.object({ status: z.enum(["empty", "ok", "error"]), message: z.string() }),
+    async handler(ctx, args) {
+      const s = await loadSettings(ctx); assertAdmin(s, args.pin);
+      if (!s.stripeSecretKey.trim()) return { status: "empty" as const, message: "Salve a chave secreta da Stripe (sk_live_… de produção) no Admin antes de testar. Nunca mande a chave no chat." };
+      try {
+        const r = await stripeApi(s, "GET", "/v1/account");
+        if (!r.ok) return { status: "error" as const, message: `A Stripe não aceitou a chave salva (${asString(asRecord(r.data.error).message) || `HTTP ${r.httpStatus}`}). Confira se é a chave secreta de produção da conta VF Shop Express.` };
+        const charges = r.data.charges_enabled === true;
+        const payouts = r.data.payouts_enabled === true;
+        const name = asString(asRecord(r.data.business_profile).name) || asString(asRecord(r.data.settings).dashboard && asRecord(asRecord(r.data.settings).dashboard).display_name) || "conta Stripe";
+        return { status: charges ? "ok" as const : "error" as const, message: charges ? `Conexão com a Stripe OK (${name}): cobranças habilitadas${payouts ? " e payouts habilitados" : ", payouts ainda não habilitados"}. Ative cartão/USD/EUR em Settings > Payment methods, cadastre o webhook e faça um pedido de teste pequeno antes de anunciar.` : `Conta ${name} conectada, mas cobranças ainda não habilitadas. Ative métodos de pagamento (cartão USD/EUR) e complete a verificação da conta no dashboard da Stripe.` };
+      } catch { return { status: "error" as const, message: "Sem resposta da Stripe ao testar a conexão." }; }
+    },
+  }),
 
   testAppmaxConnection: defineAction({
     description:
@@ -10948,6 +11059,12 @@ export const Actions = {
         appmaxStoreName: z.string().max(60),
         appmaxMaxInstallments: z.number().int().min(1).max(12),
         appmaxWebhookToken: z.string().max(120),
+        stripeEnabled: z.boolean(),
+        stripeEnv: z.enum(["sandbox", "production"]),
+        stripePublishableKey: z.string().max(300),
+        stripeSecretKey: z.string().max(500),
+        stripeWebhookSecret: z.string().max(500),
+        stripeStatementDescriptor: z.string().max(60),
         newPin: z.string().max(40).default(""),
       }),
     }),
@@ -11025,6 +11142,12 @@ export const Actions = {
           (args.settings.appmaxEnabled
             ? Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2)
             : ""),
+        stripeEnabled: args.settings.stripeEnabled,
+        stripeEnv: args.settings.stripeEnv,
+        stripePublishableKey: args.settings.stripePublishableKey.trim(),
+        stripeSecretKey: keepSecret(args.settings.stripeSecretKey, s.stripeSecretKey),
+        stripeWebhookSecret: keepSecret(args.settings.stripeWebhookSecret, s.stripeWebhookSecret),
+        stripeStatementDescriptor: args.settings.stripeStatementDescriptor.trim() || "VF SHOP",
         suppliers: {
           aliexpress: {
             ...args.settings.suppliers.aliexpress,
@@ -16202,6 +16325,67 @@ export async function handlePagarmeWebhook(
       parts: null, single: { copyPaste: "", payUrl: "", qrCodeBase64: "" },
       market: "br", usdRate: s.usdRate, locale: "pt",
     });
+  }
+  ctx.invalidateQueries();
+  return { ok: true, message: allPaid ? "pedido aprovado" : "parte aprovada" };
+}
+
+// ---------------------------------------------------------------------------
+// Webhook da Stripe (POST /webhooks/stripe, ver server.ts).
+// Proteção: assinatura Stripe-Signature com o segredo do webhook salvo
+// no Admin + RECONSULTAR a Checkout Session na API antes de aprovar.
+// Idempotente: evento repetido de pedido já aprovado não faz nada.
+// ---------------------------------------------------------------------------
+export async function handleStripeWebhook(ctx: Ctx, rawBody: string, signature: string): Promise<{ ok: boolean; message: string }> {
+  const s = await loadSettings(ctx);
+  if (!stripeConfigured(s)) return { ok: false, message: "stripe nao configurada" };
+  const secret = s.stripeWebhookSecret.trim();
+  if (secret) {
+    const parts = Object.fromEntries(signature.split(",").map((kv) => { const i = kv.indexOf("="); return [kv.slice(0, i), kv.slice(i + 1)]; }));
+    const ts = parts.t || ""; const v1 = parts.v1 || "";
+    if (!ts || !v1) return { ok: false, message: "assinatura ausente" };
+    const { createHmac, timingSafeEqual } = await import("node:crypto");
+    const expected = createHmac("sha256", secret).update(`${ts}.${rawBody}`).digest("hex");
+    const a = Buffer.from(expected); const b = Buffer.from(v1);
+    if (a.length !== b.length || !timingSafeEqual(a, b)) return { ok: false, message: "assinatura invalida" };
+  }
+  let body: unknown = {}; try { body = JSON.parse(rawBody); } catch { return { ok: false, message: "json invalido" }; }
+  const payload = asRecord(body);
+  const obj = asRecord(asRecord(payload.data).object);
+  const sessionId = asString(obj.id);
+  if (!sessionId.startsWith("cs_")) return { ok: true, message: "sem sessao; ignorado" };
+  const check = await stripeApi(s, "GET", `/v1/checkout/sessions/${encodeURIComponent(sessionId)}`);
+  if (!check.ok) return check.httpStatus === 404 ? { ok: true, message: "sessao nao existe; ignorado" } : { ok: false, message: "reconsulta falhou" };
+  const paid = asString(check.data.payment_status) === "paid" || asString(check.data.status) === "complete";
+  if (!paid) return { ok: true, message: "ainda nao pago" };
+  const db = ctx.db<typeof schema>();
+  const rows = await db.select().from(schema.orders).orderBy(desc(schema.orders.id)).limit(500);
+  const matches = (info: unknown): boolean => {
+    if (typeof info !== "object" || info === null) return false;
+    const r = info as Record<string, unknown>;
+    if (r.stripeSessionId === sessionId || r.paymentId === sessionId) return true;
+    if (Array.isArray(r.parts)) return r.parts.some((part) => matches(asRecord(part).info));
+    return false;
+  };
+  const row = rows.find((r) => { try { return matches(JSON.parse(r.paymentInfo)); } catch { return false; } });
+  if (!row) return { ok: true, message: "pedido nao encontrado; ignorado" };
+  if (row.paymentStatus === "aprovado") return { ok: true, message: "ja aprovado" };
+  let paymentInfo = row.paymentInfo; let allPaid = true;
+  try {
+    const parsed = JSON.parse(row.paymentInfo) as Record<string, unknown>;
+    if (parsed.split === true && Array.isArray(parsed.parts)) {
+      for (const part of parsed.parts as Array<Record<string, unknown>>) { const info = asRecord(part.info); if (info.stripeSessionId === sessionId || info.paymentId === sessionId) part.status = "aprovado"; }
+      allPaid = (parsed.parts as Array<Record<string, unknown>>).every((part) => part.status === "aprovado");
+      paymentInfo = JSON.stringify(parsed);
+    }
+  } catch { /* mantém info */ }
+  const now = new Date(); let stages: Record<string, string> = {};
+  try { stages = JSON.parse(row.stageTimestamps || "{}") as Record<string, string>; } catch { stages = {}; }
+  if (allPaid && !stages.confirmado) stages.confirmado = now.toISOString();
+  await db.update(schema.orders).set({ paymentInfo, paymentStatus: allPaid ? "aprovado" : row.paymentStatus, status: allPaid && row.status === "pendente" ? "confirmado" : row.status, stageTimestamps: JSON.stringify(stages) }).where(eq(schema.orders.id, row.id));
+  if (allPaid) {
+    const updated = { ...row, paymentInfo, paymentStatus: "aprovado", status: row.status === "pendente" ? "confirmado" : row.status, stageTimestamps: JSON.stringify(stages) };
+    notifyOrderPush(ctx, "paid", toOrder(updated as OrderRow));
   }
   ctx.invalidateQueries();
   return { ok: true, message: allPaid ? "pedido aprovado" : "parte aprovada" };

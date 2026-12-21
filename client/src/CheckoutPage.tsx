@@ -339,7 +339,7 @@ function CardFormFields({
   );
 }
 
-type Method = "cartao" | "pix" | "boleto" | "paypal";
+type Method = "cartao" | "pix" | "boleto" | "paypal" | "stripe";
 
 export function CheckoutPage({ settings: baseSettings }: { settings: Settings }) {
   const { t: tr, money, isIntl, locale, currency, setLocaleSession } = useLocale();
@@ -594,7 +594,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
   // international market (EN/ES, USD) pays with PayPal or credit card
   // charged on PayPal's secure page. The two never mix.
   const availableMethods: Method[] = isIntl
-    ? ["paypal", "cartao"]
+    ? (settings.stripeConfigured ? ["stripe", "paypal"] : ["paypal", "cartao"])
     : ["pix", "cartao"];
   // Split payment: only Pix and credit card (Pix + card, Pix + Pix,
   // or card + card). Boleto está desativado também no pagamento único.
@@ -901,6 +901,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
         cartao: "checkout.methodCard",
         boleto: "checkout.methodBoleto",
         paypal: "checkout.methodPaypal",
+        stripe: "checkout.methodStripe",
       }[m],
     );
 
@@ -1580,6 +1581,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
                   cartao: { icon: CreditCard, title: tr("checkout.methodCard"), sub: tr("checkout.methodCardSub") },
                   boleto: { icon: Barcode, title: tr("checkout.methodBoleto"), sub: tr("checkout.methodBoletoSub") },
                   paypal: { icon: Wallet, title: tr("checkout.methodPaypal"), sub: tr("checkout.methodPaypalSub") },
+                  stripe: { icon: CreditCard, title: tr("checkout.methodStripe"), sub: tr("checkout.methodStripeSub") },
                 }[id];
                 const Icon = meta.icon;
                 return (
@@ -1683,6 +1685,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
                           cartao: tr("checkout.methodCard"),
                           boleto: tr("checkout.methodBoleto"),
                           paypal: tr("checkout.methodPaypal"),
+                          stripe: tr("checkout.methodStripe"),
                         }[id];
                         return (
                           <button
@@ -1790,6 +1793,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
               {effMethod === "cartao" && <p>{isIntl ? tr("checkout.guideCardIntl") : tr("checkout.guideCard")}</p>}
               {effMethod === "boleto" && <p>{tr("checkout.guideBoleto")}</p>}
               {effMethod === "paypal" && <p>{tr("checkout.guidePaypal")}</p>}
+              {effMethod === "stripe" && <p>{tr("checkout.guideStripe")}</p>}
             </div>
             )}
 
