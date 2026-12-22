@@ -12177,6 +12177,46 @@ export const Actions = {
     },
   }),
 
+  renewPushSubscription: defineAction({
+    description:
+      "Renova a inscrição de push quando o navegador troca o endereço do aparelho (pushsubscriptionchange no service worker): só troca se o endereço antigo já estiver gravado, mantendo o mesmo dono (Admin ou afiliado). Sem PIN porque o service worker não tem a sessão do Admin; conhecer o endereço antigo inteiro é a prova do aparelho.",
+    request: z.object({
+      oldEndpoint: z.string().url().max(2000),
+      endpoint: z.string().url().max(2000),
+      p256dh: z.string().min(10).max(300),
+      auth: z.string().min(5).max(100),
+    }),
+    response: z.object({ ok: z.literal(true), renewed: z.boolean() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const rows = await db
+        .select()
+        .from(schema.pushSubscriptions)
+        .where(eq(schema.pushSubscriptions.endpoint, args.oldEndpoint))
+        .limit(1);
+      const row = rows[0];
+      if (!row) return { ok: true as const, renewed: false };
+      const now = new Date();
+      if (args.endpoint !== args.oldEndpoint) {
+        // Se o endereço novo já existir (reinscrição repetida), a linha
+        // antiga some e a nova fica com o dono certo.
+        await db
+          .delete(schema.pushSubscriptions)
+          .where(eq(schema.pushSubscriptions.endpoint, args.endpoint));
+      }
+      await db
+        .update(schema.pushSubscriptions)
+        .set({
+          endpoint: args.endpoint,
+          p256dh: args.p256dh,
+          auth: args.auth,
+          lastSeenAt: now,
+        })
+        .where(eq(schema.pushSubscriptions.id, row.id));
+      return { ok: true as const, renewed: true };
+    },
+  }),
+
   sendTestPush: defineAction({
     description:
       "Manda uma notificação de teste para todos os aparelhos inscritos (PIN required) e devolve quantos receberam.",

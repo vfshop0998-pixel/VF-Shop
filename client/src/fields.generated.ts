@@ -1495,6 +1495,32 @@ export const FIELDS = {
       "required": true
     }
   },
+  "renewPushSubscription": {
+    "oldEndpoint": {
+      "name": "oldEndpoint",
+      "maxLength": 2000,
+      "type": "url",
+      "required": true
+    },
+    "endpoint": {
+      "name": "endpoint",
+      "maxLength": 2000,
+      "type": "url",
+      "required": true
+    },
+    "p256dh": {
+      "name": "p256dh",
+      "minLength": 10,
+      "required": true,
+      "maxLength": 300
+    },
+    "auth": {
+      "name": "auth",
+      "minLength": 5,
+      "required": true,
+      "maxLength": 100
+    }
+  },
   "sendTestPush": {
     "pin": {
       "name": "pin",

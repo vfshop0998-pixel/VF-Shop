@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
@@ -45,10 +45,14 @@ import { InstallAppButton, Logo, fmtBRL, resolveMedia } from "./lib";
 import { useLocale } from "./i18n";
 import {
   currentPushSubscription,
+  ensurePushSubscription,
   isIOS,
   isStandaloneApp,
+  notificationPermission,
   playCashRegisterSound,
+  pushPreference,
   pushSupported,
+  setPushPreference,
   subscribeToPush,
   unsubscribeFromPush,
 } from "./pwa";
@@ -1779,23 +1783,58 @@ function AffiliatePushPanel({ code }: { code: string }) {
   const [busy, setBusy] = useState(false);
   const [thisDevice, setThisDevice] = useState<boolean | null>(null);
   const [deviceEndpoint, setDeviceEndpoint] = useState("");
+  const scope = `affiliate-${code}`;
+  const [pref, setPref] = useState(() => pushPreference(scope));
+  const autoTried = useRef(false);
   const status = useQuery({
     queryKey: ["affiliate-push-status", code, deviceEndpoint],
     queryFn: () => api.getAffiliatePushStatus({ code, endpoint: deviceEndpoint }),
   });
+  // Automático depois da primeira permissão, igual ao Admin: reinscreve
+  // e regrava sozinho a cada abertura/atualização, salvo se desativou.
   useEffect(() => {
+    if (autoTried.current) return;
+    autoTried.current = true;
     let alive = true;
-    currentPushSubscription()
-      .then((sub) => {
+    (async () => {
+      try {
+        if (pushPreference(scope) === "off") {
+          if (alive) setThisDevice(false);
+          return;
+        }
+        if (notificationPermission() !== "granted") {
+          const sub = await currentPushSubscription().catch(() => null);
+          if (!alive) return;
+          setDeviceEndpoint(sub?.endpoint ?? "");
+          if (!sub) setThisDevice(false);
+          return;
+        }
+        const { publicKey } = await api.getAffiliatePushStatus({ code, endpoint: "" });
+        const sub = await ensurePushSubscription(publicKey);
+        if (!sub) {
+          if (alive) setThisDevice(false);
+          return;
+        }
+        await api.subscribeAffiliatePush({
+          code,
+          endpoint: sub.endpoint,
+          p256dh: sub.p256dh,
+          auth: sub.auth,
+          userAgent: navigator.userAgent,
+        });
         if (!alive) return;
-        setDeviceEndpoint(sub?.endpoint ?? "");
-        if (!sub) setThisDevice(false);
-      })
-      .catch(() => alive && setThisDevice(false));
+        setDeviceEndpoint(sub.endpoint);
+        setThisDevice(true);
+        queryClient.invalidateQueries({ queryKey: ["affiliate-push-status", code] });
+      } catch {
+        if (alive) setThisDevice((v) => v ?? false);
+      }
+    })();
     return () => {
       alive = false;
     };
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [code]);
   useEffect(() => {
     if (status.data && deviceEndpoint) setThisDevice(status.data.registered);
   }, [status.data, deviceEndpoint]);
@@ -1813,9 +1852,11 @@ function AffiliatePushPanel({ code }: { code: string }) {
         auth: sub.auth,
         userAgent: navigator.userAgent,
       });
+      setPushPreference(scope, "on");
+      setPref("on");
       setDeviceEndpoint(sub.endpoint);
       setThisDevice(true);
-      setMsg("Notificações das suas vendas ativadas neste aparelho. Manda um teste para conferir.");
+      setMsg("Notificações das suas vendas ativadas neste aparelho. Daqui para frente ficam automáticas, mesmo quando a loja atualizar. Manda um teste para conferir.");
       refresh();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Não foi possível ativar neste aparelho.");
@@ -1823,11 +1864,14 @@ function AffiliatePushPanel({ code }: { code: string }) {
   };
   const deactivate = async () => {
     setBusy(true); setMsg(""); setError("");
+    setPushPreference(scope, "off");
+    setPref("off");
     try {
       const endpoint = await unsubscribeFromPush();
       if (endpoint) await api.unsubscribeAffiliatePush({ code, endpoint });
+      setDeviceEndpoint("");
       setThisDevice(false);
-      setMsg("Notificações desativadas neste aparelho.");
+      setMsg("Notificações desativadas neste aparelho. Elas só voltam se você tocar em ativar de novo.");
       refresh();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Não foi possível desativar.");
@@ -1848,7 +1892,7 @@ function AffiliatePushPanel({ code }: { code: string }) {
       setMsg(r.sent > 0
         ? `Teste enviado para ${r.sent} aparelho(s). ${heard ? "Som da caixa tocado neste aparelho." : "Notificação enviada, mas o som foi bloqueado neste aparelho: toque em Ouvir som da caixa."}`
         : r.failed > 0
-          ? "O envio foi recusado para os aparelhos inscritos. Toque em Desativar, depois em Ativar de novo neste aparelho, e mande outro teste."
+          ? "O envio foi recusado para os aparelhos inscritos. Feche e abra o painel para a inscrição ser refeita automaticamente e mande outro teste."
           : "Nenhum aparelho recebeu. Ative as notificações neste aparelho primeiro.");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Falha ao enviar o teste.");
@@ -1884,10 +1928,10 @@ function AffiliatePushPanel({ code }: { code: string }) {
       )}
       <p className="mt-3 text-sm text-[var(--dim)]">
         {thisDevice
-          ? "Este aparelho está recebendo os avisos das suas vendas."
-          : deviceEndpoint
-            ? "Este aparelho tem inscrição no navegador, mas ela não está gravada na loja. Toque em ativar para regravar e voltar a receber."
-            : "Este aparelho ainda não está recebendo os avisos das suas vendas."}
+          ? "Este aparelho está recebendo os avisos das suas vendas, de forma automática."
+          : pref === "off"
+            ? "Você desativou os avisos neste aparelho. Eles só voltam se você tocar em ativar."
+            : "Este aparelho ainda não está recebendo os avisos das suas vendas. Toque em ativar uma vez para dar a permissão; depois fica automático."}
         {status.data ? ` Aparelhos inscritos: ${status.data.subscriptions}.` : ""}
       </p>
       {msg && <p className="mt-2 text-sm font-semibold text-emerald-700">{msg}</p>}

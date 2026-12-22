@@ -93,7 +93,7 @@ export const PWA_OFFLINE_HTML = `<!doctype html>
 // da rede (/api/ nunca entra em cache), então nada velho é vendido
 // como se fosse atual.
 export const PWA_SERVICE_WORKER = `
-const CACHE = "vf-shop-shell-v21";
+const CACHE = "vf-shop-shell-v22";
 const SHELL = [
   "/",
   "/index.html",
@@ -182,16 +182,42 @@ self.addEventListener("push", (event) => {
 });
 
 // O navegador pode trocar a inscrição (pushsubscriptionchange):
-// reinscreve com a mesma chave para o aparelho não ficar mudo. O
-// painel de notificações regrava o novo endereço no servidor ao abrir.
+// reinscreve com a mesma chave e avisa o servidor do endereço novo,
+// para o aparelho continuar recebendo venda sem ninguém precisar
+// abrir o Admin ou ativar de novo depois de uma atualização.
 self.addEventListener("pushsubscriptionchange", (event) => {
-  const key = event.oldSubscription && event.oldSubscription.options
-    ? event.oldSubscription.options.applicationServerKey
+  const oldSub = event.oldSubscription || null;
+  const key = oldSub && oldSub.options
+    ? oldSub.options.applicationServerKey
     : null;
   event.waitUntil(
-    self.registration.pushManager
-      .subscribe({ userVisibleOnly: true, applicationServerKey: key || undefined })
-      .catch(() => {})
+    (async () => {
+      try {
+        const sub =
+          event.newSubscription ||
+          (await self.registration.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: key || undefined,
+          }));
+        const json = sub && sub.toJSON ? sub.toJSON() : null;
+        if (!oldSub || !json || !json.endpoint || !json.keys) return;
+        await fetch("/api/actions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "renewPushSubscription",
+            args: {
+              oldEndpoint: oldSub.endpoint,
+              endpoint: json.endpoint,
+              p256dh: json.keys.p256dh,
+              auth: json.keys.auth,
+            },
+          }),
+        });
+      } catch (e) {
+        // Se a renovação falhar, o painel regrava sozinho ao abrir.
+      }
+    })()
   );
 });
 

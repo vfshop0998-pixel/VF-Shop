@@ -67,10 +67,14 @@ import { validateAdPixels } from "./pixels";
 import { AssistantBox } from "./AssistantBox";
 import {
   currentPushSubscription,
+  ensurePushSubscription,
   isIOS,
   isStandaloneApp,
+  notificationPermission,
   playCashRegisterSound,
+  pushPreference,
   pushSupported,
+  setPushPreference,
   subscribeToPush,
   unsubscribeFromPush,
 } from "./pwa";
@@ -2847,8 +2851,11 @@ function dayStr(offsetDays = 0): string {
 }
 
 /** Notificações push de vendas neste aparelho (aplicativo instalável).
- *  Ativar pede a permissão do navegador e guarda a inscrição no banco;
- *  o servidor avisa a cada pedido criado e pagamento confirmado. */
+ *  Ligadas por padrão: depois da primeira permissão do Android, a
+ *  inscrição é refeita e regravada sozinha a cada abertura do Admin
+ *  e a cada atualização da loja, sem ativar de novo. Só desliga se o
+ *  Flavio tocar em Desativar — e essa escolha fica salva no aparelho.
+ *  O servidor avisa a cada pedido criado e pagamento confirmado. */
 function PushNotificationsPanel({ pin }: { pin: string }) {
   const queryClient = useQueryClient();
   const [msg, setMsg] = useState("");
@@ -2856,25 +2863,59 @@ function PushNotificationsPanel({ pin }: { pin: string }) {
   const [busy, setBusy] = useState(false);
   const [thisDevice, setThisDevice] = useState<boolean | null>(null);
   const [deviceEndpoint, setDeviceEndpoint] = useState("");
+  const [pref, setPref] = useState(() => pushPreference("admin"));
+  const autoTried = useRef(false);
   const status = useQuery({
     queryKey: ["admin-push-status", pin, deviceEndpoint],
     queryFn: () => api.getPushStatus({ pin, endpoint: deviceEndpoint }),
   });
+  // Automático: preferência ligada (padrão) + permissão já concedida
+  // = reinscreve e regrava no servidor sem nenhum toque, mesmo que a
+  // loja/service worker tenha atualizado ou o navegador tenha trocado
+  // a inscrição. Sem a primeira permissão, espera o toque em Ativar.
   useEffect(() => {
+    if (autoTried.current) return;
+    autoTried.current = true;
     let alive = true;
-    currentPushSubscription()
-      .then((sub) => {
+    (async () => {
+      try {
+        if (pushPreference("admin") === "off") {
+          if (alive) setThisDevice(false);
+          return;
+        }
+        if (notificationPermission() !== "granted") {
+          const sub = await currentPushSubscription().catch(() => null);
+          if (!alive) return;
+          setDeviceEndpoint(sub?.endpoint ?? "");
+          if (!sub) setThisDevice(false);
+          return;
+        }
+        const { publicKey } = await api.getPushStatus({ pin, endpoint: "" });
+        const sub = await ensurePushSubscription(publicKey);
+        if (!sub) {
+          if (alive) setThisDevice(false);
+          return;
+        }
+        await api.subscribePush({
+          pin,
+          endpoint: sub.endpoint,
+          p256dh: sub.p256dh,
+          auth: sub.auth,
+          userAgent: navigator.userAgent,
+        });
         if (!alive) return;
-        setDeviceEndpoint(sub?.endpoint ?? "");
-        // Só conta como ativo se o servidor tiver este aparelho
-        // gravado; inscrição só no navegador não recebe aviso.
-        if (!sub) setThisDevice(false);
-      })
-      .catch(() => alive && setThisDevice(false));
+        setDeviceEndpoint(sub.endpoint);
+        setThisDevice(true);
+        queryClient.invalidateQueries({ queryKey: ["admin-push-status", pin] });
+      } catch {
+        if (alive) setThisDevice((v) => v ?? false);
+      }
+    })();
     return () => {
       alive = false;
     };
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pin]);
   useEffect(() => {
     if (status.data && deviceEndpoint) setThisDevice(status.data.registered);
   }, [status.data, deviceEndpoint]);
@@ -2895,9 +2936,11 @@ function PushNotificationsPanel({ pin }: { pin: string }) {
         auth: sub.auth,
         userAgent: navigator.userAgent,
       });
+      setPushPreference("admin", "on");
+      setPref("on");
       setDeviceEndpoint(sub.endpoint);
       setThisDevice(true);
-      setMsg("Notificações de vendas ativadas neste aparelho. Manda um teste para conferir.");
+      setMsg("Notificações de vendas ativadas neste aparelho. Daqui para frente ficam automáticas, mesmo quando a loja atualizar. Manda um teste para conferir.");
       refresh();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Não foi possível ativar neste aparelho.");
@@ -2909,11 +2952,16 @@ function PushNotificationsPanel({ pin }: { pin: string }) {
     setBusy(true);
     setMsg("");
     setError("");
+    // A escolha de desligar fica salva antes de tudo: atualização da
+    // loja nunca religa sozinha o que ele desativou.
+    setPushPreference("admin", "off");
+    setPref("off");
     try {
       const endpoint = await unsubscribeFromPush();
       if (endpoint) await api.unsubscribePush({ pin, endpoint });
+      setDeviceEndpoint("");
       setThisDevice(false);
-      setMsg("Notificações desativadas neste aparelho.");
+      setMsg("Notificações desativadas neste aparelho. Elas só voltam se você tocar em ativar de novo.");
       refresh();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Não foi possível desativar.");
@@ -2943,7 +2991,7 @@ function PushNotificationsPanel({ pin }: { pin: string }) {
         r.sent > 0
           ? `Teste enviado para ${r.sent} aparelho(s). ${heard ? "Som da caixa tocado neste aparelho." : "Notificação enviada, mas o som foi bloqueado neste aparelho: toque em Ouvir som da caixa."}`
           : r.failed > 0
-            ? "O envio foi recusado para os aparelhos inscritos. Toque em Desativar, depois em Ativar de novo neste aparelho, e mande outro teste."
+            ? "O envio foi recusado para os aparelhos inscritos. Feche e abra o Admin para a inscrição ser refeita automaticamente e mande outro teste."
             : "Nenhum aparelho recebeu. Ative as notificações neste aparelho primeiro.",
       );
     } catch (e) {
@@ -2960,9 +3008,11 @@ function PushNotificationsPanel({ pin }: { pin: string }) {
       </h2>
       <p className="mt-1 text-sm text-[var(--dim)]">
         Receba um aviso no celular a cada pedido criado e a cada pagamento
-        confirmado, com valor total. No pedido pago, com o aplicativo
-        aberto e o som liberado por um toque na tela, toca a caixa
-        registradora. Com o aplicativo fechado, o Android usa o som
+        confirmado, com valor total. Depois da primeira permissão, fica
+        automático: atualização da loja não pede ativar de novo, e só
+        desliga se você tocar em Desativar aqui. No pedido pago, com o
+        aplicativo aberto e o som liberado por um toque na tela, toca a
+        caixa registradora. Com o aplicativo fechado, o Android usa o som
         padrão da notificação. Tocando nela, abre o Admin.
       </p>
       {isIOS() && !isStandaloneApp() && (
@@ -2980,10 +3030,12 @@ function PushNotificationsPanel({ pin }: { pin: string }) {
       )}
       <p className="mt-3 text-sm text-[var(--dim)]">
         {thisDevice
-          ? "Este aparelho está recebendo os avisos de venda."
-          : deviceEndpoint
-            ? "Este aparelho tem inscrição no navegador, mas ela não está gravada na loja. Toque em ativar para regravar e voltar a receber."
-            : "Este aparelho ainda não está recebendo os avisos de venda."}
+          ? "Este aparelho está recebendo os avisos de venda, de forma automática."
+          : pref === "off"
+            ? "Você desativou os avisos neste aparelho. Eles só voltam se você tocar em ativar."
+            : notificationPermission() === "denied"
+              ? "A permissão de notificação está negada neste aparelho. Libere as notificações da VF Shop nas configurações do Android e toque em ativar."
+              : "Este aparelho ainda não está recebendo os avisos de venda. Toque em ativar uma vez para dar a permissão; depois fica automático."}
         {status.data
           ? ` Aparelhos inscritos: ${status.data.subscriptions}.`
           : ""}

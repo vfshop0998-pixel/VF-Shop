@@ -266,6 +266,41 @@ function subscriptionJson(sub: PushSubscription): PushSubscriptionJson | null {
   return { endpoint: json.endpoint, p256dh: json.keys.p256dh, auth: json.keys.auth };
 }
 
+/**
+ * Preferência de notificação deste aparelho, salva no navegador:
+ * "on" = quer receber (padrão), "off" = desativou de propósito.
+ * Sem preferência salva vale o padrão ligado: depois da primeira
+ * permissão do Android/navegador, a inscrição é refeita e regravada
+ * sozinha a cada abertura do painel e a cada atualização da loja,
+ * sem precisar ativar de novo. Só volta a pedir toque se a pessoa
+ * desativar aqui ou revogar a permissão nas configurações do aparelho.
+ */
+export type PushPreference = "on" | "off";
+
+export function pushPreference(scope: string): PushPreference {
+  try {
+    return window.localStorage.getItem(`vf-push-pref-${scope}`) === "off"
+      ? "off"
+      : "on";
+  } catch {
+    return "on";
+  }
+}
+
+export function setPushPreference(scope: string, pref: PushPreference): void {
+  try {
+    window.localStorage.setItem(`vf-push-pref-${scope}`, pref);
+  } catch {
+    // Sem armazenamento, a preferência vale só nesta sessão.
+  }
+}
+
+/** Permissão atual do navegador, sem pedir nada. */
+export function notificationPermission(): NotificationPermission | "unsupported" {
+  if (!pushSupported()) return "unsupported";
+  return Notification.permission;
+}
+
 /** Inscrição atual deste aparelho, se já existir. */
 export async function currentPushSubscription(): Promise<PushSubscriptionJson | null> {
   if (!pushSupported()) return null;
@@ -275,24 +310,16 @@ export async function currentPushSubscription(): Promise<PushSubscriptionJson | 
 }
 
 /**
- * Pede a permissão e cria a inscrição de push deste aparelho.
- * Devolve a inscrição para guardar no servidor, ou lança erro com
- * mensagem pronta para mostrar no Admin.
+ * Cria ou reaproveita a inscrição de push deste aparelho SEM pedir
+ * permissão: só funciona se ela já foi concedida antes. É o caminho
+ * automático depois de atualização da loja/service worker ou troca
+ * de inscrição pelo navegador — nenhum toque novo é necessário.
+ * Devolve null quando ainda falta a primeira permissão.
  */
-export async function subscribeToPush(
+export async function ensurePushSubscription(
   publicKey: string,
-): Promise<PushSubscriptionJson> {
-  if (!pushSupported()) {
-    throw new Error(
-      "Este navegador não suporta notificações. No iPhone, instale a VF Shop na tela de início primeiro e abra pelo ícone.",
-    );
-  }
-  const permission = await Notification.requestPermission();
-  if (permission !== "granted") {
-    throw new Error(
-      "Permissão de notificação negada. Libere as notificações da VF Shop nas configurações do aparelho e tente de novo.",
-    );
-  }
+): Promise<PushSubscriptionJson | null> {
+  if (!pushSupported() || Notification.permission !== "granted") return null;
   const reg = await navigator.serviceWorker.ready;
   const wantedKey = urlBase64ToUint8Array(publicKey);
   let existing = await reg.pushManager.getSubscription();
@@ -322,6 +349,31 @@ export async function subscribeToPush(
   const json = subscriptionJson(sub);
   if (!json) throw new Error("Não foi possível criar a inscrição neste aparelho.");
   return json;
+}
+
+/**
+ * Pede a permissão (primeira vez, precisa do toque da pessoa por
+ * regra do Android/navegador) e cria a inscrição deste aparelho.
+ * Devolve a inscrição para guardar no servidor, ou lança erro com
+ * mensagem pronta para mostrar no Admin.
+ */
+export async function subscribeToPush(
+  publicKey: string,
+): Promise<PushSubscriptionJson> {
+  if (!pushSupported()) {
+    throw new Error(
+      "Este navegador não suporta notificações. No iPhone, instale a VF Shop na tela de início primeiro e abra pelo ícone.",
+    );
+  }
+  const permission = await Notification.requestPermission();
+  if (permission !== "granted") {
+    throw new Error(
+      "Permissão de notificação negada. Libere as notificações da VF Shop nas configurações do aparelho e tente de novo.",
+    );
+  }
+  const sub = await ensurePushSubscription(publicKey);
+  if (!sub) throw new Error("Não foi possível criar a inscrição neste aparelho.");
+  return sub;
 }
 
 export async function unsubscribeFromPush(): Promise<string | null> {
