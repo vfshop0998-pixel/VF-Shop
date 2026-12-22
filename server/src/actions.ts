@@ -3154,8 +3154,10 @@ function salePushPayload(
         sound: "cash-register",
       }
     : {
-        title: "Pedido gerado — ainda não pago",
-        body: `Total do pedido: ${total} · Aguardando pagamento${phrase ? ` ${phrase}` : ""}`,
+        // Curto, como o Flavio pediu ao ver a notificação: método só
+        // no título, corpo só total e aguardando pagamento.
+        title: phrase ? `Pedido gerado ${phrase}` : "Pedido gerado",
+        body: `Total do pedido: ${total} · Aguardando pagamento`,
         url: "/#/admin",
         tag: `vf-shop-pedido-${order.code}`,
       };
@@ -3199,8 +3201,10 @@ function affiliateSalePushPayload(
         sound: "cash-register",
       }
     : {
-        title: "Pedido gerado pelo seu link — ainda não pago",
-        body: `Total do pedido: ${total} · Aguardando pagamento${phrase ? ` ${phrase}` : ""}${gain}`,
+        title: phrase
+          ? `Pedido gerado ${phrase} pelo seu link`
+          : "Pedido gerado pelo seu link",
+        body: `Total do pedido: ${total} · Aguardando pagamento${gain}`,
         url: "/#/afiliado",
         tag: `vf-shop-afiliado-pedido-${order.code}`,
       };
