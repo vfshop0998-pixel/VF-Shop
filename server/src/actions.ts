@@ -312,7 +312,7 @@ const DEFAULT_OFFER: StoreOffer = {
 // colar quando o cliente chamar no WhatsApp. A loja NÃO lê nem
 // responde o WhatsApp dele sozinha. Variáveis entre chaves são
 // preenchidas na tela do Admin: {nome} {produto} {preco} {cupom}
-// {link_loja} {link_rastreio} {codigo_pedido}.
+// {link_loja} {link_produto} {link_pedido} {link_rastreio} {codigo_pedido}.
 const whatsappTemplate = z.object({
   id: z.string().min(1).max(60),
   title: z.string().min(1).max(80),
@@ -323,15 +323,15 @@ const DEFAULT_WHATSAPP_WELCOME =
   "Olá! Preciso de ajuda com minha compra na VF Shop.";
 const DEFAULT_WHATSAPP_TEMPLATES: WhatsAppTemplate[] = [
   { id: "boas-vindas", title: "Boas-vindas e apresentação", body: "Olá, {nome}! Seja bem-vindo(a) à VF Shop. Aqui você encontra produtos selecionados com frete grátis na Entrega Padrão e compra garantida. Me conta: o que você está procurando hoje? Se quiser, veja a loja aqui: {link_loja}" },
-  { id: "preco-oferta", title: "Preço e oferta do dia com cupom", body: "Oi, {nome}! O {produto} está na oferta do dia por {preco}. E tem cupom: usando {cupom} no checkout você ganha desconto na primeira compra. A oferta é só hoje, tá? Garanta o seu aqui: {link_loja}" },
-  { id: "como-comprar", title: "Como comprar passo a passo", body: "É rapidinho, {nome}: 1) Abra a loja: {link_loja} 2) Escolha o {produto} e toque em Comprar Agora. 3) Preencha seus dados e o endereço de entrega. 4) Escolha como pagar (Pix, cartão em até 12x ou boleto) e finalize. Pronto! Você recebe o código do pedido para acompanhar. Qualquer dúvida, me chama aqui." },
-  { id: "pagamento", title: "Formas de pagamento", body: "Oi, {nome}! Na VF Shop você paga do jeito que preferir: Pix (com desconto), cartão de crédito em até 12x ou boleto. O pagamento é feito no checkout seguro da loja: {link_loja}" },
-  { id: "prazo-frete", title: "Prazo e frete grátis", body: "Oi, {nome}! A Entrega Padrão é com frete grátis e o prazo é de 3 a 8 dias úteis, podendo haver variações conforme a sua cidade. No checkout você vê a data estimada certinha para o seu endereço: {link_loja}" },
-  { id: "rastreio", title: "Rastreio do pedido", body: "Oi, {nome}! Para acompanhar seu pedido {codigo_pedido}, é só abrir este link e informar o código do pedido, seu e-mail ou CPF: {link_rastreio} Assim que o pagamento é confirmado, o pedido entra em preparação e depois sai para entrega." },
+  { id: "preco-oferta", title: "Preço e oferta do dia com cupom", body: "Oi, {nome}! O {produto} está na oferta do dia por {preco}. E tem cupom: usando {cupom} no checkout você ganha desconto na primeira compra. A oferta é só hoje, tá? Garanta o seu aqui: {link_produto}" },
+  { id: "como-comprar", title: "Como comprar passo a passo", body: "É rapidinho, {nome}: 1) Abra a página do produto: {link_produto} 2) Toque em Comprar Agora. 3) Preencha seus dados e o endereço de entrega. 4) Escolha como pagar (Pix com desconto ou cartão em até 12x) e finalize. Pronto! Você recebe o código do pedido para acompanhar. Qualquer dúvida, me chama aqui." },
+  { id: "pagamento", title: "Formas de pagamento", body: "Oi, {nome}! Na VF Shop você paga do jeito que preferir: Pix (com desconto), cartão de crédito em até 12x. Para finalizar a compra do {produto}, abra a página dele e toque em Comprar Agora: {link_produto}" },
+  { id: "prazo-frete", title: "Prazo e frete grátis", body: "Oi, {nome}! A Entrega Padrão é com frete grátis e o prazo é de 3 a 8 dias úteis, podendo haver variações conforme a sua cidade. Para ver a data estimada certinha para o seu endereço, abra a página do {produto} e toque em Comprar Agora: {link_produto}" },
+  { id: "rastreio", title: "Rastreio do pedido", body: "Oi, {nome}! Para acompanhar seu pedido {codigo_pedido}, é só abrir este link e ver o andamento e, se ainda estiver aguardando pagamento, finalizar por lá: {link_pedido} Assim que o pagamento é confirmado, o pedido entra em preparação e depois sai para entrega." },
   { id: "esgotado", title: "Produto esgotado / volto já", body: "Oi, {nome}! O {produto} esgotou no momento, mas já estamos repondo. Quer que eu te avise aqui assim que voltar? Enquanto isso, dá uma olhada nas outras ofertas da loja: {link_loja}" },
-  { id: "pos-venda", title: "Pós-venda e pedido de avaliação", body: "Oi, {nome}! Seu pedido {codigo_pedido} chegou direitinho? Espero que esteja gostando do {produto}. Se puder, deixa uma avaliação na página do produto — ajuda muito a VF Shop e outros clientes. Qualquer problema, me chama aqui que a gente resolve." },
+  { id: "pos-venda", title: "Pós-venda e pedido de avaliação", body: "Oi, {nome}! Seu pedido {codigo_pedido} chegou direitinho? Espero que esteja gostando do {produto}. Se puder, deixa uma avaliação na página do produto: {link_produto} — ajuda muito a VF Shop e outros clientes. Qualquer problema, me chama aqui que a gente resolve." },
   { id: "afiliado", title: "Convite para afiliado", body: "Oi, {nome}! Você sabia que dá para ganhar comissão vendendo os produtos da VF Shop, sem estoque e sem investir nada? Você se cadastra, pega seu link de divulgação e ganha por cada venda. Cadastro grátis aqui: {link_loja}#/afiliado/cadastro" },
-  { id: "carrinho", title: "Recuperação de carrinho abandonado", body: "Oi, {nome}! Vi que você quase finalizou a compra do {produto} por {preco} e parou no caminho. A oferta do dia ainda está valendo e o cupom {cupom} continua ativo para você. Finaliza aqui rapidinho: {link_loja} Se travou em alguma parte, me conta que eu te ajudo." },
+  { id: "carrinho", title: "Recuperação de carrinho abandonado", body: "Oi, {nome}! Vi que você quase finalizou a compra do {produto} por {preco} e parou no caminho. A oferta do dia ainda está valendo e o cupom {cupom} continua ativo para você. Volta direto para a página dele e finaliza rapidinho: {link_produto} Se travou em alguma parte, me conta que eu te ajudo." },
 ];
 
 // Textos/cor dos botões de compra (editáveis no Admin; afiliado pode
@@ -1027,6 +1027,30 @@ async function loadSettings(ctx: Ctx): Promise<StoreSettings> {
     }
     if (!Array.isArray(merged.whatsappTemplates) || merged.whatsappTemplates.length === 0) {
       merged.whatsappTemplates = DEFAULT_WHATSAPP_TEMPLATES.map((t) => ({ ...t }));
+    } else {
+      // Correção pedida pelo dono: recuperação/pagamento/prazo levam ao
+      // produto abandonado, não à vitrine genérica; rastreio leva ao
+      // pedido. Boleto está desativado e sai dos modelos antigos.
+      const productLinkTemplates = new Set([
+        "preco-oferta",
+        "como-comprar",
+        "pagamento",
+        "prazo-frete",
+        "carrinho",
+        "pos-venda",
+      ]);
+      merged.whatsappTemplates = merged.whatsappTemplates.map((t) => {
+        let body = t.body
+          .replaceAll("Pix, cartão em até 12x ou boleto", "Pix com desconto ou cartão em até 12x")
+          .replaceAll("cartão de crédito em até 12x ou boleto", "cartão de crédito em até 12x");
+        if (productLinkTemplates.has(t.id)) {
+          body = body.replaceAll("{link_loja}", "{link_produto}");
+        }
+        if (t.id === "rastreio") {
+          body = body.replaceAll("{link_rastreio}", "{link_pedido}");
+        }
+        return body === t.body ? t : { ...t, body };
+      });
     }
     if (typeof merged.whatsappWelcomeMessage !== "string" || !merged.whatsappWelcomeMessage.trim()) {
       merged.whatsappWelcomeMessage = DEFAULT_WHATSAPP_WELCOME;

@@ -3306,6 +3306,16 @@ function WhatsAppPanel({ pin, settings }: { pin: string; settings: AdminSettings
   const origin = typeof window !== "undefined" ? window.location.origin : "";
   const storeLink = `${origin}/`;
   const trackingLink = `${origin}/#/rastrear`;
+  const ordersQuery = useQuery({
+    queryKey: ["admin-orders", pin],
+    queryFn: () => api.listOrders({ pin }),
+  });
+  const catalogQuery = useQuery({
+    queryKey: ["admin-catalog", pin],
+    queryFn: () => api.listCatalogAdmin({ pin }),
+  });
+  const [selectedOrderId, setSelectedOrderId] = useState("");
+  const [selectedProductSlug, setSelectedProductSlug] = useState("escova");
   const affiliateLink = `${origin}/#/afiliado/cadastro`;
   const supportDigits = (settings.whatsapp ?? "").replace(/\D/g, "");
   const supportUrl = supportDigits.length >= 12
@@ -3318,15 +3328,76 @@ function WhatsAppPanel({ pin, settings }: { pin: string; settings: AdminSettings
     cupom: "VFSHOP10",
     codigo_pedido: "",
   });
-  const fill = (body: string) =>
+  const productLink = selectedProductSlug === "escova"
+    ? `${origin}/#/escova`
+    : selectedProductSlug
+      ? `${origin}/#/produto/${encodeURIComponent(selectedProductSlug)}`
+      : storeLink;
+  const orderLink = vars.codigo_pedido.trim()
+    ? `${origin}/#/pedido/${encodeURIComponent(vars.codigo_pedido.trim().toUpperCase())}`
+    : trackingLink;
+  const productLinkTemplates = new Set([
+    "preco-oferta",
+    "como-comprar",
+    "pagamento",
+    "prazo-frete",
+    "carrinho",
+    "pos-venda",
+  ]);
+  const fill = (body: string, templateId = "") =>
     body
+      .replaceAll("Pix, cartão em até 12x ou boleto", "Pix com desconto ou cartão em até 12x")
+      .replaceAll("cartão de crédito em até 12x ou boleto", "cartão de crédito em até 12x")
       .replaceAll("{nome}", vars.nome.trim())
       .replaceAll("{produto}", vars.produto.trim())
       .replaceAll("{preco}", vars.preco.trim())
       .replaceAll("{cupom}", vars.cupom.trim())
       .replaceAll("{codigo_pedido}", vars.codigo_pedido.trim())
-      .replaceAll("{link_loja}", storeLink)
-      .replaceAll("{link_rastreio}", trackingLink);
+      .replaceAll("{link_produto}", productLink)
+      .replaceAll("{link_pedido}", orderLink)
+      .replaceAll(
+        "{link_loja}",
+        productLinkTemplates.has(templateId) ? productLink : storeLink,
+      )
+      .replaceAll(
+        "{link_rastreio}",
+        templateId === "rastreio" ? orderLink : trackingLink,
+      );
+  const selectOrder = (value: string) => {
+    setSelectedOrderId(value);
+    const order = (ordersQuery.data?.orders ?? []).find(
+      (o) => String(o.id) === value,
+    );
+    if (!order) return;
+    setSelectedProductSlug(order.productSlug || "escova");
+    setVars((v) => ({
+      ...v,
+      nome: order.customerName.split(" ")[0] ?? order.customerName,
+      produto: order.productTitle || v.produto,
+      preco: fmtBRL(order.totalCents),
+      cupom: order.couponCode || v.cupom,
+      codigo_pedido: order.code,
+    }));
+  };
+  const selectProduct = (slug: string) => {
+    setSelectedProductSlug(slug);
+    if (slug === "escova") {
+      setVars((v) => ({
+        ...v,
+        produto: settings.productTitle.split("—")[0]?.trim() || settings.productTitle,
+        preco: fmtBRL(settings.priceCents),
+      }));
+      return;
+    }
+    const product = (catalogQuery.data?.products ?? []).find((p) => p.slug === slug);
+    if (product) {
+      setVars((v) => ({
+        ...v,
+        produto: product.title,
+        preco: fmtBRL(product.priceCents),
+      }));
+    }
+  };
   const missingVars = (body: string) =>
     (["nome", "produto", "preco", "cupom", "codigo_pedido"] as const).filter(
       (k) => body.includes(`{${k}}`) && !vars[k].trim(),
@@ -3370,6 +3441,34 @@ function WhatsAppPanel({ pin, settings }: { pin: string; settings: AdminSettings
           Mensagens prontas para quando o cliente chamar no WhatsApp: preencha os dados abaixo, toque em copiar e cole na conversa. Sendo honesto: a loja não lê nem responde o seu WhatsApp sozinha — as mensagens são para você copiar e colar, ou abrir já preenchidas.
         </p>
         <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            <label htmlFor="wa-order" className={labelCls}>Pedido/cliente abandonado ou aguardando pagamento</label>
+            <select id="wa-order" value={selectedOrderId} onChange={(e) => selectOrder(e.target.value)} className={inputCls}>
+              <option value="">Selecionar pedido (preenche nome, produto e código)</option>
+              {(ordersQuery.data?.orders ?? []).map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.paymentStatus !== "aprovado" ? "Aguardando pagamento · " : ""}{o.code} · {o.customerName} · {o.productTitle}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="wa-product" className={labelCls}>Produto do link da mensagem</label>
+            <select id="wa-product" value={selectedProductSlug} onChange={(e) => selectProduct(e.target.value)} className={inputCls}>
+              <option value="escova">{settings.productTitle.split("—")[0]?.trim() || settings.productTitle}</option>
+              {(catalogQuery.data?.products ?? [])
+                .filter((p) => p.active && p.slug !== "escova")
+                .map((p) => (
+                  <option key={p.slug} value={p.slug}>{p.title}</option>
+                ))}
+            </select>
+          </div>
+        </div>
+        <p className="mt-2 break-all text-xs font-semibold text-[var(--accent)]">
+          Link que entra nas mensagens de recuperação, pagamento e prazo: {productLink}
+          {vars.codigo_pedido.trim() ? <> · Link do pedido/rastreio: {orderLink}</> : null}
+        </p>
+        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
           {varFields.map((f) => (
             <div key={f.key}>
               <label htmlFor={`wa-var-${f.key}`} className={labelCls}>{f.label}</label>
@@ -3379,7 +3478,7 @@ function WhatsAppPanel({ pin, settings }: { pin: string; settings: AdminSettings
           ))}
         </div>
         <p className="mt-2 text-xs text-[var(--dim)]">
-          Os links {"{link_loja}"} e {"{link_rastreio}"} já entram preenchidos sozinhos. Modelo que usa variável vazia avisa o que falta antes de copiar.
+          Os links {"{link_produto}"} e {"{link_pedido}"} já entram preenchidos pelo produto/pedido selecionado acima; {"{link_loja}"} continua sendo a vitrine geral. Modelo que usa variável vazia avisa o que falta antes de copiar.
         </p>
         <div className="mt-4 flex flex-wrap gap-2">
           <a href={supportUrl} target="_blank" rel="noreferrer"
@@ -3408,7 +3507,7 @@ function WhatsAppPanel({ pin, settings }: { pin: string; settings: AdminSettings
 
       {templates.map((tpl) => {
         const missing = missingVars(tpl.body);
-        const filled = fill(tpl.body);
+        const filled = fill(tpl.body, tpl.id);
         const isEditing = editing === tpl.id;
         return (
           <section key={tpl.id} className={sectionCls}>
@@ -3449,7 +3548,7 @@ function WhatsAppPanel({ pin, settings }: { pin: string; settings: AdminSettings
                     onChange={(e) => setTemplates((ts) => ts.map((x) => x.id === tpl.id ? { ...x, body: e.target.value } : x))}
                     className={inputCls} />
                   <p className="mt-1 text-xs text-[var(--dim)]">
-                    Variáveis que preenchem sozinhas: {"{nome}"} {"{produto}"} {"{preco}"} {"{cupom}"} {"{link_loja}"} {"{link_rastreio}"} {"{codigo_pedido}"}
+                    Variáveis que preenchem sozinhas: {"{nome}"} {"{produto}"} {"{preco}"} {"{cupom}"} {"{link_produto}"} {"{link_pedido}"} {"{link_loja}"} {"{link_rastreio}"} {"{codigo_pedido}"}
                   </p>
                 </div>
                 <button type="button"
