@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
 Check,
@@ -557,6 +557,21 @@ export function OrderPage({ code, settings }: { code: string; settings: Settings
   // refetch de 30s ou ao recarregar a página.
   const order = q.data?.order ?? null;
   const awaitingPayment = order ? isAwaitingPayment(order) : false;
+  // Volta do PayPal: criar a ordem não cobra — a captura acontece no
+  // servidor quando o cliente volta para esta página (return_url).
+  // Chama uma vez por abertura; se ainda não aprovou, o servidor só
+  // reconsulta e o pedido continua pendente, sem cobrar nada.
+  const paypalCaptureTried = useRef("");
+  useEffect(() => {
+    if (!order || !awaitingPayment) return;
+    if (!order.paymentInfo.includes('"mode":"paypal"')) return;
+    if (paypalCaptureTried.current === order.code) return;
+    paypalCaptureTried.current = order.code;
+    void api
+      .capturePayPalOrder({ code: order.code })
+      .then(() => q.refetch())
+      .catch(() => undefined);
+  }, [order?.code, awaitingPayment]);
   // Pixels do afiliado da venda (se o pedido veio do link dele): o
   // Purchase vai também para os pixels dele, não só para os da loja.
   const affPixelsQuery = useQuery({

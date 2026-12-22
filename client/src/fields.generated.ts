@@ -208,6 +208,14 @@ export const FIELDS = {
       "maxLength": 40
     }
   },
+  "capturePayPalOrder": {
+    "code": {
+      "name": "code",
+      "minLength": 3,
+      "required": true,
+      "maxLength": 40
+    }
+  },
   "adminLogin": {
     "pin": {
       "name": "pin",
@@ -217,6 +225,14 @@ export const FIELDS = {
     }
   },
   "testMercadoPagoConnection": {
+    "pin": {
+      "name": "pin",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 40
+    }
+  },
+  "testPayPalConnection": {
     "pin": {
       "name": "pin",
       "minLength": 1,

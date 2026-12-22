@@ -22,7 +22,7 @@ import { extname, join, normalize, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Pool } from "pg";
 import { z } from "zod";
-import { Actions, handleAppmaxWebhook, handlePagarmeWebhook, handleStripeWebhook, handleEmailUnsubscribe, runCjReviewsAutoImport, runEmailRemarketing } from "./actions";
+import { Actions, handleAppmaxWebhook, handlePagarmeWebhook, handlePayPalWebhook, handleStripeWebhook, handleEmailUnsubscribe, runCjReviewsAutoImport, runEmailRemarketing } from "./actions";
 import { PG_SCHEMA_SQL } from "./pg-schema";
 import { MEDIA_EN } from "./media-en";
 import { MEDIA_ES } from "./media-es";
@@ -243,6 +243,18 @@ const server = createServer(async (req, res) => {
         sendJson(res, r.ok ? 200 : 401, r);
       } catch (e) {
         console.error("[pagarme webhook]", e instanceof Error ? e.message : e);
+        sendJson(res, 500, { ok: false });
+      }
+      return;
+    }
+    if (req.method === "POST" && url.pathname === "/webhooks/paypal") {
+      let body: unknown = {};
+      try { body = JSON.parse(await readBody(req)); } catch { body = {}; }
+      try {
+        const r = await handlePayPalWebhook(createCtx(), body);
+        sendJson(res, r.ok ? 200 : 401, r);
+      } catch (e) {
+        console.error("[paypal webhook]", e instanceof Error ? e.message : e);
         sendJson(res, 500, { ok: false });
       }
       return;
