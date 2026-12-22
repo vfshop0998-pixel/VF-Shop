@@ -176,6 +176,32 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse): Promise<v
 const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url ?? "/", "http://localhost");
+    // Retorno do PayPal (e links sem cerquilha do pedido): redireciona
+    // no servidor para a página do pedido. Servir o index direto em
+    // /paypal/cancel quebrava os assets relativos (./assets/...) e o
+    // cliente caía numa página em branco, sem conseguir voltar.
+    if (req.method === "GET") {
+      const paypalReturn = url.pathname.match(/^\/paypal\/(return|cancel)\/?$/);
+      const pedidoPath = url.pathname.match(/^\/pedido\/([^/]+)\/?$/);
+      const code = (
+        paypalReturn
+          ? (url.searchParams.get("code") ?? "")
+          : pedidoPath
+            ? decodeURIComponent(pedidoPath[1] ?? "")
+            : url.pathname === "/rastrear"
+              ? (url.searchParams.get("code") ?? "")
+              : ""
+      ).trim().toUpperCase();
+      if ((paypalReturn || pedidoPath || url.pathname === "/rastrear") && code) {
+        const suffix = paypalReturn ? `?paypal=${paypalReturn[1]}` : "";
+        res.writeHead(302, {
+          Location: `/#/pedido/${encodeURIComponent(code)}${suffix}`,
+          "Cache-Control": "no-store",
+        });
+        res.end();
+        return;
+      }
+    }
     if (req.method === "GET" && url.pathname === "/healthz") {
       sendJson(res, 200, { ok: true });
       return;
