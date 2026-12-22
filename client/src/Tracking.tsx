@@ -544,6 +544,13 @@ export function LookupPage({ settings }: { settings: Settings }) {
 
 export function OrderPage({ code, settings }: { code: string; settings: Settings }) {
   const { t } = useLocale();
+  // Como o cliente voltou do PayPal (?paypal=cancel|return no hash):
+  // cancelar nunca cobra e nunca prende o cliente — a página avisa,
+  // mantém o pedido pendente e oferece tentar de novo ou voltar.
+  const paypalReturn =
+    typeof window !== "undefined"
+      ? new URLSearchParams(window.location.hash.split("?")[1] ?? "").get("paypal")
+      : null;
   const q = useQuery({
     queryKey: ["order", code],
     queryFn: () => api.getOrder({ code }),
@@ -636,10 +643,35 @@ export function OrderPage({ code, settings }: { code: string; settings: Settings
           >
             {t("track.goTracking")}
           </button>
+          <button
+            type="button"
+            onClick={() => go("#/")}
+            className="font-display ml-2 mt-4 min-h-11 rounded-full border border-[var(--accent)] px-5 font-bold text-[var(--accent)]"
+          >
+            {t("common.backToStore")}
+          </button>
         </div>
       )}
       {q.data?.order && (
         <>
+          {paypalReturn === "cancel" && awaitingPayment && (
+            <div role="alert" className="mb-5 rounded-2xl border-2 border-red-300 bg-red-50 px-5 py-4 text-center text-red-900">
+              <p className="font-display text-lg font-black">{t("track.paypalCancelTitle")}</p>
+              <p className="mt-1 text-sm leading-relaxed">{t("track.paypalCancelText")}</p>
+              <button
+                type="button"
+                onClick={() => go("#/")}
+                className="font-display mt-3 min-h-11 rounded-full bg-[var(--accent)] px-5 font-bold text-white"
+              >
+                {t("common.backToStore")}
+              </button>
+            </div>
+          )}
+          {paypalReturn === "return" && awaitingPayment && (
+            <p role="status" className="mb-5 rounded-2xl bg-sky-50 px-5 py-3 text-center text-sm font-semibold text-sky-900">
+              {t("track.paypalReturnText")}
+            </p>
+          )}
           {awaitingPayment ? (
             <div className="mb-5 rounded-2xl bg-amber-400 px-5 py-4 text-center text-amber-950">
               <p className="font-display text-xl font-black">{t("track.pendingTitle")}</p>

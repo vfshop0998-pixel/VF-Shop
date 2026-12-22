@@ -489,6 +489,9 @@ const PT: Dict = {
   "track.notFoundTitle": "Pedido não encontrado",
   "track.notFoundText": "Verifique o código ou use a página de rastreio para buscar por e-mail ou CPF.",
   "track.goTracking": "Ir para o rastreio",
+  "track.paypalCancelTitle": "Pagamento não concluído",
+  "track.paypalCancelText": "Você voltou do PayPal sem concluir o pagamento, então nada foi cobrado. Seu pedido continua pendente: você pode tentar pagar de novo abaixo ou voltar para a loja.",
+  "track.paypalReturnText": "Você voltou do PayPal. Estamos confirmando o pagamento com o PayPal; se ele não for confirmado, o pedido continua pendente e nada é cobrado duas vezes.",
   "track.paymentAria": "Pagamento",
   "track.timelineAria": "Acompanhamento do pedido",
 
@@ -1483,6 +1486,9 @@ const EN: Dict = {
   "track.notFoundTitle": "Order not found",
   "track.notFoundText": "Check the code or use the tracking page to search by email or CPF.",
   "track.goTracking": "Go to tracking",
+  "track.paypalCancelTitle": "Payment not completed",
+  "track.paypalCancelText": "You came back from PayPal without completing payment, so nothing was charged. Your order is still pending: you can try paying again below or go back to the store.",
+  "track.paypalReturnText": "You came back from PayPal. We are confirming the payment with PayPal; if it is not confirmed, your order stays pending and nothing is charged twice.",
   "track.paymentAria": "Payment",
   "track.timelineAria": "Order tracking",
 
@@ -2472,6 +2478,9 @@ const ES: Dict = {
   "track.notFoundTitle": "Pedido no encontrado",
   "track.notFoundText": "Revisa el código o usa la página de rastreo para buscar por correo o CPF.",
   "track.goTracking": "Ir al rastreo",
+  "track.paypalCancelTitle": "Pago no completado",
+  "track.paypalCancelText": "Volviste de PayPal sin completar el pago, así que no se cobró nada. Tu pedido sigue pendiente: puedes intentar pagar de nuevo abajo o volver a la tienda.",
+  "track.paypalReturnText": "Volviste de PayPal. Estamos confirmando el pago con PayPal; si no se confirma, tu pedido sigue pendiente y no se cobra nada dos veces.",
   "track.paymentAria": "Pago",
   "track.timelineAria": "Seguimiento del pedido",
   "aff.title": "Panel del afiliado",
@@ -3306,21 +3315,52 @@ export function detectLocale(
 }
 
 /**
- * Segunda chance por IP (ipapi.co, já usado para a cidade de entrega):
- * corrige idioma/moeda pelo país quando o fuso do aparelho falta ou
- * engana. Brasil → PT/R$; zona do euro → € (PT em Portugal, ES na
- * Espanha, EN nos demais); país espanhol → ES/US$; resto → US$.
- * Resultado guardado na sessão; falha não muda nada.
+ * O país do IP manda no mercado inteiro (idioma + moeda), corrigindo
+ * fuso e idioma do navegador: quem está nos Estados Unidos com o
+ * celular em português e fuso brasileiro (ex.: VPN) vê a loja toda
+ * em inglês e dólar, não só os preços em dólar. Brasil → PT/R$;
+ * Portugal → PT/€; Espanha → ES/€; resto da zona do euro → EN/€;
+ * país hispânico fora da Europa → ES/US$; resto do mundo → EN/US$.
  */
+export function localeCurrencyForCountry(
+  country: string,
+): LocaleCurrency | null {
+  const c = country.trim().toUpperCase();
+  if (!/^[A-Z]{2}$/.test(c)) return null;
+  if (c === "BR") return { locale: "pt", currency: "BRL" };
+  if (EURO_COUNTRIES.has(c)) {
+    return {
+      locale: c === "PT" ? "pt" : c === "ES" ? "es" : "en",
+      currency: "EUR",
+    };
+  }
+  if (SPANISH_COUNTRIES.has(c)) return { locale: "es", currency: "USD" };
+  return { locale: "en", currency: "USD" };
+}
+
 const LOCALE_IP_KEY = "vf-locale-ip-country";
+
+function cachedIpCountry(): string {
+  try {
+    return (
+      localStorage.getItem(LOCALE_IP_KEY) ??
+      sessionStorage.getItem(LOCALE_IP_KEY) ??
+      ""
+    );
+  } catch {
+    return "";
+  }
+}
 
 async function detectCountryByIp(): Promise<string> {
   try {
-    const cached = sessionStorage.getItem(LOCALE_IP_KEY);
-    if (cached) return cached;
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 5000);
     try {
+      // Sempre consulta de novo (sem confiar no cache): ligar um VPN
+      // de outro país na mesma sessão precisa trocar o mercado, e
+      // desligar precisa voltar. O cache só serve para a primeira
+      // pintura da visita seguinte não piscar no mercado errado.
       const res = await fetch("https://ipapi.co/json/", {
         signal: ctrl.signal,
         headers: { Accept: "application/json" },
@@ -3328,7 +3368,14 @@ async function detectCountryByIp(): Promise<string> {
       if (!res.ok) return "";
       const data = (await res.json()) as Record<string, unknown>;
       const country = String(data.country_code ?? "").toUpperCase();
-      if (country) sessionStorage.setItem(LOCALE_IP_KEY, country);
+      if (country) {
+        try {
+          localStorage.setItem(LOCALE_IP_KEY, country);
+          sessionStorage.setItem(LOCALE_IP_KEY, country);
+        } catch {
+          /* storage indisponível */
+        }
+      }
       return country;
     } finally {
       clearTimeout(timer);
@@ -3351,41 +3398,40 @@ export function LocaleProvider({
   defaultLocale?: Locale;
   children: ReactNode;
 }) {
-  const [state, setState] = useState<LocaleCurrency>(() =>
-    detectLocaleCurrency(defaultLocale),
-  );
+  const [state, setState] = useState<LocaleCurrency>(() => {
+    // Admin nunca muda pelo IP: é a tela do dono, no idioma dele.
+    const isAdmin =
+      typeof window !== "undefined" &&
+      window.location.hash.startsWith("#/admin");
+    if (!isAdmin) {
+      const cached = localeCurrencyForCountry(cachedIpCountry());
+      if (cached) return cached;
+    }
+    return detectLocaleCurrency(defaultLocale);
+  });
   const sessionSwitchedRef = useRef(false);
-  // Segunda chance por IP, uma vez por visita: o país corrige
-  // idioma/moeda (inclusive um "vf-locale" antigo), mas nunca desfaz a
-  // troca de sessão de uma página de produto que já abriu.
+  // O país do IP manda no mercado inteiro, uma vez por visita:
+  // corrige idioma E moeda mesmo com fuso brasileiro e navegador em
+  // português (VPN), e mesmo se uma página de produto já trocou o
+  // idioma da sessão — depois da correção, o efeito da página roda
+  // de novo e só mantém produto só-BR em PT/R$ e produto
+  // internacional no idioma fixo dele, com a moeda do país.
+  // Admin fica fora: a tela do dono não muda pelo IP.
   useEffect(() => {
     let cancelled = false;
+    if (window.location.hash.startsWith("#/admin")) return;
     void detectCountryByIp().then((country) => {
-      if (cancelled || !country || sessionSwitchedRef.current) return;
-      if (country === "BR") {
-        try {
-          localStorage.removeItem("vf-locale");
-        } catch {
-          /* storage indisponível */
-        }
-        setState({ locale: "pt", currency: "BRL" });
-      } else if (EURO_COUNTRIES.has(country)) {
-        setState((prev) => ({
-          currency: "EUR",
-          locale:
-            country === "PT"
-              ? "pt"
-              : country === "ES"
-                ? "es"
-                : prev.locale === "pt" || prev.locale === "es"
-                  ? prev.locale
-                  : "en",
-        }));
-      } else if (SPANISH_COUNTRIES.has(country)) {
-        setState({ locale: "es", currency: "USD" });
-      } else {
-        setState((prev) => ({ locale: prev.locale, currency: "USD" }));
+      if (cancelled) return;
+      const byIp = localeCurrencyForCountry(country);
+      if (!byIp) return;
+      try {
+        // Escolha manual antiga não pode segurar o mercado errado.
+        localStorage.removeItem("vf-locale");
+      } catch {
+        /* storage indisponível */
       }
+      sessionSwitchedRef.current = false;
+      setState(byIp);
     });
     return () => {
       cancelled = true;

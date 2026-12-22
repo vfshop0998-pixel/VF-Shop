@@ -45,6 +45,34 @@ function captureAffiliateRef(route: string) {
 function useHashRoute(): string {
   const [hash, setHash] = useState(() => {
     hydrateBagSession();
+    // Retorno do PayPal sem cerquilha (/paypal/return?code=... e
+    // /paypal/cancel?code=...): URL com # quebrava o retorno, porque
+    // o PayPal acrescenta parâmetros e o código do pedido vinha
+    // grudado no "?paypal=cancel". Aqui a rota vira a página do
+    // pedido, com o aviso de retorno/cancelamento no hash.
+    const paypalReturn = window.location.pathname.match(
+      /^\/paypal\/(return|cancel)\/?$/,
+    );
+    const pedidoPath = window.location.pathname.match(/^\/pedido\/([^/]+)\/?$/);
+    const rastrearCode =
+      window.location.pathname === "/rastrear"
+        ? (new URLSearchParams(window.location.search).get("code") ?? "")
+        : "";
+    if (paypalReturn || pedidoPath || rastrearCode) {
+      const code = (
+        paypalReturn
+          ? (new URLSearchParams(window.location.search).get("code") ?? "")
+          : rastrearCode
+            ? rastrearCode
+            : decodeURIComponent(pedidoPath?.[1] ?? "")
+      ).toUpperCase();
+      if (code) {
+        const suffix = paypalReturn ? `?paypal=${paypalReturn[1]}` : "";
+        const target = `#/pedido/${encodeURIComponent(code)}${suffix}`;
+        window.history.replaceState(null, "", `/${target}`);
+        return target;
+      }
+    }
     const current = window.location.hash || "#/";
     // Abrir a loja pela raiz (ícone do aplicativo, aba reaberta)
     // retoma a última página pública onde o cliente parou — busca,
@@ -236,7 +264,7 @@ export function App() {
     } else if (route.startsWith("#/rastrear")) {
       content = <LookupPage settings={settings} />;
     } else if (route.startsWith("#/pedido/")) {
-      const code = decodeURIComponent(route.slice("#/pedido/".length));
+      const code = decodeURIComponent(route.slice("#/pedido/".length)).split(/[?&]/)[0] ?? "";
       content = <OrderPage code={code} settings={settings} />;
     } else {
       content = <HomePage settings={settings} />;

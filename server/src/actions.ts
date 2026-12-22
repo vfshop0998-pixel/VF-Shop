@@ -1695,7 +1695,9 @@ async function createPayPalPayment(
       }),
     };
   }
-  const fail = (detail: string): PaymentResult => ({
+  const fail = (detail: string): PaymentResult => {
+    void detail;
+    return {
     status: "erro",
     info: JSON.stringify({
       mode: "paypal",
@@ -1704,20 +1706,30 @@ async function createPayPalPayment(
       payUrl: "",
       amountUsd: amountValue,
       currency,
+      // Mensagem clara para o cliente, sem código técnico: o detalhe
+      // do erro (ex.: PAYEE_ACCOUNT_RESTRICTED) fica no log do
+      // servidor. Nada foi cobrado e o pedido continua pendente,
+      // com botão para voltar à loja na página do pedido.
       note:
         locale === "es"
-          ? `No fue posible iniciar el pago en PayPal${detail ? ` (${detail})` : ""}. Tu pedido quedó registrado, pero el pago está pendiente: habla con la tienda para concluirlo.`
+          ? "PayPal no pudo iniciar el pago en este momento y no se cobró nada. Tu pedido quedó registrado y pendiente: inténtalo de nuevo en unos minutos o habla con la tienda para concluirlo."
           : locale === "pt"
-            ? `Não foi possível iniciar o pagamento no PayPal${detail ? ` (${detail})` : ""}. Seu pedido foi registrado, mas o pagamento ficou pendente — fale com a loja para concluir.`
-            : `We could not start the PayPal payment${detail ? ` (${detail})` : ""}. Your order was registered, but payment is pending — please contact the store to finish it.`,
+            ? "O PayPal não conseguiu iniciar o pagamento agora e nada foi cobrado. Seu pedido foi registrado e continua pendente: tente de novo em alguns minutos ou fale com a loja para concluir."
+            : "PayPal could not start the payment right now and nothing was charged. Your order was registered and is still pending: please try again in a few minutes or contact the store to finish it.",
     }),
-  });
+    };
+  };
   try {
     // Volta para a página do pedido na loja: é lá que a captura é
     // confirmada no servidor (action capturePayPalOrder) e o pedido
     // muda de pendente para pago. Sem return_url o cliente aprovava
     // no PayPal e nada capturava o pagamento.
-    const orderPage = `https://vf-shop-zmeb.onrender.com/#/pedido/${orderCode}`;
+    // Sem cerquilha na URL de retorno: com "#/pedido/..." o PayPal
+    // acrescenta parâmetros depois do hash, o código do pedido vinha
+    // grudado no "?paypal=cancel" e o cliente caía em "pedido não
+    // encontrado", sem conseguir voltar. A loja converte
+    // /paypal/return|cancel?code=... para a página do pedido.
+    const orderPage = `https://vf-shop-zmeb.onrender.com/paypal`;
     const orderRes = await paypalApi(
       s,
       "POST",
@@ -1732,8 +1744,8 @@ async function createPayPalPayment(
               landing_page: "LOGIN",
               shipping_preference: "NO_SHIPPING",
               user_action: "PAY_NOW",
-              return_url: `${orderPage}?paypal=return`,
-              cancel_url: `${orderPage}?paypal=cancel`,
+              return_url: `${orderPage}/return?code=${encodeURIComponent(orderCode)}`,
+              cancel_url: `${orderPage}/cancel?code=${encodeURIComponent(orderCode)}`,
             },
           },
         },
