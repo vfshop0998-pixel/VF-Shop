@@ -1660,7 +1660,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
                     </p>
                   ) : (
                     <p className="mt-1 text-xs text-[var(--dim)]">
-                      {tr("checkout.phoneHint")}
+                      {tr(isIntl ? "checkout.phoneHintIntl" : "checkout.phoneHint")}
                     </p>
                   )}
                 </div>
