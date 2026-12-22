@@ -3111,7 +3111,7 @@ function DashboardPanel({ pin, onNavigate }: { pin: string; onNavigate: (tab: Ad
               { icon: PackageCheck, label: "Vendas confirmadas", value: String(m.confirmedOrders) },
               { icon: PackagePlus, label: "Itens vendidos", value: String(m.confirmedItems) },
               { icon: BarChart3, label: "Ticket médio", value: fmtBRL(m.confirmedTicketCents) },
-              { icon: Wallet, label: "Aguardando pagamento", value: `${m.pendingOrders} · ${fmtBRL(m.pendingRevenueCents)}` },
+              { icon: Wallet, label: "Aguardando pagamento", value: `${m.pendingOrders} ${m.pendingOrders === 1 ? "pedido" : "pedidos"}`, subvalue: fmtBRL(m.pendingRevenueCents) },
               { icon: BadgePercent, label: "Desconto em cupons", value: fmtBRL(m.couponDiscountCents) },
               { icon: Users, label: "Leads do cadastro (período / total)", value: `${m.leadsPeriod} / ${m.leadsTotal}` },
               { icon: BellRing, label: "Aparelhos com notificação de vendas", value: String(m.pushDevices) },
@@ -3123,7 +3123,8 @@ function DashboardPanel({ pin, onNavigate }: { pin: string; onNavigate: (tab: Ad
               <div key={c.label} className="rounded-xl bg-[var(--space-surface-alt)] p-4 text-center">
                 <c.icon size={22} className="mx-auto text-[var(--accent)]" />
                 <p className="font-display mt-1.5 text-lg font-black leading-tight">{c.value}</p>
-                <p className="text-xs font-semibold text-[var(--dim)]">{c.label}</p>
+                {"subvalue" in c && c.subvalue && <p className="font-display mt-1 text-base font-black leading-tight text-[var(--accent)]">{c.subvalue}</p>}
+                <p className="mt-1 text-xs font-semibold leading-snug text-[var(--dim)]">{c.label}</p>
               </div>
             ))}
           </div>
