@@ -30,6 +30,9 @@ import { REVIEWS_143, REVIEWS_143_SENTINEL } from "./reviews143";
 import { REVIEW_TRANSLATIONS_EN } from "./reviews-en";
 import { REVIEW_TRANSLATIONS_ES } from "./reviews-es";
 import { BUMP_REVIEW_TRANSLATIONS } from "./bump-reviews-i18n";
+import { CATALOG_ES, CATALOG_EN_FIXES } from "./catalog-es";
+import { CATALOG_REVIEW_TRANSLATIONS } from "./catalog-review-translations";
+import { CATALOG_PHOTOS_EN, CATALOG_PHOTOS_ES } from "./catalog-photos-i18n";
 import { BULK_PRODUCTS, BULK_CATALOG_VERSION, BULK_BEFORE_AFTER_FIXES, BULK_PHOTO_FIXES, BULK_COLOR_FIXES, DUPLICATE_PRODUCTS_TO_UNPUBLISH, type BulkProduct } from "./bulk-products";
 import { CJ_PRODUCTS, CJ_CATALOG_VERSION, type CjProduct } from "./cj-products";
 import { CJ_SEASONAL_PRODUCTS, CJ_SEASONAL_VERSION } from "./cj-seasonal-products";
@@ -2942,9 +2945,9 @@ function parseImportedReviews(raw: string): ImportedReview[] {
     titleEn: r.titleEn ?? "",
     // Avaliação real de order bump já traduzida (bump-reviews-i18n):
     // preenche só quando o Admin ainda não tem tradução própria.
-    bodyEn: r.bodyEn || BUMP_REVIEW_TRANSLATIONS[r.body ?? ""]?.bodyEn || "",
+    bodyEn: r.bodyEn || BUMP_REVIEW_TRANSLATIONS[r.body ?? ""]?.bodyEn || CATALOG_REVIEW_TRANSLATIONS[r.body ?? ""]?.bodyEn || "",
     titleEs: r.titleEs ?? "",
-    bodyEs: r.bodyEs || BUMP_REVIEW_TRANSLATIONS[r.body ?? ""]?.bodyEs || "",
+    bodyEs: r.bodyEs || BUMP_REVIEW_TRANSLATIONS[r.body ?? ""]?.bodyEs || CATALOG_REVIEW_TRANSLATIONS[r.body ?? ""]?.bodyEs || "",
     photoUrl: r.photoUrl ?? "",
     videoUrl: r.videoUrl ?? "",
     date: r.date ?? "",
@@ -3026,6 +3029,48 @@ const englishShapeFields = {
   priceUsdCents: z.number(),
   compareAtUsdCents: z.number(),
 };
+// Conteúdo em espanhol do catálogo (2026-12-22, loja toda): o banco
+// só tinha PT/EN; o ES vive na sobreposição catalog-es.ts por slug e
+// fotos por idioma em catalog-photos-i18n.ts. Visitante em espanhol
+// vê ES, com EN de reserva e nunca português; Brasil não usa nada.
+const spanishShapeFields = {
+  titleEs: z.string(),
+  subtitleEs: z.string(),
+  descriptionEs: z.string(),
+  specsEs: z.array(specShape),
+  variationsEs: z.array(variationShape),
+  descriptionBlocksEs: z.array(descBlock),
+  photosEn: z.array(z.string()),
+  photosEs: z.array(z.string()),
+};
+type SpanishContent = {
+  titleEs: string;
+  subtitleEs: string;
+  descriptionEs: string;
+  specsEs: SpecItem[];
+  variationsEs: Variation[];
+  descriptionBlocksEs: z.infer<typeof descBlock>[];
+  photosEn: string[];
+  photosEs: string[];
+};
+const EMPTY_SPANISH: SpanishContent = {
+  titleEs: "", subtitleEs: "", descriptionEs: "",
+  specsEs: [], variationsEs: [], descriptionBlocksEs: [],
+  photosEn: [], photosEs: [],
+};
+function spanishOfSlug(slug: string): SpanishContent {
+  const es = CATALOG_ES[slug];
+  return {
+    titleEs: es?.titleEs ?? "",
+    subtitleEs: es?.subtitleEs ?? "",
+    descriptionEs: es?.descriptionEs ?? "",
+    specsEs: es?.specsEs ?? [],
+    variationsEs: es?.variationsEs ?? [],
+    descriptionBlocksEs: es?.descriptionBlocksEs ?? [],
+    photosEn: CATALOG_PHOTOS_EN[slug] ?? [],
+    photosEs: CATALOG_PHOTOS_ES[slug] ?? [],
+  };
+}
 type EnglishContent = {
   titleEn: string;
   subtitleEn: string;
@@ -3323,6 +3368,9 @@ function toCatalog(row: CatalogRow): z.infer<typeof catalogShape> {
  * usado pela vitrine, pela página do produto e pelo checkout — sempre
  * os mesmos campos, incluindo a edição manual completa. */
 function catalogRowToSellable(row: CatalogRow): SellableProduct {
+  const en = englishOfRow(row);
+  const fix = CATALOG_EN_FIXES[row.slug];
+  const es = spanishOfSlug(row.slug);
   return {
     slug: row.slug,
     title: row.title,
@@ -3335,7 +3383,10 @@ function catalogRowToSellable(row: CatalogRow): SellableProduct {
     rating: row.rating,
     reviewsCount: row.reviewsCount,
     market: row.market || "br",
-    language: row.language || "auto",
+    // Com conteúdo ES pronto, o idioma volta a seguir o visitante:
+    // produto CJ com idioma fixo "en" não força mais inglês para a
+    // Espanha. Sem ES, mantém o idioma gravado no produto.
+    language: es.titleEs ? "auto" : row.language || "auto",
     specs: parseJsonList(row.specs ?? "[]", isSpecItem),
     descriptionImage: row.descriptionImage ?? "",
     beforeAfter: parseBeforeAfter(row.beforeAfter ?? ""),
@@ -3347,7 +3398,16 @@ function catalogRowToSellable(row: CatalogRow): SellableProduct {
     freeShipping: row.freeShipping === 1,
     videoUrl: row.videoUrl ?? "",
     descriptionBlocks: parseJsonList(row.descriptionBlocks ?? "[]", isDescBlock),
-    ...englishOfRow(row),
+    ...en,
+    // Correções EN da auditoria da loja toda: só preenchem campo
+    // vazio ou variação com português; conteúdo do Admin manda.
+    subtitleEn: en.subtitleEn || fix?.subtitleEn || "",
+    descriptionEn: en.descriptionEn || fix?.descriptionEn || "",
+    variationsEn: fix?.variationsEn ?? en.variationsEn,
+    descriptionBlocksEn: en.descriptionBlocksEn.length
+      ? en.descriptionBlocksEn
+      : fix?.descriptionBlocksEn ?? [],
+    ...es,
     commissionType: row.commissionType === "fixed" ? "fixed" : "percent",
     commissionValue: row.commissionValue ?? 0,
   };
@@ -3382,6 +3442,10 @@ function mainProductToSellable(s: StoreSettings): SellableProduct {
     videoUrl: "asset:demo-video",
     descriptionBlocks: s.descriptionBlocks,
     ...EMPTY_ENGLISH,
+    ...EMPTY_SPANISH,
+    titleEs: s.productTitleEs ?? "",
+    subtitleEs: s.productSubtitleEs ?? "",
+    descriptionBlocksEs: s.descriptionBlocksEs ?? [],
     priceUsdCents: Math.round(s.priceCents / (s.usdRate || 5)),
     compareAtUsdCents: Math.round(s.compareAtCents / (s.usdRate || 5)),
     commissionType: "percent",
@@ -3536,6 +3600,15 @@ type SellableProduct = {
   descriptionBlocksEn: z.infer<typeof descBlock>[];
   priceUsdCents: number;
   compareAtUsdCents: number;
+  /** Conteúdo em espanhol + fotos por idioma (loja toda EN/ES). */
+  titleEs: string;
+  subtitleEs: string;
+  descriptionEs: string;
+  specsEs: SpecItem[];
+  variationsEs: Variation[];
+  descriptionBlocksEs: z.infer<typeof descBlock>[];
+  photosEn: string[];
+  photosEs: string[];
   commissionType: "percent" | "fixed";
   commissionValue: number;
 };
@@ -3751,6 +3824,14 @@ function applyOverride(p: SellableProduct, ov?: AffiliateOverride) {
     variationsEn: useAffiliateMedia ? pickList("variationsEn", ov.customVariationsEn, p.variationsEn) : p.variationsEn,
     descriptionBlocks: useAffiliateMedia ? pickList("descriptionBlocks", ov.customDescriptionBlocks, p.descriptionBlocks) : p.descriptionBlocks,
     descriptionBlocksEn: useAffiliateMedia ? pickList("descriptionBlocksEn", ov.customDescriptionBlocksEn, p.descriptionBlocksEn) : p.descriptionBlocksEn,
+    titleEs: p.titleEs,
+    subtitleEs: p.subtitleEs,
+    descriptionEs: p.descriptionEs,
+    specsEs: p.specsEs,
+    variationsEs: p.variationsEs,
+    descriptionBlocksEs: p.descriptionBlocksEs,
+    photosEn: useAffiliateMedia && ov.customPhotos.length ? [] : p.photosEn,
+    photosEs: useAffiliateMedia && ov.customPhotos.length ? [] : p.photosEs,
     importedReviews: useAffiliateMedia ? pickList("importedReviews", ov.customImportedReviews, p.importedReviews) : p.importedReviews,
     quantityTiers: useAffiliateMedia ? pickList("quantityTiers", ov.customQuantityTiers, p.quantityTiers) : p.quantityTiers,
     freeShipping:
@@ -10090,6 +10171,7 @@ export const Actions = {
               isDescBlock,
             ),
             ...englishOfRow(imp),
+            ...EMPTY_SPANISH,
             commissionType: "percent",
             commissionValue: 0,
           };
@@ -15468,6 +15550,7 @@ export const Actions = {
           videoUrl: z.string(),
           descriptionBlocks: z.array(descBlock),
           ...englishShapeFields,
+          ...spanishShapeFields,
           commissionType: z.string(),
           commissionValue: z.number(),
           clearedFields: z.array(z.string()),
@@ -15548,6 +15631,7 @@ export const Actions = {
                 isDescBlock,
               ),
               ...englishOfRow(imp),
+              ...EMPTY_SPANISH,
               commissionType: "percent",
               commissionValue: 0,
               clearedFields: [],
@@ -15579,6 +15663,9 @@ export const Actions = {
           freeShipping: applied.freeShipping, videoUrl: applied.videoUrl, descriptionBlocks: applied.descriptionBlocks,
           titleEn: applied.titleEn, subtitleEn: applied.subtitleEn, descriptionEn: applied.descriptionEn,
           specsEn: applied.specsEn, variationsEn: applied.variationsEn, descriptionBlocksEn: applied.descriptionBlocksEn,
+          titleEs: applied.titleEs, subtitleEs: applied.subtitleEs, descriptionEs: applied.descriptionEs,
+          specsEs: applied.specsEs, variationsEs: applied.variationsEs, descriptionBlocksEs: applied.descriptionBlocksEs,
+          photosEn: applied.photosEn, photosEs: applied.photosEs,
           priceUsdCents: applied.priceUsdCents !== mainSellable.priceUsdCents ? applied.priceUsdCents : applied.customPriceCents != null && applied.customPriceCents > 0 ? 0 : mainSellable.priceUsdCents,
           compareAtUsdCents: applied.compareAtUsdCents, commissionType: "percent", commissionValue: 0,
           clearedFields: activeOverride(overrides.get(MAIN_PRODUCT_SLUG)) ? applied.clearedFields : [],
@@ -15615,7 +15702,7 @@ export const Actions = {
           commissionPercent,
           feePercent: s.feePercent,
           market: prod.market || "br",
-          language: prod.language || "auto",
+          language: sellable.language,
           specs: applied.specs,
           descriptionImage: applied.descriptionImage,
           beforeAfter: applied.beforeAfter,
@@ -15633,6 +15720,14 @@ export const Actions = {
           specsEn: applied.specsEn,
           variationsEn: applied.variationsEn,
           descriptionBlocksEn: applied.descriptionBlocksEn,
+          titleEs: applied.titleEs,
+          subtitleEs: applied.subtitleEs,
+          descriptionEs: applied.descriptionEs,
+          specsEs: applied.specsEs,
+          variationsEs: applied.variationsEs,
+          descriptionBlocksEs: applied.descriptionBlocksEs,
+          photosEn: applied.photosEn,
+          photosEs: applied.photosEs,
           // Preço em dólar: o do afiliado (editor visual dele) manda;
           // sem ele, o do produto — e preço personalizado em R$ sem
           // dólar próprio desliga o dólar do dono (vira conversão).
@@ -15669,7 +15764,12 @@ export const Actions = {
           slug: z.string(),
           title: z.string(),
           titleEn: z.string(),
+          titleEs: z.string(),
           subtitle: z.string(),
+          subtitleEn: z.string(),
+          subtitleEs: z.string(),
+          photosEn: z.array(z.string()),
+          photosEs: z.array(z.string()),
           photo: z.string(),
           photos: z.array(z.string()),
           priceCents: z.number(),
@@ -15723,7 +15823,12 @@ export const Actions = {
             slug: p.slug,
             title: applied.title,
             titleEn: applied.titleEn,
+            titleEs: applied.titleEs,
             subtitle: applied.subtitle,
+            subtitleEn: applied.subtitleEn,
+            subtitleEs: applied.subtitleEs,
+            photosEn: applied.photosEn.slice(0, 3),
+            photosEs: applied.photosEs.slice(0, 3),
             // Escova sem fotos salvas usa a foto principal do pacote,
             // nunca cartão em branco na página inicial.
             photo: applied.photos[0] ?? (isMain ? "asset:hero" : ""),

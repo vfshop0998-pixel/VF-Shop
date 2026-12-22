@@ -115,7 +115,7 @@ function ProductCard({
   variant?: "normal" | "tall" | "compact";
 }) {
   const { t, money, locale, isIntl } = useLocale();
-  const title = locale !== "pt" && p.titleEn ? p.titleEn : p.title;
+  const title = locale === "es" && p.titleEs ? p.titleEs : locale !== "pt" && p.titleEn ? p.titleEn : p.title;
   const includedShippingCents = p.slug === "escova" ? brushIntlIncludedCents(settings, isIntl) : 0;
   const price =
     (isIntl && p.priceUsdCents > 0
@@ -140,7 +140,13 @@ function ProductCard({
   // Foto do cartão com reserva: enquanto carrega, mostra fundo com
   // ícone (nunca cartão em branco); se uma foto falhar, tenta a
   // próxima da galeria e, no fim, fica o ícone elegante.
-  const cardPhotos = (p.photos?.length ? p.photos : [p.photo]).filter(Boolean);
+  const localePhotos =
+    locale === "es" && (p.photosEs?.length ?? 0) > 0
+      ? p.photosEs
+      : locale === "en" && (p.photosEn?.length ?? 0) > 0
+        ? p.photosEn
+        : p.photos;
+  const cardPhotos = (localePhotos?.length ? localePhotos : [p.photo]).filter(Boolean);
   const [photoIdx, setPhotoIdx] = useState(0);
   const [photoLoaded, setPhotoLoaded] = useState(false);
   const [justAdded, setJustAdded] = useState(false);
@@ -1077,7 +1083,7 @@ function HeroCarousel({ settings, products, openSheet }: { settings: Settings; p
     slides.push({
       key: "destaque", bg: "from-[#7a0d0d] via-[#b91c1c] to-[#ea580c]", art: "product",
       badge: L("Destaque da VF Shop", "Destacado de VF Shop", "VF Shop highlight"),
-      title: locale !== "pt" && featured.titleEn ? featured.titleEn : featured.title,
+      title: locale === "es" && featured.titleEs ? featured.titleEs : locale !== "pt" && featured.titleEn ? featured.titleEn : featured.title,
       sub: L("O queridinho da casa, com kits para economizar mais", "El favorito de la casa, con kits para ahorrar más", "A customer favorite, with bundle savings"),
       btn: L("Ver o destaque", "Ver el destacado", "See the highlight"),
       onClick: () => go(featured.slug === "escova" ? `#/escova${refSuffix()}` : `#/produto/${featured.slug}${refSuffix()}`),
@@ -1249,7 +1255,7 @@ function HeroCarousel({ settings, products, openSheet }: { settings: Settings; p
  *  alta e preço por cima, igual ao vídeo/produto grande do print). */
 function BigProductCard({ p, settings }: { p: CatalogProduct; settings: Settings }) {
   const { locale, money, isIntl } = useLocale();
-  const title = locale !== "pt" && p.titleEn ? p.titleEn : p.title;
+  const title = locale === "es" && p.titleEs ? p.titleEs : locale !== "pt" && p.titleEn ? p.titleEn : p.title;
   const includedShippingCents = p.slug === "escova" ? brushIntlIncludedCents(settings, isIntl) : 0;
   const price = (isIntl && p.priceUsdCents > 0 ? Math.round(p.priceUsdCents * settings.usdRate) : p.priceCents) + includedShippingCents;
   const compareBase = isIntl && p.compareAtUsdCents > 0 ? Math.round(p.compareAtUsdCents * settings.usdRate) : p.compareAtCents;
@@ -1301,7 +1307,7 @@ function CategoryBannerCard({ c }: { c: CatalogCategory }) {
  *  desconto e preços à direita, igual ao print circulado). */
 function FlashRow({ p, settings }: { p: CatalogProduct; settings: Settings }) {
   const { locale, money, isIntl } = useLocale();
-  const title = locale !== "pt" && p.titleEn ? p.titleEn : p.title;
+  const title = locale === "es" && p.titleEs ? p.titleEs : locale !== "pt" && p.titleEn ? p.titleEn : p.title;
   const includedShippingCents = p.slug === "escova" ? brushIntlIncludedCents(settings, isIntl) : 0;
   const price = (isIntl && p.priceUsdCents > 0 ? Math.round(p.priceUsdCents * settings.usdRate) : p.priceCents) + includedShippingCents;
   const compareBase = isIntl && p.compareAtUsdCents > 0 ? Math.round(p.compareAtUsdCents * settings.usdRate) : p.compareAtCents;

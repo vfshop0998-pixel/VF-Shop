@@ -194,41 +194,71 @@ export function ProductPage({
     };
   }, [bagOpen]);
 
-  const photos = product?.photos ?? [];
+  // Fotos por idioma (loja toda EN/ES): galeria própria quando a
+  // foto original tem texto; sem ela, a galeria original. Brasil
+  // sempre na galeria brasileira.
+  const photos =
+    locale === "es" && (product?.photosEs ?? []).length > 0
+      ? product!.photosEs
+      : locale === "en" && (product?.photosEn ?? []).length > 0
+        ? product!.photosEn
+        : (product?.photos ?? []);
   // Galeria igual à da escova: vídeo do produto primeiro (quando tem),
   // fotos depois, miniaturas embaixo trocando a mídia no local.
   const media: { type: "video" | "photo"; src: string }[] = [
     ...(product?.videoUrl ? [{ type: "video" as const, src: product.videoUrl }] : []),
     ...photos.map((src) => ({ type: "photo" as const, src })),
   ];
-  // Conteúdo exibido: visitante fora do português vê a página em
-  // inglês do produto (gerada na importação e editável no Admin) —
-  // inclusive o espanhol, cuja interface sai em ES mas o conteúdo do
-  // produto ainda não tem campos ES; nunca cai no texto em português
-  // para quem está fora. Sem conteúdo em inglês, cai no original.
-  const inEnglish = locale !== "pt";
-  const dispTitle =
-    inEnglish && product?.titleEn ? product.titleEn : (product?.title ?? "");
-  const dispSubtitle =
-    inEnglish && product?.subtitleEn
-      ? product.subtitleEn
-      : (product?.subtitle ?? "");
-  const dispDescription =
-    inEnglish && product?.descriptionEn
-      ? product.descriptionEn
-      : (product?.description ?? "");
-  const dispSpecs =
-    inEnglish && (product?.specsEn ?? []).length > 0
-      ? product!.specsEn
-      : (product?.specs ?? []);
-  const dispVariations =
-    inEnglish && (product?.variationsEn ?? []).length > 0
-      ? product!.variationsEn
-      : (product?.variations ?? []);
-  const dispBlocks =
-    inEnglish && (product?.descriptionBlocksEn ?? []).length > 0
-      ? product!.descriptionBlocksEn
-      : (product?.descriptionBlocks ?? []);
+  // Conteúdo exibido (loja toda EN/ES, 2026-12-22): espanhol vê o
+  // conteúdo ES do produto, inglês vê o EN, e a reserva de quem está
+  // fora é sempre o outro idioma internacional — nunca português.
+  // Português (Brasil/Portugal) vê o conteúdo brasileiro, intacto.
+  const pickText = (pt: string, en: string, es: string) =>
+    locale === "es" ? es || en || pt : locale === "en" ? en || es || pt : pt;
+  const pickList = <T,>(pt: T[], en: T[], es: T[]): T[] =>
+    locale === "es"
+      ? es.length > 0
+        ? es
+        : en.length > 0
+          ? en
+          : pt
+      : locale === "en"
+        ? en.length > 0
+          ? en
+          : es.length > 0
+            ? es
+            : pt
+        : pt;
+  const dispTitle = pickText(
+    product?.title ?? "",
+    product?.titleEn ?? "",
+    product?.titleEs ?? "",
+  );
+  const dispSubtitle = pickText(
+    product?.subtitle ?? "",
+    product?.subtitleEn ?? "",
+    product?.subtitleEs ?? "",
+  );
+  const dispDescription = pickText(
+    product?.description ?? "",
+    product?.descriptionEn ?? "",
+    product?.descriptionEs ?? "",
+  );
+  const dispSpecs = pickList(
+    product?.specs ?? [],
+    product?.specsEn ?? [],
+    product?.specsEs ?? [],
+  );
+  const dispVariations = pickList(
+    product?.variations ?? [],
+    product?.variationsEn ?? [],
+    product?.variationsEs ?? [],
+  );
+  const dispBlocks = pickList(
+    product?.descriptionBlocks ?? [],
+    product?.descriptionBlocksEn ?? [],
+    product?.descriptionBlocksEs ?? [],
+  );
   // Categoria com o nome bonito da loja ("Beleza e Cuidados"), nunca o
   // slug cru ("beleza-e-cuidados") nem nome de fornecedor.
   const categoryLabel = (() => {
