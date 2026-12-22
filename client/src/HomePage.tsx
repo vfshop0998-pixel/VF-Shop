@@ -44,6 +44,7 @@ import { api } from "./api";
 import { Footer, InstallAppButton, Logo, OfferTopBar, offerName, offerSubtitle, resolveMedia, useCountdown, type Settings } from "./lib";
 import { canInstallWithPrompt, isIOS, isStandaloneApp, promptInstall } from "./pwa";
 import { useLocale } from "./i18n";
+import { queueCoupon } from "./WelcomePopup";
 
 // Loja grande da VF Shop (2026-12-15): página inicial com busca, menu
 // de categorias de nicho, banner da oferta do dia, escova em
@@ -638,43 +639,93 @@ function Sheets({
   return <CartSheet onClose={close} />;
 }
 
-/** Ícone interativo flutuante de cupom/pontos (pedido a partir do
- *  print circulado): substitui o WhatsApp na vitrine principal, fica
- *  acima da barra inferior sem tampar o centro dos produtos e abre
- *  a gaveta de cupons reais da loja. */
-function CouponFloating({ onClick }: { onClick: () => void }) {
-  const { t, locale } = useLocale();
-  const [hidden, setHidden] = useState(false);
-  if (hidden) return null;
+/** Roletinha flutuante de prêmios: substitui o cupom flutuante.
+ *  Prêmios mapeados só para benefícios reais já vigentes/editáveis:
+ *  cupons ativos do Admin (VF15/VFAPP20/VFSHOP10, porcentagens vêm
+ *  das configurações) e frete grátis quando a entrega padrão está
+ *  zerada no Brasil. Uma girada por visitante (localStorage), botão
+ *  discreto acima da barra inferior e fechamento fácil. */
+function PrizeWheelFloating({ settings }: { settings: Settings }) {
+  const { locale, isIntl } = useLocale();
+  const L = (pt: string, es: string, en: string) => locale === "pt" ? pt : locale === "es" ? es : en;
+  const active = (code: string) => (settings.coupons ?? []).find((c) => c.code.toUpperCase() === code && c.active !== false);
+  const freeShipping = !isIntl && (settings.shippingOptions ?? []).some((o) => o.priceCents === 0);
+  type Prize = { label: string; detail: string; code?: string; weight: number; color: string };
+  const prizes: Prize[] = [];
+  const vf15 = active("VF15"); const vfapp = active("VFAPP20"); const vf10 = active("VFSHOP10");
+  if (vf15) prizes.push({ label: `${vf15.percent}% OFF`, detail: L("na primeira compra", "en la primera compra", "on your first order"), code: "VF15", weight: 3, color: "#07507e" });
+  if (freeShipping) prizes.push({ label: L("Frete grátis", "Envío gratis", "Free shipping"), detail: L("já vigente no Brasil", "ya vigente en Brasil", "already active in Brazil"), weight: 3, color: "#059669" });
+  if (vfapp) prizes.push({ label: `${vfapp.percent}% OFF`, detail: L("instalando o aplicativo", "instalando la aplicación", "installing the app"), code: "VFAPP20", weight: 1, color: "#ea580c" });
+  if (vf10) prizes.push({ label: `${vf10.percent}% OFF`, detail: L("na primeira compra", "en la primera compra", "on your first order"), code: "VFSHOP10", weight: 4, color: "#2563eb" });
+  if (vf10) prizes.push({ label: `${vf10.percent}% OFF`, detail: L("na próxima compra", "en la próxima compra", "on your next order"), code: "VFSHOP10", weight: 3, color: "#7c3aed" });
+  if (vf15) prizes.push({ label: `${vf15.percent}% OFF`, detail: L("no pré-cadastro", "en el registro", "when you sign up"), code: "VF15", weight: 2, color: "#db2777" });
+  const [hidden, setHidden] = useState(() => { try { return !!localStorage.getItem("vf-prize-wheel-done"); } catch { return false; } });
+  const [open, setOpen] = useState(false);
+  const [rotation, setRotation] = useState(0);
+  const [spinning, setSpinning] = useState(false);
+  const [won, setWon] = useState<Prize | null>(null);
+  const [copied, setCopied] = useState(false);
+  if (hidden || prizes.length < 2) return null;
+  const seg = 360 / prizes.length;
+  const gradient = prizes.map((pr, i) => `${pr.color} ${i * seg}deg ${(i + 1) * seg}deg`).join(", ");
+  const closeAll = () => { try { localStorage.setItem("vf-prize-wheel-done", "1"); } catch {} setHidden(true); setOpen(false); };
+  const spin = () => {
+    if (spinning || won) return;
+    const total = prizes.reduce((a, p) => a + p.weight, 0);
+    let r = Math.random() * total; let idx = 0;
+    for (let i = 0; i < prizes.length; i++) { r -= prizes[i]!.weight; if (r <= 0) { idx = i; break; } }
+    const target = 360 * 6 + (360 - (idx * seg + seg / 2));
+    setSpinning(true); setRotation(target);
+    window.setTimeout(() => { setWon(prizes[idx]!); setSpinning(false); try { localStorage.setItem("vf-prize-wheel-done", "1"); } catch {} }, 4200);
+  };
   return (
-    <div className="fixed bottom-[76px] right-3 z-40 flex items-center">
-      <button
-        type="button"
-        onClick={onClick}
-        aria-label={t("coupons.title")}
-        className="vf-coupon-float flex min-h-12 items-center gap-2 rounded-full bg-[#07507e] py-1.5 pl-1.5 pr-4 text-left text-white shadow-xl ring-2 ring-white active:scale-[0.97]"
-      >
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--orange)]">
-          <TicketPercent size={20} />
-        </span>
-        <span className="leading-tight">
-          <span className="font-display block text-[13px] font-black">
-            {locale === "pt" ? "Cupom VF15" : locale === "es" ? "Cupón VF15" : "VF15 coupon"}
+    <>
+      <div className="fixed bottom-[76px] right-3 z-40 flex items-center">
+        <button type="button" onClick={() => setOpen(true)} aria-label={L("Girar a roletinha de prêmios", "Girar la ruleta de premios", "Spin the prize wheel")}
+          className="vf-coupon-float flex min-h-12 items-center gap-2 rounded-full bg-[#07507e] py-1.5 pl-1.5 pr-4 text-left text-white shadow-xl ring-2 ring-white active:scale-[0.97]">
+          <span className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full" style={{ background: `conic-gradient(${gradient})` }}>
+            <span className="flex h-4 w-4 items-center justify-center rounded-full bg-white text-[9px] font-black text-[#07507e]">★</span>
           </span>
-          <span className="block text-[11px] font-semibold text-white/85">
-            {locale === "pt" ? "toque para usar" : locale === "es" ? "toca para usar" : "tap to use"}
+          <span className="leading-tight">
+            <span className="font-display block text-[13px] font-black">{L("Roletinha de prêmios", "Ruleta de premios", "Prize wheel")}</span>
+            <span className="block text-[11px] font-semibold text-white/85">{L("gire e ganhe cupom", "gira y gana un cupón", "spin to win a coupon")}</span>
           </span>
-        </span>
-      </button>
-      <button
-        type="button"
-        aria-label="×"
-        onClick={() => setHidden(true)}
-        className="absolute -right-1 -top-2 flex h-6 w-6 items-center justify-center rounded-full bg-slate-700 text-white shadow"
-      >
-        <X size={13} />
-      </button>
-    </div>
+        </button>
+        <button type="button" aria-label="×" onClick={closeAll} className="absolute -right-1 -top-2 flex h-6 w-6 items-center justify-center rounded-full bg-slate-700 text-white shadow"><X size={13} /></button>
+      </div>
+      {open && (
+        <div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/55 p-3 sm:items-center" role="dialog" aria-modal="true" aria-label={L("Roletinha de prêmios", "Ruleta de premios", "Prize wheel")}>
+          <div className="vf-slide-up relative w-full max-w-[380px] rounded-3xl bg-[var(--surface)] p-5 pb-safe text-center shadow-2xl">
+            <button type="button" aria-label="×" onClick={closeAll} className="absolute right-3 top-3 flex h-10 w-10 items-center justify-center rounded-full bg-[var(--space-surface-alt)] text-[var(--dim)]"><X size={19} /></button>
+            <h2 className="font-display pr-8 text-xl font-black">{L("Gire e ganhe um prêmio", "Gira y gana un premio", "Spin and win a prize")}</h2>
+            <p className="mt-1 text-sm text-[var(--dim)]">{L("Cupons reais da loja, um por pedido. Vale conforme a regra de cada cupom.", "Cupones reales de la tienda, uno por pedido.", "Real store coupons, one per order.")}</p>
+            <div className="relative mx-auto mt-5 h-[250px] w-[250px]">
+              <div className="absolute left-1/2 top-[-8px] z-10 -translate-x-1/2 text-2xl text-[var(--orange)]">▼</div>
+              <div className="relative h-full w-full rounded-full shadow-xl ring-8 ring-white" style={{ background: `conic-gradient(${gradient})`, transform: `rotate(${rotation}deg)`, transition: spinning ? "transform 4.2s cubic-bezier(.12,.8,.08,1)" : undefined }}>
+                {prizes.map((pr, i) => (
+                  <span key={i} className="absolute left-1/2 top-1/2 w-[92px] origin-left text-left text-[11px] font-black leading-tight text-white" style={{ transform: `rotate(${i * seg + seg / 2 - 90}deg) translateX(34px)` }}>{pr.label}<span className="block text-[9px] font-bold text-white/85">{pr.detail}</span></span>
+                ))}
+                <span className="absolute left-1/2 top-1/2 flex h-16 w-16 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-white font-display text-xs font-black text-[#07507e] shadow">VF Shop</span>
+              </div>
+            </div>
+            {!won ? (
+              <button type="button" onClick={spin} disabled={spinning} className="font-display mt-5 min-h-12 w-full rounded-full bg-[var(--orange)] px-6 font-black uppercase text-white disabled:opacity-60 active:scale-[0.98]">{spinning ? L("Girando…", "Girando…", "Spinning…") : L("Girar agora", "Girar ahora", "Spin now")}</button>
+            ) : (
+              <div className="mt-5 rounded-2xl bg-[var(--space-surface-alt)] p-4">
+                <p className="font-display text-lg font-black">{L("Você ganhou", "Ganaste", "You won")}: {won.label}</p>
+                <p className="text-sm text-[var(--dim)]">{won.detail}{won.code ? ` · ${won.code}` : ""}</p>
+                {won.code ? (
+                  <div className="mt-3 flex gap-2">
+                    <button type="button" onClick={() => { void navigator.clipboard?.writeText(won.code!).catch(() => undefined); setCopied(true); }} className="min-h-11 flex-1 rounded-full bg-white px-3 text-sm font-bold text-[#07507e] ring-1 ring-[var(--border)]">{copied ? L("Copiado", "Copiado", "Copied") : L("Copiar cupom", "Copiar cupón", "Copy coupon")}</button>
+                    <button type="button" onClick={() => { queueCoupon(won.code!); closeAll(); go("#/ofertas"); }} className="min-h-11 flex-1 rounded-full bg-[var(--accent)] px-3 text-sm font-black text-white">{L("Usar na compra", "Usar en la compra", "Use it")}</button>
+                  </div>
+                ) : <button type="button" onClick={closeAll} className="mt-3 min-h-11 w-full rounded-full bg-[var(--accent)] px-3 text-sm font-black text-white">{L("Aproveitar", "Aprovechar", "Enjoy")}</button>}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -1274,7 +1325,7 @@ export function HomePage({ settings }: { settings: Settings }) {
         )}
       </main>
       <Footer settings={settings} />
-      <CouponFloating onClick={() => setSheet("coupons")} />
+      <PrizeWheelFloating settings={settings} />
       <BottomNav active={isOffersRoute ? "offers" : "home"} openSheet={setSheet} />
       <Sheets sheet={sheet} setSheet={setSheet} settings={settings} categories={categories} />
     </div>
@@ -1367,7 +1418,7 @@ export function CategoryPage({
         )}
       </main>
       <Footer settings={settings} />
-      <CouponFloating onClick={() => setSheet("coupons")} />
+      <PrizeWheelFloating settings={settings} />
       <BottomNav active="other" openSheet={setSheet} />
       <Sheets sheet={sheet} setSheet={setSheet} settings={settings} categories={categories} />
     </div>

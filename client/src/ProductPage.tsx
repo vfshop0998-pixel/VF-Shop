@@ -868,7 +868,7 @@ export function ProductPage({
       <Footer settings={settings} branding={product ? { storeName: product.storeName, logoUrl: product.logoUrl } : undefined} />
 
       {/* Suporte no WhatsApp: sobe quando a barra inferior aparece */}
-      <WhatsAppSupport lifted={barVisible} />
+      <WhatsAppSupport lifted={barVisible} genericIcon />
 
       {/* Barra inferior móvel igual à da escova: sacolinha + Comprar Agora */}
       {product && unitPrice > 0 && barVisible && (
