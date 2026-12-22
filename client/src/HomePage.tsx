@@ -683,14 +683,14 @@ function PrizeWheelFloating({ settings }: { settings: Settings }) {
   return (
     <>
       {!hidden && <div className="fixed bottom-[72px] right-3 z-40">
-        <button type="button" onClick={() => setOpen(true)} aria-label={L("Girar a roletinha de prêmios", "Girar la ruleta de premios", "Spin the prize wheel")}
-          className="vf-coupon-float relative flex h-11 w-11 items-center justify-center rounded-full bg-[#07507e] p-1 text-white shadow-lg ring-2 ring-white active:scale-[0.96]">
-          <span className="relative flex h-full w-full items-center justify-center rounded-full" style={{ background: `conic-gradient(${gradient})` }}>
+        <button type="button" onClick={() => setOpen(true)} aria-label={L("Gire e ganhe na roletinha de prêmios", "Gira y gana en la ruleta de premios", "Spin and win on the prize wheel")}
+          className="vf-coupon-float relative flex h-11 items-center gap-2 rounded-full bg-[#07507e] py-1 pl-3 pr-1.5 text-white shadow-lg ring-2 ring-white active:scale-[0.96]">
+          <span className="whitespace-nowrap text-[12px] font-black leading-none">{L("Gire e ganhe", "Gira y gana", "Spin & win")}</span>
+          <span className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full" style={{ background: `conic-gradient(${gradient})` }}>
             <span className="flex h-3.5 w-3.5 items-center justify-center rounded-full bg-white text-[8px] font-black text-[#07507e]">★</span>
           </span>
-          <span aria-hidden="true" className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--orange)] px-0.5 text-[9px] font-black leading-none text-white ring-2 ring-white">%</span>
         </button>
-        <button type="button" aria-label="×" onClick={minimize} className="absolute -left-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-slate-700 text-white shadow"><X size={11} /></button>
+        <button type="button" aria-label={L("Fechar roletinha", "Cerrar ruleta", "Close prize wheel")} onClick={minimize} className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-slate-700 text-white shadow ring-1 ring-white"><X size={9} strokeWidth={3} /></button>
       </div>}
       {open && (
         <div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/55 p-3 sm:items-center" role="dialog" aria-modal="true" aria-label={L("Roletinha de prêmios", "Ruleta de premios", "Prize wheel")}>
