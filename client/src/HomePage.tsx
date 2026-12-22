@@ -1023,10 +1023,10 @@ function HeroCarousel({ settings, openSheet }: { settings: Settings; openSheet: 
           </button>
         </>
       )}
-      <div className="absolute bottom-2.5 right-14 flex gap-1.5">
+      <div className="absolute bottom-2 right-3 z-10 flex items-center gap-1 rounded-full bg-black/20 px-2 py-1.5 backdrop-blur-sm">
         {slides.map((sl, i) => (
           <button key={sl.key} type="button" aria-label={`${i + 1}`} onClick={() => goSlide(i)}
-            className={`h-2 rounded-full transition-all ${i === idx % slides.length ? "w-5 bg-white" : "w-2 bg-white/50"}`} />
+            className={`h-1.5 rounded-full transition-all ${i === idx % slides.length ? "w-4 bg-white" : "w-1.5 bg-white/55"}`} />
         ))}
       </div>
     </section>
