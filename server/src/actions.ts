@@ -15179,11 +15179,14 @@ export const Actions = {
       const email = args.email.trim().toLowerCase();
       let digits = args.whatsapp.replace(/\D/g, "");
       if (args.market === "br" && digits.startsWith("55") && digits.length > 11) digits = digits.slice(2);
-      if (digits.length < (args.market === "intl" ? 7 : 10) || digits.length > (args.market === "intl" ? 15 : 11)) {
+      // Fora do Brasil o pré-cadastro pede só nome e e-mail, sem
+      // WhatsApp; no Brasil o WhatsApp continua obrigatório.
+      if (args.market === "br" && (digits.length < 10 || digits.length > 11)) {
         throw new Error(
           "Informe um WhatsApp válido com DDD (10 ou 11 dígitos).",
         );
       }
+      if (args.market === "intl" && digits && (digits.length < 7 || digits.length > 15)) digits = "";
       // Lead só é creditado a afiliado aprovado; código inválido vira
       // lead da loja, sem expor contato a ninguém.
       let leadAffiliate = "";
@@ -15199,7 +15202,7 @@ export const Actions = {
       if (found) {
         await db
           .update(schema.couponLeads)
-          .set({ name: args.name.trim(), whatsapp: digits, affiliateCode: leadAffiliate || found.affiliateCode, contactConsent: args.contactConsent ? 1 : found.contactConsent, locale: args.locale, market: args.market, currency: args.currency })
+          .set({ name: args.name.trim(), whatsapp: digits || found.whatsapp, affiliateCode: leadAffiliate || found.affiliateCode, contactConsent: args.contactConsent ? 1 : found.contactConsent, locale: args.locale, market: args.market, currency: args.currency })
           .where(eq(schema.couponLeads.id, found.id));
       } else {
         await db.insert(schema.couponLeads).values({

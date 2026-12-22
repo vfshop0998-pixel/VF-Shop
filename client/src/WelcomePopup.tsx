@@ -17,7 +17,9 @@ import {
 // ---------------------------------------------------------------------------
 // Popup de boas-vindas + banner de cookies da VF Shop.
 //
-// - Popup: pré-cadastro na loja (nome, WhatsApp e e-mail) ganha o
+// - Popup: pré-cadastro na loja ganha o cupom VF15. No Brasil pede
+//   nome, WhatsApp e e-mail; fora do Brasil, só nome e e-mail
+//   (público internacional não usa WhatsApp como o brasileiro).
 //   cupom VF15 (15% padrão, editável no Admin), válido na primeira
 //   compra. Aparece uma vez por visitante (só na página inicial e nas
 //   páginas de produto), fácil de fechar, acima da barra Comprar Agora
@@ -280,7 +282,7 @@ export function WelcomePopup({
   const register = useMutation({
     mutationFn: () =>
       api.registerCouponLead({
-        name: name.trim(), email: email.trim(), whatsapp: whatsapp.trim(),
+        name: name.trim(), email: email.trim(), whatsapp: isIntl ? "" : whatsapp.trim(),
         affiliateCode: (() => { try { return localStorage.getItem("vf-ref") ?? ""; } catch { return ""; } })(),
         contactConsent, locale, market, currency,
       }),
@@ -330,15 +332,12 @@ export function WelcomePopup({
               setError(t("welcome.emailInvalid"));
               return;
             }
-            const waDigits = isIntl
-              ? whatsapp.replace(/\D/g, "")
-              : whatsapp.replace(/\D/g, "").replace(/^55(?=\d{10,11}$)/, "");
-            const waValid = isIntl
-              ? waDigits.length >= 7 && waDigits.length <= 15
-              : waDigits.length >= 10 && waDigits.length <= 11;
-            if (!waValid) {
-              setError(t(isIntl ? "welcome.whatsappRequiredIntl" : "welcome.whatsappRequired"));
-              return;
+            if (!isIntl) {
+              const waDigits = whatsapp.replace(/\D/g, "").replace(/^55(?=\d{10,11}$)/, "");
+              if (waDigits.length < 10 || waDigits.length > 11) {
+                setError(t("welcome.whatsappRequired"));
+                return;
+              }
             }
             register.mutate();
           }}
@@ -348,7 +347,7 @@ export function WelcomePopup({
             {t("welcome.title")}
           </p>
           <p className="mt-1.5 text-sm leading-snug text-[var(--dim)]">
-            {t("welcome.text", { p: percent, code: SIGNUP_COUPON_CODE })}
+            {t(isIntl ? "welcome.textIntl" : "welcome.text", { p: percent, code: SIGNUP_COUPON_CODE })}
           </p>
           <div className="mt-4 space-y-2.5">
             <label className="block">
@@ -372,6 +371,7 @@ export function WelcomePopup({
                 className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-[15px] outline-none focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent)]/25"
               />
             </label>
+            {!isIntl && (
             <label className="block">
               <span className="mb-1 block text-sm font-semibold">
                 {t("welcome.whatsappLabel")}{" "}
@@ -382,16 +382,17 @@ export function WelcomePopup({
               <input
                 value={whatsapp}
                 onChange={(e) => setWhatsapp(e.target.value)}
-                placeholder={isIntl ? (locale === "es" ? "+34 612 34 56 78" : locale === "pt" ? "+351 912 345 678" : "+1 (555) 123-4567") : t("welcome.whatsappPh")}
+                placeholder={t("welcome.whatsappPh")}
                 type="tel"
                 autoComplete="tel"
                 className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-[15px] outline-none focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent)]/25"
               />
             </label>
+            )}
           </div>
           <label className="mt-3 flex cursor-pointer items-start gap-2 text-xs leading-snug text-[var(--dim)]">
             <input type="checkbox" checked={contactConsent} onChange={(e) => setContactConsent(e.target.checked)} className="mt-0.5 h-4 w-4 shrink-0 accent-[#0b7ab8]" />
-            <span>{t("welcome.consent")}</span>
+            <span>{t(isIntl ? "welcome.consentIntl" : "welcome.consent")}</span>
           </label>
           {error && (
             <p role="alert" className="mt-3 rounded-xl bg-red-50 px-3 py-2 text-sm font-semibold text-red-700">
