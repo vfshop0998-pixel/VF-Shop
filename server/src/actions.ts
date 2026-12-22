@@ -28,6 +28,8 @@ import { and, desc, eq } from "drizzle-orm";
 import * as schema from "./schema";
 import { REVIEWS_143, REVIEWS_143_SENTINEL } from "./reviews143";
 import { REVIEW_TRANSLATIONS_EN } from "./reviews-en";
+import { REVIEW_TRANSLATIONS_ES } from "./reviews-es";
+import { BUMP_REVIEW_TRANSLATIONS } from "./bump-reviews-i18n";
 import { BULK_PRODUCTS, BULK_CATALOG_VERSION, BULK_BEFORE_AFTER_FIXES, BULK_PHOTO_FIXES, BULK_COLOR_FIXES, DUPLICATE_PRODUCTS_TO_UNPUBLISH, type BulkProduct } from "./bulk-products";
 import { CJ_PRODUCTS, CJ_CATALOG_VERSION, type CjProduct } from "./cj-products";
 import { CJ_SEASONAL_PRODUCTS, CJ_SEASONAL_VERSION } from "./cj-seasonal-products";
@@ -426,6 +428,11 @@ const settingsSchema = z.object({
   // internacional e cobrado via PayPal). Editável no Admin, na seção
   // Mercado Internacional.
   intlShippingCents: z.number().int().min(0).max(100000000).default(4990),
+  // Escova fora do Brasil com frete incluso no preço (pedido do dono
+  // em 2026-12-22): preço único + frete grátis no checkout, mesmo
+  // total de antes (preço + um frete por pedido). Editável no Admin
+  // (Mercado Internacional); desligar volta ao frete separado.
+  brushIntlShippingIncluded: z.boolean().default(true),
   whatsapp: z.string().max(30),
   locale: z.string().max(10),
   currency: z.string().max(5),
@@ -636,10 +643,10 @@ const DEFAULT_SETTINGS: StoreSettings = {
     { type: "text", content: "The rotating head removes built-up dirt effortlessly — just touch and glide:" },
     { type: "image", content: "asset:demo-gif" },
     { type: "heading", content: "Two adjustable speeds" },
-    { type: "text", content: "300 RPM for delicate cleaning and 400 RPM for stubborn dirt — with 280, 380 and 440 RPM rotation modes depending on how you use it. Suits different surfaces and materials." },
+    { type: "text", content: "300 RPM for delicate cleaning and 400 RPM for stubborn dirt. Suits different surfaces and materials." },
     { type: "image", content: "asset:speeds" },
     { type: "heading", content: "Battery that lasts the whole clean" },
-    { type: "text", content: "2000–2500mAh rechargeable battery via USB: 3 hours of charging for up to 90 minutes of continuous use. Charge fully before first use." },
+    { type: "text", content: "USB rechargeable battery: 3 hours of charging for up to 90 minutes of continuous use. Charge fully before first use." },
     { type: "image", content: "asset:battery" },
     { type: "heading", content: "9 heads for every need" },
     { type: "text", content: "Pointed brush, small and large flat brushes, semicircular brush, soft polishing brush, scouring pad, sponge brush, flannel brush and coarse fibre brush — for bathtub, grout and corners, kitchen, car, tiles, windows and shower glass, sink and greasy areas." },
@@ -654,10 +661,10 @@ const DEFAULT_SETTINGS: StoreSettings = {
     { type: "text", content: "El cabezal giratorio quita la suciedad incrustada sin esfuerzo: solo toca y desliza:" },
     { type: "image", content: "asset:demo-gif" },
     { type: "heading", content: "Dos velocidades ajustables" },
-    { type: "text", content: "300 RPM para limpiezas delicadas y 400 RPM para suciedad incrustada, con modos de rotación de 280, 380 y 440 RPM según el uso. Compatible con diferentes superficies y materiales." },
+    { type: "text", content: "300 RPM para limpiezas delicadas y 400 RPM para suciedad incrustada. Compatible con diferentes superficies y materiales." },
     { type: "image", content: "asset:speeds" },
     { type: "heading", content: "Batería para toda la limpieza" },
-    { type: "text", content: "Batería recargable de 2000–2500 mAh por USB: 3 horas de carga para hasta 90 minutos de uso continuo. Cárgala por completo antes del primer uso." },
+    { type: "text", content: "Batería recargable por USB: 3 horas de carga para hasta 90 minutos de uso continuo. Cárgala por completo antes del primer uso." },
     { type: "image", content: "asset:battery" },
     { type: "heading", content: "9 cabezales para cada necesidad" },
     { type: "text", content: "Cepillo puntiagudo, cepillos planos pequeño y grande, cepillo semicircular, cepillo suave de pulido, estropajo, cepillo de esponja, cepillo de franela y cepillo de fibra gruesa: para bañera, juntas y rincones, cocina, coche, azulejos, ventanas y vidrio de la ducha, fregadero y zonas con grasa." },
@@ -713,6 +720,7 @@ const DEFAULT_SETTINGS: StoreSettings = {
     { id: "expressa", name: "Entrega Expressa", priceCents: 1990, eta: "2 a 3 dias úteis" },
   ],
   intlShippingCents: 4990,
+  brushIntlShippingIncluded: true,
   whatsapp: "",
   locale: "pt-BR",
   currency: "BRL",
@@ -890,6 +898,21 @@ async function loadSettings(ctx: Ctx): Promise<StoreSettings> {
     if (!merged.productSubtitleEs?.trim()) merged.productSubtitleEs = DEFAULT_SETTINGS.productSubtitleEs;
     if (!Array.isArray(merged.descriptionBlocksEn) || merged.descriptionBlocksEn.length === 0) merged.descriptionBlocksEn = DEFAULT_SETTINGS.descriptionBlocksEn;
     if (!Array.isArray(merged.descriptionBlocksEs) || merged.descriptionBlocksEs.length === 0) merged.descriptionBlocksEs = DEFAULT_SETTINGS.descriptionBlocksEs;
+    // Especificação padronizada na gringa (decisão do dono em
+    // 2026-12-22): 2 velocidades 300/400 RPM e sem número de mAh nas
+    // descrições EN/ES já salvas. Só as frases conhecidas são
+    // trocadas; descrição do Brasil não é tocada.
+    const fixIntlSpec = (blocks: typeof merged.descriptionBlocksEn) =>
+      (blocks ?? []).map((b) => ({
+        ...b,
+        content: b.content
+          .replace(" — with 280, 380 and 440 RPM rotation modes depending on how you use it", "")
+          .replace(", con modos de rotación de 280, 380 y 440 RPM según el uso", "")
+          .replace("2000–2500mAh rechargeable battery via USB:", "USB rechargeable battery:")
+          .replace("Batería recargable de 2000–2500 mAh por USB:", "Batería recargable por USB:"),
+      }));
+    merged.descriptionBlocksEn = fixIntlSpec(merged.descriptionBlocksEn);
+    merged.descriptionBlocksEs = fixIntlSpec(merged.descriptionBlocksEs);
     merged.banners = { ...DEFAULT_BANNERS, ...(parsed.banners ?? {}), overrides: parsed.banners?.overrides ?? {} };
     merged.emailRemarketing = mergeRemarketingSettings(parsed.emailRemarketing);
     // Remetente definido pelo dono em 2026-12-16: suporte.vfshop@gmail.com.
@@ -2473,6 +2496,8 @@ const reviewShape = z.object({
   body: z.string(),
   titleEn: z.string().default(""),
   bodyEn: z.string().default(""),
+  titleEs: z.string().default(""),
+  bodyEs: z.string().default(""),
   photoUrl: z.string(),
   videoUrl: z.string(),
   verified: z.boolean(),
@@ -2871,6 +2896,8 @@ const importedReviewShape = z.object({
   body: z.string(),
   titleEn: z.string().default(""),
   bodyEn: z.string().default(""),
+  titleEs: z.string().default(""),
+  bodyEs: z.string().default(""),
   photoUrl: z.string(),
   videoUrl: z.string(),
   date: z.string(),
@@ -2913,7 +2940,11 @@ function parseImportedReviews(raw: string): ImportedReview[] {
     title: r.title ?? "",
     body: r.body ?? "",
     titleEn: r.titleEn ?? "",
-    bodyEn: r.bodyEn ?? "",
+    // Avaliação real de order bump já traduzida (bump-reviews-i18n):
+    // preenche só quando o Admin ainda não tem tradução própria.
+    bodyEn: r.bodyEn || BUMP_REVIEW_TRANSLATIONS[r.body ?? ""]?.bodyEn || "",
+    titleEs: r.titleEs ?? "",
+    bodyEs: r.bodyEs || BUMP_REVIEW_TRANSLATIONS[r.body ?? ""]?.bodyEs || "",
     photoUrl: r.photoUrl ?? "",
     videoUrl: r.videoUrl ?? "",
     date: r.date ?? "",
@@ -3735,7 +3766,7 @@ function applyOverride(p: SellableProduct, ov?: AffiliateOverride) {
 async function mainReviewsAsImported(ctx: Ctx): Promise<ImportedReview[]> {
   const db = ctx.db<typeof schema>();
   const rows = await db.select().from(schema.reviews).orderBy(desc(schema.reviews.id)).limit(200);
-  return rows.map((r) => ({ name: r.name, rating: r.rating, title: r.title, body: r.body, titleEn: r.titleEn, bodyEn: r.bodyEn, photoUrl: r.photoUrl, videoUrl: r.videoUrl, date: r.createdAt.toISOString().slice(0, 10) }));
+  return rows.map((r) => ({ name: r.name, rating: r.rating, title: r.title, body: r.body, titleEn: r.titleEn, bodyEn: r.bodyEn, titleEs: r.titleEs, bodyEs: r.bodyEs, photoUrl: r.photoUrl, videoUrl: r.videoUrl, date: r.createdAt.toISOString().slice(0, 10) }));
 }
 
 /** Cópia do afiliado que vale para o cliente: produto pausado por ele
@@ -4217,6 +4248,8 @@ function extractEmbeddedJsonReviews(
       body: body.slice(0, 1000),
       titleEn: "",
       bodyEn: "",
+      titleEs: "",
+      bodyEs: "",
         photoUrl: photo,
         videoUrl: video,
         date: date.slice(0, 30),
@@ -5931,6 +5964,8 @@ export function parseProductPage(html: string, pageUrl: string) {
       body: body.slice(0, 1000),
       titleEn: "",
       bodyEn: "",
+      titleEs: "",
+      bodyEs: "",
       photoUrl: photoUrl ? abs(photoUrl) : "",
       videoUrl:
         revVideoUrl && /\.(mp4|webm|mov)(\?|#|$)/i.test(revVideoUrl)
@@ -5960,6 +5995,8 @@ export function parseProductPage(html: string, pageUrl: string) {
       body: body.slice(0, 1000),
       titleEn: "",
       bodyEn: "",
+      titleEs: "",
+      bodyEs: "",
         photoUrl: photoRaw ? abs(decodeEntities(photoRaw)) : "",
         videoUrl: "",
         date: microdataValue(block, "datePublished"),
@@ -6034,6 +6071,8 @@ export function parseProductPage(html: string, pageUrl: string) {
       body: body.slice(0, 1000),
       titleEn: "",
       bodyEn: "",
+      titleEs: "",
+      bodyEs: "",
         photoUrl:
           photoRaw && !isJunkImageUrl(abs(decodeEntities(photoRaw)))
             ? abs(decodeEntities(photoRaw))
@@ -6839,11 +6878,16 @@ async function ensureReviewTranslations(ctx: Ctx): Promise<void> {
     const db = ctx.db<typeof schema>();
     const rows = await db.select().from(schema.reviews);
     for (const r of rows) {
-      if (r.titleEn && r.bodyEn) continue;
-      const tr = REVIEW_TRANSLATIONS_EN[r.title];
-      if (!tr) continue;
+      const trEn = REVIEW_TRANSLATIONS_EN[r.title];
+      const trEs = REVIEW_TRANSLATIONS_ES[r.title];
+      const patch: { titleEn?: string; bodyEn?: string; titleEs?: string; bodyEs?: string } = {};
+      if (trEn && !r.titleEn) patch.titleEn = trEn.titleEn;
+      if (trEn && !r.bodyEn) patch.bodyEn = trEn.bodyEn;
+      if (trEs && !r.titleEs) patch.titleEs = trEs.titleEs;
+      if (trEs && !r.bodyEs) patch.bodyEs = trEs.bodyEs;
+      if (Object.keys(patch).length === 0) continue;
       await db.update(schema.reviews)
-        .set({ titleEn: r.titleEn || tr.titleEn, bodyEn: r.bodyEn || tr.bodyEn })
+        .set(patch)
         .where(eq(schema.reviews.id, r.id));
     }
     reviewTranslationsDone = true;
@@ -9699,6 +9743,8 @@ export const Actions = {
           body: r.body,
           titleEn: r.titleEn,
           bodyEn: r.bodyEn,
+          titleEs: r.titleEs,
+          bodyEs: r.bodyEs,
           photoUrl: r.photoUrl,
           videoUrl: r.videoUrl,
           verified: r.verified === 1,
@@ -9902,7 +9948,7 @@ export const Actions = {
       }
       // Frete: no mercado internacional a opção é única — "internacional",
       // com o valor configurado no Admin (Mercado Internacional).
-      const ship =
+      let ship =
         market === "intl" && args.shippingId === "internacional"
           ? {
               id: "internacional",
@@ -10094,6 +10140,28 @@ export const Actions = {
             : "Este produto só vende fora do Brasil.",
         );
       }
+      // Escova na gringa com frete incluso no preço (Admin > Mercado
+      // Internacional, ligado por padrão): o cliente vê frete grátis e
+      // o total continua preço + UM frete por pedido. Desconto de kit
+      // e cupom seguem só sobre o produto, igual a antes.
+      const includedShippingCents =
+        market === "intl" &&
+        s.brushIntlShippingIncluded !== false &&
+        (!wantedSlug || wantedSlug === MAIN_PRODUCT_SLUG)
+          ? s.intlShippingCents
+          : 0;
+      if (includedShippingCents > 0) {
+        ship = {
+          ...ship,
+          name:
+            orderLocale === "es"
+              ? "Envío internacional gratis"
+              : orderLocale === "pt"
+                ? "Frete internacional grátis"
+                : "Free international shipping",
+          priceCents: 0,
+        };
+      }
       // Checkout internacional com preço próprio em dólar: o preço
       // unitário passa a ser esse US$ (em R$ pela taxa do Admin, para
       // o PayPal cobrar exatamente o dólar exibido na página).
@@ -10205,7 +10273,7 @@ export const Actions = {
           couponUsed = c.code.toUpperCase();
         }
       }
-      const baseTotal = subtotal - discount + ship.priceCents;
+      const baseTotal = subtotal - discount + includedShippingCents + ship.priceCents;
       // Order bump: valor fechado, somado depois de todos os descontos
       // do produto principal (quantidade, cupom e frete já estão no
       // baseTotal). Sem desconto Pix sobre o bump no pagamento único.
@@ -10505,8 +10573,13 @@ export const Actions = {
           feeCents,
           ownerProfitCents,
           quantity: args.quantity,
-          unitPriceCents: unitPrice,
-          subtotalCents: subtotal,
+          // Com frete incluso, subtotal/unitário guardados já trazem o
+          // frete dentro do preço e o frete aparece grátis no rastreio.
+          unitPriceCents:
+            includedShippingCents > 0
+              ? Math.round((subtotal + includedShippingCents) / args.quantity)
+              : unitPrice,
+          subtotalCents: subtotal + includedShippingCents,
           orderBumpCents,
           orderBumpTitle,
           shippingCents: ship.priceCents,
@@ -11458,6 +11531,8 @@ export const Actions = {
       body: z.string().trim().min(1).max(2000),
       titleEn: z.string().max(160).default(""),
       bodyEn: z.string().max(2500).default(""),
+      titleEs: z.string().max(160).default(""),
+      bodyEs: z.string().max(2500).default(""),
       photoUrl: z.string().max(2000).default(""),
       videoUrl: z.string().max(2000).default(""),
       verified: z.boolean().default(true),
@@ -11485,6 +11560,8 @@ export const Actions = {
         body: args.body,
         titleEn: args.titleEn,
         bodyEn: args.bodyEn,
+        titleEs: args.titleEs,
+        bodyEs: args.bodyEs,
         photoUrl: args.photoUrl,
         videoUrl: args.videoUrl,
         verified: args.verified ? 1 : 0,

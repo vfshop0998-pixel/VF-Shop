@@ -43,7 +43,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { api } from "./api";
-import { Footer, InstallAppButton, Logo, OfferTopBar, offerName, offerSubtitle, resolveMedia, useCountdown, type Settings } from "./lib";
+import { Footer, InstallAppButton, Logo, OfferTopBar, brushIntlIncludedCents, offerName, offerSubtitle, resolveMedia, useCountdown, type Settings } from "./lib";
 import { canInstallWithPrompt, isIOS, isStandaloneApp, promptInstall } from "./pwa";
 import { useLocale } from "./i18n";
 import { queueCoupon } from "./WelcomePopup";
@@ -116,14 +116,16 @@ function ProductCard({
 }) {
   const { t, money, locale, isIntl } = useLocale();
   const title = locale !== "pt" && p.titleEn ? p.titleEn : p.title;
+  const includedShippingCents = p.slug === "escova" ? brushIntlIncludedCents(settings, isIntl) : 0;
   const price =
-    isIntl && p.priceUsdCents > 0
+    (isIntl && p.priceUsdCents > 0
       ? Math.round(p.priceUsdCents * settings.usdRate)
-      : p.priceCents;
-  const compare =
+      : p.priceCents) + includedShippingCents;
+  const compareBase =
     isIntl && p.compareAtUsdCents > 0
       ? Math.round(p.compareAtUsdCents * settings.usdRate)
       : p.compareAtCents;
+  const compare = compareBase > 0 ? compareBase + includedShippingCents : compareBase;
   const discount =
     compare > price ? Math.round((1 - price / compare) * 100) : 0;
   const href =
@@ -1051,7 +1053,7 @@ function HeroCarousel({ settings, products, openSheet }: { settings: Settings; p
     if (varied.length >= 6) break;
   }
   const photoOf = (p?: CatalogProduct) => (p?.photo ? resolveMedia(p.photo) : "");
-  const priceOf = (p?: CatalogProduct) => (!p ? 0 : isIntl && p.priceUsdCents > 0 ? Math.round(p.priceUsdCents * settings.usdRate) : p.priceCents);
+  const priceOf = (p?: CatalogProduct) => (!p ? 0 : (isIntl && p.priceUsdCents > 0 ? Math.round(p.priceUsdCents * settings.usdRate) : p.priceCents) + (p.slug === "escova" ? brushIntlIncludedCents(settings, isIntl) : 0));
   const freeShipping = !isIntl && (settings.shippingOptions ?? []).some((o) => o.priceCents === 0);
 
   type Slide = {
@@ -1248,8 +1250,10 @@ function HeroCarousel({ settings, products, openSheet }: { settings: Settings; p
 function BigProductCard({ p, settings }: { p: CatalogProduct; settings: Settings }) {
   const { locale, money, isIntl } = useLocale();
   const title = locale !== "pt" && p.titleEn ? p.titleEn : p.title;
-  const price = isIntl && p.priceUsdCents > 0 ? Math.round(p.priceUsdCents * settings.usdRate) : p.priceCents;
-  const compare = isIntl && p.compareAtUsdCents > 0 ? Math.round(p.compareAtUsdCents * settings.usdRate) : p.compareAtCents;
+  const includedShippingCents = p.slug === "escova" ? brushIntlIncludedCents(settings, isIntl) : 0;
+  const price = (isIntl && p.priceUsdCents > 0 ? Math.round(p.priceUsdCents * settings.usdRate) : p.priceCents) + includedShippingCents;
+  const compareBase = isIntl && p.compareAtUsdCents > 0 ? Math.round(p.compareAtUsdCents * settings.usdRate) : p.compareAtCents;
+  const compare = compareBase > 0 ? compareBase + includedShippingCents : compareBase;
   const discount = compare > price ? Math.round((1 - price / compare) * 100) : 0;
   const href = p.slug === "escova" ? `#/escova${refSuffix()}` : `#/produto/${p.slug}${refSuffix()}`;
   return (
@@ -1298,8 +1302,10 @@ function CategoryBannerCard({ c }: { c: CatalogCategory }) {
 function FlashRow({ p, settings }: { p: CatalogProduct; settings: Settings }) {
   const { locale, money, isIntl } = useLocale();
   const title = locale !== "pt" && p.titleEn ? p.titleEn : p.title;
-  const price = isIntl && p.priceUsdCents > 0 ? Math.round(p.priceUsdCents * settings.usdRate) : p.priceCents;
-  const compare = isIntl && p.compareAtUsdCents > 0 ? Math.round(p.compareAtUsdCents * settings.usdRate) : p.compareAtCents;
+  const includedShippingCents = p.slug === "escova" ? brushIntlIncludedCents(settings, isIntl) : 0;
+  const price = (isIntl && p.priceUsdCents > 0 ? Math.round(p.priceUsdCents * settings.usdRate) : p.priceCents) + includedShippingCents;
+  const compareBase = isIntl && p.compareAtUsdCents > 0 ? Math.round(p.compareAtUsdCents * settings.usdRate) : p.compareAtCents;
+  const compare = compareBase > 0 ? compareBase + includedShippingCents : compareBase;
   const discount = compare > price ? Math.round((1 - price / compare) * 100) : 0;
   const href = p.slug === "escova" ? `#/escova${refSuffix()}` : `#/produto/${p.slug}${refSuffix()}`;
   return (

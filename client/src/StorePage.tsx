@@ -42,7 +42,7 @@ OfferTopBar,
 OfferRedStrip,
 type Review,
 type Settings,
-withNoTranslate, buyButtonLabel, buyButtonStyle, KitSelector, ColorSwatch } from "./lib";
+withNoTranslate, buyButtonLabel, buyButtonStyle, KitSelector, ColorSwatch, brushIntlIncludedCents, reviewTitleOf, reviewBodyOf } from "./lib";
 import { useLocale } from "./i18n";
 import { readBagDraft, readProductChoice, saveBagDraft, saveProductChoice } from "./draft";
 
@@ -157,6 +157,8 @@ const FALLBACK_STORIES: Review[] = [
     verified: true,
     titleEn: "Arrived exactly as described, well packaged",
     bodyEn: "The package arrived on time, nicely sealed. I opened it straight away and everything was there: the brush, the handle and the 9 brush heads. I've already tried it on my shower screen and it removed that slime I couldn't shift by hand. Highly recommend it!",
+    titleEs: "Llegó perfecto, bien embalado",
+    bodyEs: "El paquete llegó a tiempo, bien sellado. Lo abrí enseguida y estaba todo: el cepillo, el mango y los 9 cabezales. Ya lo probé en la mampara de la ducha y quitó esa suciedad verdosa que no lograba sacar a mano. ¡Lo recomiendo mucho!",
     createdAt: "2026-12-07T12:00:00.000Z",
   },
   {
@@ -170,6 +172,8 @@ const FALLBACK_STORIES: Review[] = [
     verified: true,
     titleEn: "Original product, complete box",
     bodyEn: "I bought it a bit suspicious, but the box came sealed with all the brush heads shown in the listing. The back of the box shows the uses and matches the product. Good power, I cleaned the kitchen grout effortlessly.",
+    titleEs: "Producto original, caja completa",
+    bodyEs: "Lo compré con un poco de desconfianza, pero la caja llegó sellada con todos los cabezales que se muestran en el anuncio. En la parte trasera de la caja aparecen los usos y coinciden con el producto. Tiene buena potencia, limpié las juntas de la cocina sin esfuerzo.",
     createdAt: "2026-12-04T12:00:00.000Z",
   },
   {
@@ -183,6 +187,8 @@ const FALLBACK_STORIES: Review[] = [
     verified: true,
     titleEn: "All 9 brush heads come in the box",
     bodyEn: "It came exactly like in the photo on the box: 9 different brush heads, including the polishing one and the pointed one for the little corners. I used the large round one on the bathroom tiles and they came up shining. Worth every penny.",
+    titleEs: "Los 9 cabezales vienen todos en la caja",
+    bodyEs: "Llegó exactamente como en la foto de la caja: 9 cabezales diferentes, incluido el de pulido y el puntiagudo para los rincones pequeños. Usé el redondo grande en los azulejos del baño y quedaron brillantes. Vale cada centavo.",
     createdAt: "2026-12-01T12:00:00.000Z",
   },
   {
@@ -196,6 +202,8 @@ const FALLBACK_STORIES: Review[] = [
     verified: true,
     titleEn: "Charges fast and the power is great",
     bodyEn: "The box says fast charging in 3 hours and maximum power of 25W, and it's true: I charged it in the morning and cleaned the whole house in the afternoon without it running out. The stove looked like new with the coarse fibre head.",
+    titleEs: "Se carga rápido y la potencia es excelente",
+    bodyEs: "La caja dice carga rápida en 3 horas y potencia máxima de 25 W, y es verdad: lo cargué por la mañana y limpié toda la casa por la tarde sin que se acabara la batería. La estufa quedó como nueva con el cabezal de fibra gruesa.",
     createdAt: "2026-11-28T12:00:00.000Z",
   },
   {
@@ -209,6 +217,8 @@ const FALLBACK_STORIES: Review[] = [
     verified: true,
     titleEn: "Very good, delivery took a little while",
     bodyEn: "The brush is strong and the heads are good quality, everything came organised in the box. I just thought delivery was a bit slow in my area, but the tracking worked and everything arrived fine. I'd buy it again.",
+    titleEs: "Muy bueno, la entrega tardó un poquito",
+    bodyEs: "El cepillo es fuerte y los cabezales son de buena calidad, todo llegó organizado en la caja. Solo me pareció que la entrega fue un poco lenta en mi zona, pero el seguimiento funcionó y todo llegó bien. Lo compraría de nuevo.",
     createdAt: "2026-11-25T12:00:00.000Z",
   },
   {
@@ -222,6 +232,8 @@ const FALLBACK_STORIES: Review[] = [
     verified: true,
     titleEn: "Made my cleaning so much easier",
     bodyEn: "I opened the box and straight away assembled it with the extended handle to clean the top of the shower screen without a ladder. The heads swap easily and the battery lasts a long time. My Saturday clean became much lighter work. Excellent product!",
+    titleEs: "Facilitó mi limpieza",
+    bodyEs: "Abrí la caja y enseguida lo armé con el mango extendido para limpiar la parte alta de la mampara de la ducha sin escalera. Los cabezales se cambian fácilmente y la batería dura mucho. Mi limpieza del sábado se volvió mucho más ligera. ¡Excelente producto!",
     createdAt: "2026-11-21T12:00:00.000Z",
   },
 ];
@@ -492,7 +504,7 @@ export function StoryBubble({
             <Stars value={current.rating} size={9} />
           </span>
           <span className="mt-0.5 line-clamp-1 block text-[11px] leading-snug text-[var(--dim)]">
-            {(locale !== "pt" && current.titleEn ? current.titleEn : current.title) || (locale !== "pt" && current.bodyEn ? current.bodyEn : current.body)}
+            {reviewTitleOf(current, locale) || reviewBodyOf(current, locale)}
           </span>
         </button>
       </div>
@@ -587,11 +599,11 @@ export function StoryBubble({
           </div>
           <div className="px-5 pb-safe pt-3">
             <Stars value={current.rating} size={16} />
-            {(locale !== "pt" && current.titleEn ? current.titleEn : current.title) && (
-              <p className="mt-1.5 font-display text-lg font-bold leading-snug text-white">{locale !== "pt" && current.titleEn ? current.titleEn : current.title}</p>
+            {reviewTitleOf(current, locale) && (
+              <p className="mt-1.5 font-display text-lg font-bold leading-snug text-white">{reviewTitleOf(current, locale)}</p>
             )}
             <p className="mt-1 max-h-32 overflow-y-auto whitespace-pre-wrap text-[15px] leading-relaxed text-white/85">
-              {locale !== "pt" && current.bodyEn ? current.bodyEn : current.body}
+              {reviewBodyOf(current, locale)}
             </p>
           </div>
         </div>
@@ -646,7 +658,7 @@ export function ReviewsSection({ reviews }: { reviews: Review[] }) {
   return (
     <section aria-label={t("reviews.sectionAria")} className="mx-auto max-w-3xl px-4">
       <h2 className="font-display text-2xl font-extrabold">{t("reviews.title")}</h2>
-      {locale !== "pt" && reviews.some((r) => !(r.bodyEn ?? "").trim()) && t("reviews.originalNote") ? (
+      {locale !== "pt" && reviews.some((r) => !(locale === "es" ? (r.bodyEs ?? r.bodyEn ?? "") : (r.bodyEn ?? "")).trim()) && t("reviews.originalNote") ? (
         <p className="mt-1 text-sm text-[var(--dim)]">{t("reviews.originalNote")}</p>
       ) : null}
       {total === 0 ? (
@@ -761,8 +773,8 @@ export function ReviewsSection({ reviews }: { reviews: Review[] }) {
                     <Stars value={r.rating} size={14} />
                   </span>
                 </div>
-                {(locale !== "pt" && r.titleEn ? r.titleEn : r.title) && <p className="mt-3 font-display font-bold">{locale !== "pt" && r.titleEn ? r.titleEn : r.title}</p>}
-                <p className="mt-1 whitespace-pre-wrap text-[15px] leading-relaxed">{locale !== "pt" && r.bodyEn ? r.bodyEn : r.body}</p>
+                {reviewTitleOf(r, locale) && <p className="mt-3 font-display font-bold">{reviewTitleOf(r, locale)}</p>}
+                <p className="mt-1 whitespace-pre-wrap text-[15px] leading-relaxed">{reviewBodyOf(r, locale)}</p>
                 {(reviewVideoOf(r.videoUrl) || photoList(r.photoUrl).length > 0) && (
                   <div className="mt-3 flex flex-wrap gap-2">
                     {(() => {
@@ -928,7 +940,7 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
           ? baseSettings.descriptionBlocksEs
           : baseSettings.descriptionBlocks,
   };
-  const reviews: Review[] = copy ? copy.importedReviews.map((r, i) => ({ id: i + 1, name: r.name || t("reviews.customerFallback"), rating: Math.min(5, Math.max(1, Math.round(r.rating) || 5)), title: r.title ?? "", body: r.body, titleEn: r.titleEn ?? "", bodyEn: r.bodyEn ?? "", photoUrl: r.photoUrl, videoUrl: r.videoUrl, verified: false, createdAt: r.date || "" })) : baseReviews;
+  const reviews: Review[] = copy ? copy.importedReviews.map((r, i) => ({ id: i + 1, name: r.name || t("reviews.customerFallback"), rating: Math.min(5, Math.max(1, Math.round(r.rating) || 5)), title: r.title ?? "", body: r.body, titleEn: r.titleEn ?? "", bodyEn: r.bodyEn ?? "", titleEs: r.titleEs ?? "", bodyEs: r.bodyEs ?? "", photoUrl: r.photoUrl, videoUrl: r.videoUrl, verified: false, createdAt: r.date || "" })) : baseReviews;
   const mainVideo = locale !== "pt" ? PRODUCT_VIDEO_EN : PRODUCT_VIDEO;
   const mainVideoPoster = locale !== "pt" ? PRODUCT_VIDEO_EN_POSTER : PRODUCT_VIDEO_POSTER;
   const copyVideoSrc = copy ? (copy.videoUrl === "asset:demo-video" ? mainVideo : copy.videoUrl ? resolveMedia(copy.videoUrl) : "") : mainVideo;
@@ -965,9 +977,14 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
     : settings.priceCents;
   const tiers = [...settings.quantityTiers].sort((a, b) => a.minQty - b.minQty);
   const tierPct = tierPercentFor(settings.quantityTiers, qty);
+  // Frete incluso na gringa (escova): um frete por pedido dentro do
+  // preço único; desconto de kit continua só sobre o produto, então
+  // o total é exatamente o de antes (produto com desconto + frete).
+  const includedShippingCents = brushIntlIncludedCents(settings, isIntl);
   const qtySubtotal = settings.priceCents * qty;
-  const qtyTotal = qtySubtotal - Math.round((qtySubtotal * tierPct) / 100);
-  const qtySavings = qtySubtotal - qtyTotal;
+  const productQtyTotal = qtySubtotal - Math.round((qtySubtotal * tierPct) / 100);
+  const qtyTotal = productQtyTotal + includedShippingCents;
+  const qtySavings = qtySubtotal - productQtyTotal;
   const effUnit = qty > 0 ? Math.round(qtyTotal / qty) : settings.priceCents;
   const pixTotal = settings.pixDiscountPercent > 0
     ? Math.round(qtyTotal * (1 - settings.pixDiscountPercent / 100))
@@ -975,10 +992,12 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
   // Preço grande acompanha o kit: 2/3 unidades mostram o preço por
   // unidade do kit, % OFF recalculado, Pix e parcelas sobre o total
   // do kit — o mesmo valor da sacola e do checkout.
-  const displayUnit = qty > 1 ? effUnit : settings.priceCents;
+  const displayUnit = qty > 1 ? effUnit : settings.priceCents + includedShippingCents;
+  const displayCompareCents =
+    settings.compareAtCents + (qty > 0 ? Math.round(includedShippingCents / qty) : 0);
   const displayDiscount =
-    settings.compareAtCents > displayUnit
-      ? Math.round((1 - displayUnit / settings.compareAtCents) * 100)
+    displayCompareCents > displayUnit
+      ? Math.round((1 - displayUnit / displayCompareCents) * 100)
       : 0;
   const activeTier = tiers.reduce(
     (acc, t) => (qty >= t.minQty && t.minQty >= acc.minQty ? t : acc),
@@ -1091,7 +1110,7 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
   return (
     <div className="relative min-h-screen pb-24">
       <div ref={topRef} aria-hidden="true" className="absolute left-0 top-0 h-6 w-px" />
-      <OfferTopBar settings={settings} />
+      <OfferTopBar settings={settings} intlFreeShipping={includedShippingCents > 0} />
       {/* Bolinha Stories flutuante (fixed): acompanha a rolagem */}
       <StoryBubble reviews={reviews} settings={settings} />
       <main className="mx-auto max-w-5xl">
@@ -1199,9 +1218,9 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
                 riscado pequeno, preço atual grande com o selo % OFF em
                 verde ao lado, Pix e parcelas logo abaixo, sem caixa. */}
             <div className="mt-3">
-              {settings.compareAtCents > displayUnit && (
+              {displayCompareCents > displayUnit && (
                 <p className="text-xs text-[var(--dim)]">
-                  {t("store.fromPrice")} <s>{money(settings.compareAtCents)}</s>
+                  {t("store.fromPrice")} <s>{money(displayCompareCents)}</s>
                   {qty > 1 ? t("store.perUnitSuffix") : ""}
                 </p>
               )}
@@ -1241,6 +1260,11 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
                       })}
                 </p>
               )}
+              {isIntl && includedShippingCents > 0 && (
+                <p className="mt-1 text-sm font-bold text-[#00a650]">
+                  {t("store.intlFreeShippingLine")}
+                </p>
+              )}
               {isIntl && (
                 <p className="mt-0.5 text-sm text-[var(--dim)]">
                   {t("product.paypalNote")}
@@ -1260,7 +1284,7 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
 
             {/* Entrega estimada automática: detecta a cidade do visitante
                 e mostra o prazo do frete padrão do Admin. */}
-            <DeliveryEstimate settings={settings} />
+            <DeliveryEstimate settings={settings} intlShippingIncluded={includedShippingCents > 0} />
 
             {copyVariations.length > 0 ? (
               <div className="mt-4 space-y-3">
@@ -1284,7 +1308,7 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
             ) : null}
 
             {/* Kits em quadradinhos estilo Velo, componente único. */}
-            <KitSelector tiers={tiers} unitPriceCents={settings.priceCents} activeMinQty={activeTier.minQty} onSelect={setQty} money={money} locale={locale} />
+            <KitSelector tiers={tiers} unitPriceCents={settings.priceCents} activeMinQty={activeTier.minQty} onSelect={setQty} money={money} locale={locale} includedShippingCents={includedShippingCents} />
 
             <div className="mt-4 grid grid-cols-2 gap-2.5">
               {highlights.map((h) => (
@@ -1355,7 +1379,7 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
             <ul className="mt-5 space-y-2 text-sm">
               <li className="flex items-center gap-2">
                 <Truck size={17} className="text-[var(--accent)]" />{" "}
-                {isIntl ? t("store.intlShippingLine") : t("store.freeShippingLine")}
+                {isIntl ? t(includedShippingCents > 0 ? "store.intlFreeShippingLine" : "store.intlShippingLine") : t("store.freeShippingLine")}
               </li>
               <li className="flex items-center gap-2">
                 <ShieldCheck size={17} className="text-[var(--accent)]" /> {t("store.protectedLine")}

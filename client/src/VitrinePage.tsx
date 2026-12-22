@@ -6,7 +6,7 @@ import { actionFields } from "./fields";
 import type { Actions } from "../../server/src/actions";
 
 const FIELDS = actionFields<typeof Actions>();
-import { Footer, Logo, fmtBRL, resolveMedia, type Settings } from "./lib";
+import { Footer, Logo, brushIntlIncludedCents, fmtBRL, resolveMedia, type Settings } from "./lib";
 import { formatMoney, translate, useLocale, type Locale } from "./i18n";
 
 function go(hash: string) {
@@ -325,9 +325,10 @@ export function VitrinePage({ settings }: { settings: Settings }) {
                   const dispTitle =
                     displayLocale !== "pt" && p.titleEn ? p.titleEn : p.title;
                   const dispPrice =
-                    market === "intl" && p.priceUsdCents > 0
+                    (market === "intl" && p.priceUsdCents > 0
                       ? Math.round(p.priceUsdCents * settings.usdRate)
-                      : p.salePriceCents;
+                      : p.salePriceCents) +
+                    (p.slug === "escova" ? brushIntlIncludedCents(settings, market === "intl") : 0);
                   return (
                     <article
                       key={p.slug}

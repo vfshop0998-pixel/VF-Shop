@@ -265,6 +265,8 @@ export function ProductPage({
         body: r.body,
         titleEn: r.titleEn ?? "",
         bodyEn: r.bodyEn ?? "",
+        titleEs: r.titleEs ?? "",
+        bodyEs: r.bodyEs ?? "",
         photoUrl: r.photoUrl,
         videoUrl: r.videoUrl,
         verified: false,

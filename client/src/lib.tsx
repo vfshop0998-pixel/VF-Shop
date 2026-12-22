@@ -147,6 +147,40 @@ export function reviewVideoOf(videoUrl: string): { src: string; poster: string }
 }
 
 /** Progressive quantity discount: the best (highest) percent whose minQty the quantity reaches. */
+/** Frete internacional embutido no preço da escova (Admin > Mercado
+ * Internacional, ligado por padrão desde 2026-12-22): fora do Brasil
+ * o cliente vê preço único + frete grátis, com o MESMO total de
+ * antes (preço + um frete por pedido). Retorna o valor do frete a
+ * embutir (centavos de real) ou 0 quando desligado/no Brasil. */
+export function brushIntlIncludedCents(
+  settings: { brushIntlShippingIncluded?: boolean; intlShippingCents: number },
+  isIntl: boolean,
+): number {
+  return isIntl && settings.brushIntlShippingIncluded !== false
+    ? settings.intlShippingCents
+    : 0;
+}
+
+/** Título/texto da avaliação no idioma do visitante: ES usa a
+ * tradução espanhola, EN a inglesa, PT o original. Sem tradução no
+ * idioma, cai para a outra tradução (nunca inventa texto). */
+export function reviewTitleOf(
+  r: { title: string; titleEn?: string; titleEs?: string },
+  locale: Locale,
+): string {
+  if (locale === "es") return r.titleEs || r.titleEn || r.title;
+  if (locale === "en") return r.titleEn || r.titleEs || r.title;
+  return r.title;
+}
+export function reviewBodyOf(
+  r: { body: string; bodyEn?: string; bodyEs?: string },
+  locale: Locale,
+): string {
+  if (locale === "es") return r.bodyEs || r.bodyEn || r.body;
+  if (locale === "en") return r.bodyEn || r.bodyEs || r.body;
+  return r.body;
+}
+
 export function tierPercentFor(
   tiers: ReadonlyArray<{ minQty: number; percent: number }>,
   qty: number,
@@ -211,6 +245,7 @@ export function KitSelector({
   onSelect,
   money,
   locale,
+  includedShippingCents = 0,
 }: {
   tiers: ReadonlyArray<{ minQty: number; percent: number }>;
   unitPriceCents: number;
@@ -218,6 +253,9 @@ export function KitSelector({
   onSelect: (minQty: number) => void;
   money: (cents: number) => string;
   locale: Locale;
+  /** Frete embutido uma vez por pedido (escova na gringa): entra no
+   * total do kit sem desconto de kit sobre ele. */
+  includedShippingCents?: number;
 }) {
   const shown = tiers.slice(0, 3);
   if (!shown.some((t) => t.percent > 0) || unitPriceCents <= 0) return null;
@@ -227,9 +265,10 @@ export function KitSelector({
       <p className="text-sm font-semibold">{translate(locale, "store.tierTitle")}</p>
       <div className="mt-2.5 grid grid-cols-3 items-stretch gap-2">
         {shown.map((t) => {
-          const unit = Math.round(unitPriceCents * (1 - t.percent / 100));
-          const total = unit * t.minQty;
-          const savings = unitPriceCents * t.minQty - total;
+          const productTotal = Math.round(unitPriceCents * t.minQty * (1 - t.percent / 100));
+          const total = productTotal + includedShippingCents;
+          const unit = Math.round(total / t.minQty);
+          const savings = unitPriceCents * t.minQty - productTotal;
           const selected = activeMinQty === t.minQty;
           const isBest = t.percent > 0 && t.percent === bestPercent && t.minQty > 1;
           return (
@@ -336,16 +375,28 @@ export function resolveMedia(content: string): string {
 const MEDIA_EN_BY_ASSET: Record<string, string> = {
   heads: "/media-en/heads-en.jpg",
   speeds: "/media-en/speeds-en.jpg",
-  battery: "/media-en/battery-en.jpg",
+  battery: "/media-en/battery-en-v2.jpg",
   sizes: "/media-en/sizes-en.jpg",
-  rotation: "/media-en/rotation-en.jpg",
+  rotation: "/media-en/rotation-en-v2.jpg",
   uses: "/media-en/uses-en.jpg",
-  specs: "/media-en/specs-en.jpg",
+  specs: "/media-en/specs-en-v2.jpg",
+};
+/** Galeria da escova em espanhol (2026-12-22): Espanha/hispânicos
+ * veem as imagens com texto ES servidas em /media-es/; inglês segue
+ * em /media-en/ e Brasil/Portugal nas imagens PT originais. */
+const MEDIA_ES_BY_ASSET: Record<string, string> = {
+  heads: "/media-es/heads-es.jpg",
+  speeds: "/media-es/speeds-es.jpg",
+  battery: "/media-es/battery-es.jpg",
+  sizes: "/media-es/sizes-es.jpg",
+  rotation: "/media-es/rotation-es.jpg",
+  uses: "/media-es/uses-es.jpg",
+  specs: "/media-es/specs-es.jpg",
 };
 export function resolveMediaLocale(content: string, locale: Locale): string {
   if (locale !== "pt" && content.startsWith("asset:")) {
-    const en = MEDIA_EN_BY_ASSET[content.slice(6)];
-    if (en) return en;
+    const localized = (locale === "es" ? MEDIA_ES_BY_ASSET : MEDIA_EN_BY_ASSET)[content.slice(6)];
+    if (localized) return localized;
   }
   return resolveMedia(content);
 }
@@ -813,15 +864,25 @@ export function withNoTranslate(text: string, token: string): ReactNode {
 
 /** Faixinha rolante do topo ("ledzinho"): itens editáveis no Admin
  *  (Configurações > Ofertas), nos três idiomas. */
-export function OfferMarquee({ settings }: { settings: Settings }) {
+export function OfferMarquee({ settings, intlFreeShipping = false }: { settings: Settings; intlFreeShipping?: boolean }) {
   const { t, locale, isIntl, money } = useLocale();
   if (settings.offer?.topBarEnabled !== true || settings.offer?.showMarquee === false) return null;
   const configured = offerMarqueeItems(settings, locale);
-  const items = configured.length > 0
+  const rawItems = configured.length > 0
     ? configured
     : [t("mq.1"), t("mq.2"), t("mq.3"), t("mq.4"),
        // Frete do ledzinho na moeda do visitante (US$/€), nunca fixo.
        isIntl ? t("mq.5intl", { price: money(settings.intlShippingCents) }) : t("mq.5")];
+  // Escova com frete incluso: o ledzinho anuncia frete grátis em vez
+  // do valor do frete separado (texto editável do Admin é trocado só
+  // nesta página; nas outras o frete separado continua valendo).
+  const items = isIntl && intlFreeShipping
+    ? rawItems.map((item) =>
+        /international delivery|entrega internacional|env[ií]o internacional/i.test(item)
+          ? t("mq.5free")
+          : item,
+      )
+    : rawItems;
   const row = (ariaHidden: boolean) => (
     <div aria-hidden={ariaHidden} className="flex shrink-0 items-center">
       {items.concat(items).map((item, i) => (
@@ -855,7 +916,7 @@ export function OfferMarquee({ settings }: { settings: Settings }) {
  * produto importado/clonado, cópia do afiliado, prévia do editor e
  * checkout. Interruptores do Admin são respeitados; padrão é ligado.
  */
-export function OfferTopBar({ settings, sticky = true }: { settings: Settings; sticky?: boolean }) {
+export function OfferTopBar({ settings, sticky = true, intlFreeShipping = false }: { settings: Settings; sticky?: boolean; intlFreeShipping?: boolean }) {
   const { t, locale } = useLocale();
   const countdown = useCountdown(settings);
   // Desligado por padrão (2026-12-18): só volta se o dono ligar no
@@ -863,7 +924,7 @@ export function OfferTopBar({ settings, sticky = true }: { settings: Settings; s
   if (settings.offer?.topBarEnabled !== true) return null;
   return (
     <>
-      <OfferMarquee settings={settings} />
+      <OfferMarquee settings={settings} intlFreeShipping={intlFreeShipping} />
       {settings.offer?.showOfferBar !== false && (
         <div className={`${sticky ? "sticky top-0 z-40 " : ""}bg-[#0e1b2c] pt-safe text-white`}>
           <p className="flex items-center justify-center gap-2 px-3 py-2 text-center text-sm font-semibold">
@@ -1667,7 +1728,7 @@ export async function detectDeliveryLocation(): Promise<DeliveryLocation | null>
   return null;
 }
 
-export function DeliveryEstimate({ settings }: { settings: Settings }) {
+export function DeliveryEstimate({ settings, intlShippingIncluded = false }: { settings: Settings; intlShippingIncluded?: boolean }) {
   const { t, isIntl, locale, money } = useLocale();
   const [loc, setLoc] = useState<DeliveryLocation | null>(null);
   const [done, setDone] = useState(false);
@@ -1731,11 +1792,13 @@ export function DeliveryEstimate({ settings }: { settings: Settings }) {
   // Título do frete: cidade detectada, ou genérico enquanto detecta
   // ou quando não dá para detectar com confiança.
   const freeTitle = isIntl
-    ? t("store.deliveryFreeIntl", {
-        price: money(settings.intlShippingCents),
-        min: minDays,
-        max: maxDays,
-      })
+    ? intlShippingIncluded
+      ? t("store.deliveryFreeIntlIncluded", { min: minDays, max: maxDays })
+      : t("store.deliveryFreeIntl", {
+          price: money(settings.intlShippingCents),
+          min: minDays,
+          max: maxDays,
+        })
     : !done || !loc
       ? t("store.deliveryFreeAll")
       : t("store.deliveryFreeTo", {
@@ -1769,7 +1832,7 @@ export function DeliveryEstimate({ settings }: { settings: Settings }) {
               <li className="flex items-center justify-between gap-2">
                 <span className="font-semibold">{t("checkout.intlShipping")}</span>
                 <span className="text-[var(--dim)]">
-                  {t("checkout.intlShippingEta")} · {money(settings.intlShippingCents)}
+                  {t("checkout.intlShippingEta")} · {intlShippingIncluded ? t("checkout.free") : money(settings.intlShippingCents)}
                 </span>
               </li>
             ) : (

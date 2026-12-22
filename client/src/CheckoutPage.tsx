@@ -34,6 +34,7 @@ tierPercentFor,
 type Settings,
 withNoTranslate,
 KitSelector,
+brushIntlIncludedCents,
 } from "./lib";
 import { useLocale } from "./i18n";
 import { takeWelcomeCoupon } from "./WelcomePopup";
@@ -723,6 +724,13 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
   // Split payment: only Pix and credit card (Pix + card, Pix + Pix,
   // or card + card). Boleto está desativado também no pagamento único.
   const splitMethods: Method[] = isIntl ? availableMethods : ["pix", "cartao"];
+  // Escova na gringa com frete incluso (Admin > Mercado
+  // Internacional): preço único e frete grátis aqui, mesmo total de
+  // antes. Outros produtos internacionais seguem com frete separado.
+  const isBrushCheckout = !productSlug || productSlug === "escova";
+  const includedShippingCents = isBrushCheckout
+    ? brushIntlIncludedCents(settings, isIntl)
+    : 0;
   // International shipping is a single option, priced in the Admin
   // (Mercado Internacional) and charged in USD via PayPal.
   const shippingOptions = isIntl
@@ -730,7 +738,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
         {
           id: "internacional",
           name: tr("checkout.intlShipping"),
-          priceCents: settings.intlShippingCents,
+          priceCents: includedShippingCents > 0 ? 0 : settings.intlShippingCents,
           eta: tr("checkout.intlShippingEta"),
         },
       ]
@@ -860,7 +868,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
   const bumpCents =
     (bumpActive && bumpChecked ? bump.priceCents : 0) +
     selectedBumps.reduce((acc, p) => acc + bumpPriceOf(p), 0);
-  const totalBeforePix = subtotal - tierDiscount - discount + shipCents + bumpCents;
+  const totalBeforePix = subtotal - tierDiscount - discount + includedShippingCents + shipCents + bumpCents;
   const tiers = [...effTiers].sort((a, b) => a.minQty - b.minQty);
   const activeTier = tiers.reduce(
     (acc, t) => (qty >= t.minQty && t.minQty >= acc.minQty ? t : acc),
@@ -893,7 +901,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
   // Total savings vs. the plain subtotal: quantity tier + coupon + Pix.
   const pixSavings = totalBeforePix - finalTotal;
   const totalSaved = tierDiscount + discount + pixSavings;
-  const totalSavedPct = subtotal > 0 ? Math.round((totalSaved / subtotal) * 100) : 0;
+  const totalSavedPct = subtotal + includedShippingCents > 0 ? Math.round((totalSaved / (subtotal + includedShippingCents)) * 100) : 0;
   // Economia real deste pedido para o aviso de saída: preço "de" do
   // produto x quantidade menos o que o cliente paga pelo produto
   // (já com desconto por quantidade, cupom e Pix), nunca número
@@ -902,7 +910,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
   const exitSavings = Math.max(
     0,
     totalSaved,
-    settings.compareAtCents * qty - productPaid,
+    settings.compareAtCents * qty + includedShippingCents - productPaid,
   );
 
   // Salva o rascunho a cada mudança (com pequena espera para não
@@ -1318,7 +1326,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
   return (
     <div className="min-h-screen">
       {/* Ledzinho + oferta com cronômetro, igual a todas as páginas de venda */}
-      <OfferTopBar settings={settings} sticky={false} />
+      <OfferTopBar settings={settings} sticky={false} intlFreeShipping={includedShippingCents > 0} />
 
       {/* Logo + steps */}
       <header className="border-b border-[var(--border)] bg-[var(--surface)]">
@@ -1418,7 +1426,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
                       {chosenVariations.map((v) => `${v.name}: ${v.option}`).join(" · ")}
                     </p>
                   )}
-                  <p className="mt-0.5 text-sm text-[var(--dim)]">{tr("checkout.perUnitShort", { v: money(unitPrice) })}</p>
+                  <p className="mt-0.5 text-sm text-[var(--dim)]">{tr("checkout.perUnitShort", { v: money(includedShippingCents > 0 ? Math.round((subtotal - tierDiscount + includedShippingCents) / qty) : unitPrice) })}</p>
                 </div>
                 <div className="flex shrink-0 items-center self-start rounded-full border border-[var(--border)]">
                   <button
@@ -1442,7 +1450,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
               </div>
 
               {/* Kits em quadradinhos estilo Velo, componente único. */}
-              <KitSelector tiers={tiers} unitPriceCents={settings.priceCents} activeMinQty={activeTier.minQty} onSelect={setQty} money={money} locale={locale} />
+              <KitSelector tiers={tiers} unitPriceCents={unitPrice} activeMinQty={activeTier.minQty} onSelect={setQty} money={money} locale={locale} includedShippingCents={includedShippingCents} />
 
               <div className="mt-4 flex gap-2">
                 <label htmlFor="coupon" className="sr-only">{tr("checkout.couponLabel")}</label>
@@ -1515,7 +1523,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
               <dl className="mt-4 space-y-1.5 text-sm">
                 <div className="flex justify-between">
                   <dt className="text-[var(--dim)]">{tr("checkout.subtotal")}</dt>
-                  <dd className="font-semibold">{money(subtotal)}</dd>
+                  <dd className="font-semibold">{money(subtotal + includedShippingCents)}</dd>
                 </div>
                 {bumpActive && bumpChecked && (
                   <div className="flex justify-between">

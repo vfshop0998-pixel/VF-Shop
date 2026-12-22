@@ -2042,6 +2042,13 @@ function SettingsForm({ pin, initial }: { pin: string; initial: AdminSettings })
             <input {...FIELDS.updateSettings.settings.intlShippingCents} id="s-intlship" type="number" step="0.01" value={s.intlShippingCents / 100} onChange={(e) => set("intlShippingCents", Math.round(Number(e.target.value) * 100))} className={`${inputCls} max-w-[220px]`} />
           </div>
           <div>
+            <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm font-semibold">
+              <input type="checkbox" checked={s.brushIntlShippingIncluded !== false} onChange={(e) => set("brushIntlShippingIncluded", e.target.checked)} className="h-5 w-5 accent-[#0b7ab8]" />
+              {t("admin.brushIntlShippingIncluded")}
+            </label>
+            <p className="mt-1 text-xs text-[var(--dim)]">{t("admin.brushIntlShippingIncludedNote")}</p>
+          </div>
+          <div>
             <label htmlFor="s-defaultlocale" className={labelCls}>{t("admin.defaultLocale")}</label>
             <select id="s-defaultlocale" value={s.defaultLocale} onChange={(e) => set("defaultLocale", e.target.value as "pt" | "en" | "es")} className={`${inputCls} max-w-[260px]`}>
               <option value="pt">Português · R$</option>
@@ -2603,6 +2610,8 @@ function ReviewsManager({ pin }: { pin: string }) {
   const [body, setBody] = useState("");
   const [titleEn, setTitleEn] = useState("");
   const [bodyEn, setBodyEn] = useState("");
+  const [titleEs, setTitleEs] = useState("");
+  const [bodyEs, setBodyEs] = useState("");
   const [photoUrl, setPhotoUrl] = useState("");
   const [videoUrl, setVideoUrl] = useState("");
   const [verified, setVerified] = useState(true);
@@ -2617,6 +2626,8 @@ function ReviewsManager({ pin }: { pin: string }) {
     setBody("");
     setTitleEn("");
     setBodyEn("");
+    setTitleEs("");
+    setBodyEs("");
     setPhotoUrl("");
     setVideoUrl("");
     setVerified(true);
@@ -2626,8 +2637,8 @@ function ReviewsManager({ pin }: { pin: string }) {
   const upsert = useMutation({
     mutationFn: async () =>
       editingId
-        ? await api.upsertReview({ pin, id: editingId, name, rating, title, body, titleEn, bodyEn, photoUrl, videoUrl, verified, createdAt })
-        : await api.upsertReview({ pin, name, rating, title, body, titleEn, bodyEn, photoUrl, videoUrl, verified, createdAt }),
+        ? await api.upsertReview({ pin, id: editingId, name, rating, title, body, titleEn, bodyEn, titleEs, bodyEs, photoUrl, videoUrl, verified, createdAt })
+        : await api.upsertReview({ pin, name, rating, title, body, titleEn, bodyEn, titleEs, bodyEs, photoUrl, videoUrl, verified, createdAt }),
     onSuccess: () => {
       setMsg("Avaliação salva.");
       reset();
@@ -2680,6 +2691,14 @@ function ReviewsManager({ pin }: { pin: string }) {
       <div className="mt-4">
         <label htmlFor="r-body-en" className={labelCls}>Texto em inglês (tradução da avaliação)</label>
         <textarea id="r-body-en" value={bodyEn} onChange={(e) => setBodyEn(e.target.value)} rows={3} className={inputCls} />
+      </div>
+      <div className="mt-4">
+        <label htmlFor="r-title-es" className={labelCls}>Título em espanhol (visitante em espanhol vê este; original em português fica guardado)</label>
+        <input id="r-title-es" value={titleEs} onChange={(e) => setTitleEs(e.target.value)} className={inputCls} />
+      </div>
+      <div className="mt-4">
+        <label htmlFor="r-body-es" className={labelCls}>Texto em espanhol (tradução da avaliação)</label>
+        <textarea id="r-body-es" value={bodyEs} onChange={(e) => setBodyEs(e.target.value)} rows={3} className={inputCls} />
       </div>
       <div className="mt-4">
         <span className={labelCls}>Fotos da avaliação (opcional — envie da galeria ou cole o link; várias fotos do mesmo lugar ficam juntas nesta avaliação)</span>
@@ -2771,6 +2790,8 @@ function ReviewsManager({ pin }: { pin: string }) {
                 setBody(r.body);
                 setTitleEn(r.titleEn ?? "");
                 setBodyEn(r.bodyEn ?? "");
+                setTitleEs(r.titleEs ?? "");
+                setBodyEs(r.bodyEs ?? "");
                 setPhotoUrl(r.photoUrl);
                 setVideoUrl(r.videoUrl);
                 setVerified(r.verified);
@@ -4840,7 +4861,7 @@ function CatalogRowEditor({ pin, product, index, total }: { pin: string; product
       : String(product.commissionValue ?? 0),
   );
   const [importedReviews, setImportedReviews] = useState<
-    { name: string; rating: number; body: string; photoUrl: string; videoUrl: string; date: string }[]
+    { name: string; rating: number; title?: string; body: string; titleEn?: string; bodyEn?: string; titleEs?: string; bodyEs?: string; photoUrl: string; videoUrl: string; date: string }[]
   >(product.importedReviews ?? []);
   // O mesmo produto pode aparecer nas duas seções da vitrine (mercado
   // "both"): quando a lista recarrega depois de um salvamento, o
@@ -5434,6 +5455,11 @@ function CatalogRowEditor({ pin, product, index, total }: { pin: string; product
                     </button>
                   </div>
                   <textarea value={r.body} onChange={(e) => setImportedReviews(importedReviews.map((x, j) => (j === i ? { ...x, body: e.target.value } : x)))} rows={2} placeholder="Comentário do cliente" className={`${inputCls} mt-2`} />
+                  <input value={r.title ?? ""} onChange={(e) => setImportedReviews(importedReviews.map((x, j) => (j === i ? { ...x, title: e.target.value } : x)))} placeholder="Título da avaliação (opcional)" className={`${inputCls} mt-2`} />
+                  <input value={r.titleEn ?? ""} onChange={(e) => setImportedReviews(importedReviews.map((x, j) => (j === i ? { ...x, titleEn: e.target.value } : x)))} placeholder="Título em inglês (tradução)" className={`${inputCls} mt-2`} />
+                  <textarea value={r.bodyEn ?? ""} onChange={(e) => setImportedReviews(importedReviews.map((x, j) => (j === i ? { ...x, bodyEn: e.target.value } : x)))} rows={2} placeholder="Comentário em inglês (tradução da avaliação real)" className={`${inputCls} mt-2`} />
+                  <input value={r.titleEs ?? ""} onChange={(e) => setImportedReviews(importedReviews.map((x, j) => (j === i ? { ...x, titleEs: e.target.value } : x)))} placeholder="Título em espanhol (tradução)" className={`${inputCls} mt-2`} />
+                  <textarea value={r.bodyEs ?? ""} onChange={(e) => setImportedReviews(importedReviews.map((x, j) => (j === i ? { ...x, bodyEs: e.target.value } : x)))} rows={2} placeholder="Comentário em espanhol (tradução da avaliação real)" className={`${inputCls} mt-2`} />
                   <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
                     <div>
                       <span className="text-xs font-bold text-[var(--dim)]">Foto</span>

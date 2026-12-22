@@ -53,7 +53,12 @@ export type VisualVariation = {
 export type VisualReview = {
   name: string;
   rating: number;
+  title?: string;
   body: string;
+  titleEn?: string;
+  bodyEn?: string;
+  titleEs?: string;
+  bodyEs?: string;
   photoUrl: string;
   videoUrl: string;
   date: string;
@@ -2551,6 +2556,13 @@ function ReviewsPanel({
               <Trash2 size={15} />
             </button>
           </div>
+          <input
+            value={r.title ?? ""}
+            onChange={(e) => onChange(reviews.map((x, j) => (j === i ? { ...x, title: e.target.value } : x)))}
+            placeholder="Título da avaliação (opcional)"
+            aria-label="Título da avaliação"
+            className={`${inputCls} mt-2`}
+          />
           <textarea
             value={r.body}
             onChange={(e) =>
@@ -2563,6 +2575,36 @@ function ReviewsPanel({
             rows={2}
             placeholder="Comentário do cliente"
             aria-label="Comentário do cliente"
+            className={`${inputCls} mt-2`}
+          />
+          <input
+            value={r.titleEn ?? ""}
+            onChange={(e) => onChange(reviews.map((x, j) => (j === i ? { ...x, titleEn: e.target.value } : x)))}
+            placeholder="Título em inglês (tradução)"
+            aria-label="Título da avaliação em inglês"
+            className={`${inputCls} mt-2`}
+          />
+          <textarea
+            value={r.bodyEn ?? ""}
+            onChange={(e) => onChange(reviews.map((x, j) => (j === i ? { ...x, bodyEn: e.target.value } : x)))}
+            rows={2}
+            placeholder="Comentário em inglês (tradução da avaliação real)"
+            aria-label="Comentário da avaliação em inglês"
+            className={`${inputCls} mt-2`}
+          />
+          <input
+            value={r.titleEs ?? ""}
+            onChange={(e) => onChange(reviews.map((x, j) => (j === i ? { ...x, titleEs: e.target.value } : x)))}
+            placeholder="Título em espanhol (tradução)"
+            aria-label="Título da avaliação em espanhol"
+            className={`${inputCls} mt-2`}
+          />
+          <textarea
+            value={r.bodyEs ?? ""}
+            onChange={(e) => onChange(reviews.map((x, j) => (j === i ? { ...x, bodyEs: e.target.value } : x)))}
+            rows={2}
+            placeholder="Comentário em espanhol (tradução da avaliação real)"
+            aria-label="Comentário da avaliação em espanhol"
             className={`${inputCls} mt-2`}
           />
           <div className="mt-3 space-y-3">

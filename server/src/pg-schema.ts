@@ -72,6 +72,8 @@ CREATE TABLE IF NOT EXISTS orders (
 -- Order bump do checkout (valor + título do produto extra).
 ALTER TABLE reviews ADD COLUMN IF NOT EXISTS title_en text NOT NULL DEFAULT '';
 ALTER TABLE reviews ADD COLUMN IF NOT EXISTS body_en text NOT NULL DEFAULT '';
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS title_es text NOT NULL DEFAULT '';
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS body_es text NOT NULL DEFAULT '';
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS order_bump_cents integer NOT NULL DEFAULT 0;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS order_bump_title text NOT NULL DEFAULT '';
 -- Mercado/idioma/moeda da compra (valores do pedido na moeda do cliente).

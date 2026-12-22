@@ -696,6 +696,9 @@ export const FIELDS = {
         "min": 0,
         "max": 100000000
       },
+      "brushIntlShippingIncluded": {
+        "name": "brushIntlShippingIncluded"
+      },
       "whatsapp": {
         "name": "whatsapp",
         "maxLength": 30
@@ -1381,6 +1384,14 @@ export const FIELDS = {
       "name": "bodyEn",
       "maxLength": 2500
     },
+    "titleEs": {
+      "name": "titleEs",
+      "maxLength": 160
+    },
+    "bodyEs": {
+      "name": "bodyEs",
+      "maxLength": 2500
+    },
     "photoUrl": {
       "name": "photoUrl",
       "maxLength": 2000
@@ -2005,6 +2016,12 @@ export const FIELDS = {
       "bodyEn": {
         "name": "bodyEn"
       },
+      "titleEs": {
+        "name": "titleEs"
+      },
+      "bodyEs": {
+        "name": "bodyEs"
+      },
       "photoUrl": {
         "name": "photoUrl"
       },
@@ -2330,6 +2347,12 @@ export const FIELDS = {
       },
       "bodyEn": {
         "name": "bodyEn"
+      },
+      "titleEs": {
+        "name": "titleEs"
+      },
+      "bodyEs": {
+        "name": "bodyEs"
       },
       "photoUrl": {
         "name": "photoUrl"
@@ -2750,6 +2773,12 @@ export const FIELDS = {
       "bodyEn": {
         "name": "bodyEn"
       },
+      "titleEs": {
+        "name": "titleEs"
+      },
+      "bodyEs": {
+        "name": "bodyEs"
+      },
       "photoUrl": {
         "name": "photoUrl"
       },
@@ -2852,6 +2881,12 @@ export const FIELDS = {
       },
       "bodyEn": {
         "name": "bodyEn"
+      },
+      "titleEs": {
+        "name": "titleEs"
+      },
+      "bodyEs": {
+        "name": "bodyEs"
       },
       "photoUrl": {
         "name": "photoUrl"
@@ -3235,6 +3270,12 @@ export const FIELDS = {
       },
       "bodyEn": {
         "name": "bodyEn"
+      },
+      "titleEs": {
+        "name": "titleEs"
+      },
+      "bodyEs": {
+        "name": "bodyEs"
       },
       "photoUrl": {
         "name": "photoUrl"

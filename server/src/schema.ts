@@ -48,6 +48,10 @@ export const reviews = pgTable("reviews", {
   // que nunca é alterado. Visitante EN/ES vê a tradução; PT vê o original.
   titleEn: text("title_en").notNull().default(""),
   bodyEn: text("body_en").notNull().default(""),
+  // Tradução ES da avaliação (2026-12-22): visitante em espanhol vê
+  // esta; EN vê a de cima; PT vê o original. Nome/nota/data intactos.
+  titleEs: text("title_es").notNull().default(""),
+  bodyEs: text("body_es").notNull().default(""),
   photoUrl: text("photo_url").notNull().default(""),
   videoUrl: text("video_url").notNull().default(""),
   verified: integer("verified").notNull().default(1),
