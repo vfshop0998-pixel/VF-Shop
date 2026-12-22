@@ -2656,6 +2656,7 @@ async function notifySalePush(
       if (result.ok) sent++;
       else {
         failed++;
+        console.error("[push] envio recusado, status", result.status);
         if (result.gone) {
           await db
             .delete(schema.pushSubscriptions)
@@ -2701,7 +2702,7 @@ function salePushPayload(
       title: "VF Shop — teste",
       body: "Notificações ativadas neste aparelho.",
       url: "/#/admin",
-      tag: "vf-shop-teste",
+      tag: `vf-shop-teste-${Date.now()}`,
       sound: "cash-register",
     };
   }
@@ -2739,7 +2740,7 @@ function affiliateSalePushPayload(
       title: "VF Shop — teste",
       body: "Notificações das suas vendas ativadas neste aparelho.",
       url: "/#/afiliado",
-      tag: "vf-shop-afiliado-teste",
+      tag: `vf-shop-afiliado-teste-${Date.now()}`,
       sound: "cash-register",
     };
   }
@@ -11504,10 +11505,14 @@ export const Actions = {
   getPushStatus: defineAction({
     description:
       "Status das notificações push de vendas no Admin (PIN required): devolve só a chave pública VAPID e quantos aparelhos estão inscritos. A chave privada nunca sai do servidor.",
-    request: z.object({ pin: z.string().min(1).max(40) }),
+    request: z.object({
+      pin: z.string().min(1).max(40),
+      endpoint: z.string().max(2000).default(""),
+    }),
     response: z.object({
       publicKey: z.string(),
       subscriptions: z.number(),
+      registered: z.boolean(),
     }),
     async handler(ctx, args) {
       const s = await loadSettings(ctx);
@@ -11515,10 +11520,16 @@ export const Actions = {
       const keys = await ensureVapidKeys(ctx);
       const db = ctx.db<typeof schema>();
       const subs = await db
-        .select({ id: schema.pushSubscriptions.id })
+        .select({ endpoint: schema.pushSubscriptions.endpoint })
         .from(schema.pushSubscriptions)
         .where(eq(schema.pushSubscriptions.affiliateCode, ""));
-      return { publicKey: keys.publicKey, subscriptions: subs.length };
+      return {
+        publicKey: keys.publicKey,
+        subscriptions: subs.length,
+        // Este aparelho só está "recebendo" se o endereço dele estiver
+        // gravado aqui; inscrição só no navegador não recebe nada.
+        registered: !!args.endpoint && subs.some((x) => x.endpoint === args.endpoint),
+      };
     },
   }),
 
@@ -11611,10 +11622,14 @@ export const Actions = {
   getAffiliatePushStatus: defineAction({
     description:
       "Status das notificações de venda do afiliado aprovado: chave pública VAPID e quantos aparelhos dele estão inscritos. Pendente não ativa.",
-    request: z.object({ code: z.string().trim().min(2).max(40) }),
+    request: z.object({
+      code: z.string().trim().min(2).max(40),
+      endpoint: z.string().max(2000).default(""),
+    }),
     response: z.object({
       publicKey: z.string(),
       subscriptions: z.number(),
+      registered: z.boolean(),
     }),
     async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
@@ -11630,10 +11645,14 @@ export const Actions = {
       }
       const keys = await ensureVapidKeys(ctx);
       const subs = await db
-        .select({ id: schema.pushSubscriptions.id })
+        .select({ endpoint: schema.pushSubscriptions.endpoint })
         .from(schema.pushSubscriptions)
         .where(eq(schema.pushSubscriptions.affiliateCode, code));
-      return { publicKey: keys.publicKey, subscriptions: subs.length };
+      return {
+        publicKey: keys.publicKey,
+        subscriptions: subs.length,
+        registered: !!args.endpoint && subs.some((x) => x.endpoint === args.endpoint),
+      };
     },
   }),
 

@@ -294,12 +294,30 @@ export async function subscribeToPush(
     );
   }
   const reg = await navigator.serviceWorker.ready;
-  const existing = await reg.pushManager.getSubscription();
+  const wantedKey = urlBase64ToUint8Array(publicKey);
+  let existing = await reg.pushManager.getSubscription();
+  if (existing) {
+    // Inscrição criada com outra chave VAPID (chave trocada/regenerada
+    // no servidor) nunca recebe push do servidor atual: o serviço de
+    // push recusa em silêncio para o cliente. Nesse caso, cancela a
+    // inscrição velha e cria outra com a chave certa.
+    const currentKey = existing.options?.applicationServerKey
+      ? new Uint8Array(existing.options.applicationServerKey as ArrayBuffer)
+      : null;
+    const sameKey =
+      currentKey !== null &&
+      currentKey.length === wantedKey.length &&
+      currentKey.every((byte, i) => byte === wantedKey[i]);
+    if (!sameKey) {
+      await existing.unsubscribe().catch(() => false);
+      existing = null;
+    }
+  }
   const sub =
     existing ??
     (await reg.pushManager.subscribe({
       userVisibleOnly: true,
-      applicationServerKey: urlBase64ToUint8Array(publicKey) as BufferSource,
+      applicationServerKey: wantedKey as BufferSource,
     }));
   const json = subscriptionJson(sub);
   if (!json) throw new Error("Não foi possível criar a inscrição neste aparelho.");

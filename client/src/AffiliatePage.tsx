@@ -1778,25 +1778,33 @@ function AffiliatePushPanel({ code }: { code: string }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [thisDevice, setThisDevice] = useState<boolean | null>(null);
+  const [deviceEndpoint, setDeviceEndpoint] = useState("");
   const status = useQuery({
-    queryKey: ["affiliate-push-status", code],
-    queryFn: () => api.getAffiliatePushStatus({ code }),
+    queryKey: ["affiliate-push-status", code, deviceEndpoint],
+    queryFn: () => api.getAffiliatePushStatus({ code, endpoint: deviceEndpoint }),
   });
   useEffect(() => {
     let alive = true;
     currentPushSubscription()
-      .then((sub) => alive && setThisDevice(!!sub))
+      .then((sub) => {
+        if (!alive) return;
+        setDeviceEndpoint(sub?.endpoint ?? "");
+        if (!sub) setThisDevice(false);
+      })
       .catch(() => alive && setThisDevice(false));
     return () => {
       alive = false;
     };
   }, []);
+  useEffect(() => {
+    if (status.data && deviceEndpoint) setThisDevice(status.data.registered);
+  }, [status.data, deviceEndpoint]);
   const refresh = () =>
     queryClient.invalidateQueries({ queryKey: ["affiliate-push-status", code] });
   const activate = async () => {
     setBusy(true); setMsg(""); setError("");
     try {
-      const { publicKey } = status.data ?? (await api.getAffiliatePushStatus({ code }));
+      const { publicKey } = status.data ?? (await api.getAffiliatePushStatus({ code, endpoint: deviceEndpoint }));
       const sub = await subscribeToPush(publicKey);
       await api.subscribeAffiliatePush({
         code,
@@ -1805,6 +1813,7 @@ function AffiliatePushPanel({ code }: { code: string }) {
         auth: sub.auth,
         userAgent: navigator.userAgent,
       });
+      setDeviceEndpoint(sub.endpoint);
       setThisDevice(true);
       setMsg("Notificações das suas vendas ativadas neste aparelho. Manda um teste para conferir.");
       refresh();
@@ -1838,7 +1847,9 @@ function AffiliatePushPanel({ code }: { code: string }) {
       const r = await api.sendAffiliateTestPush({ code });
       setMsg(r.sent > 0
         ? `Teste enviado para ${r.sent} aparelho(s). ${heard ? "Som da caixa tocado neste aparelho." : "Notificação enviada, mas o som foi bloqueado neste aparelho: toque em Ouvir som da caixa."}`
-        : "Nenhum aparelho recebeu. Ative as notificações neste aparelho primeiro.");
+        : r.failed > 0
+          ? "O envio foi recusado para os aparelhos inscritos. Toque em Desativar, depois em Ativar de novo neste aparelho, e mande outro teste."
+          : "Nenhum aparelho recebeu. Ative as notificações neste aparelho primeiro.");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Falha ao enviar o teste.");
     } finally { setBusy(false); }
@@ -1874,7 +1885,9 @@ function AffiliatePushPanel({ code }: { code: string }) {
       <p className="mt-3 text-sm text-[var(--dim)]">
         {thisDevice
           ? "Este aparelho está recebendo os avisos das suas vendas."
-          : "Este aparelho ainda não está recebendo os avisos das suas vendas."}
+          : deviceEndpoint
+            ? "Este aparelho tem inscrição no navegador, mas ela não está gravada na loja. Toque em ativar para regravar e voltar a receber."
+            : "Este aparelho ainda não está recebendo os avisos das suas vendas."}
         {status.data ? ` Aparelhos inscritos: ${status.data.subscriptions}.` : ""}
       </p>
       {msg && <p className="mt-2 text-sm font-semibold text-emerald-700">{msg}</p>}

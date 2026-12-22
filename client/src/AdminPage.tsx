@@ -2811,19 +2811,29 @@ function PushNotificationsPanel({ pin }: { pin: string }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [thisDevice, setThisDevice] = useState<boolean | null>(null);
+  const [deviceEndpoint, setDeviceEndpoint] = useState("");
   const status = useQuery({
-    queryKey: ["admin-push-status", pin],
-    queryFn: () => api.getPushStatus({ pin }),
+    queryKey: ["admin-push-status", pin, deviceEndpoint],
+    queryFn: () => api.getPushStatus({ pin, endpoint: deviceEndpoint }),
   });
   useEffect(() => {
     let alive = true;
     currentPushSubscription()
-      .then((sub) => alive && setThisDevice(!!sub))
+      .then((sub) => {
+        if (!alive) return;
+        setDeviceEndpoint(sub?.endpoint ?? "");
+        // Só conta como ativo se o servidor tiver este aparelho
+        // gravado; inscrição só no navegador não recebe aviso.
+        if (!sub) setThisDevice(false);
+      })
       .catch(() => alive && setThisDevice(false));
     return () => {
       alive = false;
     };
   }, []);
+  useEffect(() => {
+    if (status.data && deviceEndpoint) setThisDevice(status.data.registered);
+  }, [status.data, deviceEndpoint]);
   const refresh = () =>
     queryClient.invalidateQueries({ queryKey: ["admin-push-status", pin] });
 
@@ -2832,7 +2842,7 @@ function PushNotificationsPanel({ pin }: { pin: string }) {
     setMsg("");
     setError("");
     try {
-      const { publicKey } = status.data ?? (await api.getPushStatus({ pin }));
+      const { publicKey } = status.data ?? (await api.getPushStatus({ pin, endpoint: deviceEndpoint }));
       const sub = await subscribeToPush(publicKey);
       await api.subscribePush({
         pin,
@@ -2841,6 +2851,7 @@ function PushNotificationsPanel({ pin }: { pin: string }) {
         auth: sub.auth,
         userAgent: navigator.userAgent,
       });
+      setDeviceEndpoint(sub.endpoint);
       setThisDevice(true);
       setMsg("Notificações de vendas ativadas neste aparelho. Manda um teste para conferir.");
       refresh();
@@ -2887,7 +2898,9 @@ function PushNotificationsPanel({ pin }: { pin: string }) {
       setMsg(
         r.sent > 0
           ? `Teste enviado para ${r.sent} aparelho(s). ${heard ? "Som da caixa tocado neste aparelho." : "Notificação enviada, mas o som foi bloqueado neste aparelho: toque em Ouvir som da caixa."}`
-          : "Nenhum aparelho recebeu. Ative as notificações neste aparelho primeiro.",
+          : r.failed > 0
+            ? "O envio foi recusado para os aparelhos inscritos. Toque em Desativar, depois em Ativar de novo neste aparelho, e mande outro teste."
+            : "Nenhum aparelho recebeu. Ative as notificações neste aparelho primeiro.",
       );
     } catch (e) {
       setError(e instanceof Error ? e.message : "Falha ao enviar o teste.");
@@ -2924,7 +2937,9 @@ function PushNotificationsPanel({ pin }: { pin: string }) {
       <p className="mt-3 text-sm text-[var(--dim)]">
         {thisDevice
           ? "Este aparelho está recebendo os avisos de venda."
-          : "Este aparelho ainda não está recebendo os avisos de venda."}
+          : deviceEndpoint
+            ? "Este aparelho tem inscrição no navegador, mas ela não está gravada na loja. Toque em ativar para regravar e voltar a receber."
+            : "Este aparelho ainda não está recebendo os avisos de venda."}
         {status.data
           ? ` Aparelhos inscritos: ${status.data.subscriptions}.`
           : ""}

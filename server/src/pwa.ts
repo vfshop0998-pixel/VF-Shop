@@ -93,7 +93,7 @@ export const PWA_OFFLINE_HTML = `<!doctype html>
 // da rede (/api/ nunca entra em cache), então nada velho é vendido
 // como se fosse atual.
 export const PWA_SERVICE_WORKER = `
-const CACHE = "vf-shop-shell-v16";
+const CACHE = "vf-shop-shell-v17";
 const SHELL = [
   "/",
   "/index.html",
@@ -110,7 +110,11 @@ const SHELL = [
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting())
+    caches.open(CACHE)
+      // Um arquivo que falhe não pode derrubar a instalação inteira:
+      // sem service worker ativo não chega notificação nenhuma.
+      .then((cache) => Promise.allSettled(SHELL.map((url) => cache.add(url))))
+      .then(() => self.skipWaiting())
   );
 });
 
@@ -165,11 +169,29 @@ self.addEventListener("push", (event) => {
       // no Android, que usa só o canal alfa do badge.
       badge: "/icons/badge-96-vf2.png",
         tag: data.tag || "vf-shop-venda",
+        // Sem renotify, uma notificação com a mesma tag substitui a
+        // anterior em silêncio (sem banner, som nem vibração) — o
+        // teste repetido parecia "não chegar".
+        renotify: true,
         silent: false,
         vibrate: data.sound === "cash-register" ? [90, 45, 90] : undefined,
         data: { url: data.url || "/#/admin" },
       }),
     ])
+  );
+});
+
+// O navegador pode trocar a inscrição (pushsubscriptionchange):
+// reinscreve com a mesma chave para o aparelho não ficar mudo. O
+// painel de notificações regrava o novo endereço no servidor ao abrir.
+self.addEventListener("pushsubscriptionchange", (event) => {
+  const key = event.oldSubscription && event.oldSubscription.options
+    ? event.oldSubscription.options.applicationServerKey
+    : null;
+  event.waitUntil(
+    self.registration.pushManager
+      .subscribe({ userVisibleOnly: true, applicationServerKey: key || undefined })
+      .catch(() => {})
   );
 });
 

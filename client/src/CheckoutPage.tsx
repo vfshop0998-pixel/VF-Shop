@@ -341,19 +341,122 @@ function CardFormFields({
 
 type Method = "cartao" | "pix" | "boleto" | "paypal" | "stripe";
 
+// ---------------------------------------------------------------------------
+// Rascunho do checkout neste aparelho (localStorage, 7 dias)
+//
+// Se o cliente sair sem querer (fechar a aba, voltar, trocar de
+// aplicativo) e retornar, ele continua de onde parou: produto, kit/
+// quantidade, variação, cupom, etapa, nome, contato e endereço voltam
+// preenchidos. Por segurança NUNCA entram no rascunho: CPF/documento,
+// número do cartão, validade, CVV nem senha — esses ele redigita.
+// O rascunho some ao concluir o pedido, ao tocar em "apagar" no aviso
+// de restauração ou depois de 7 dias.
+// ---------------------------------------------------------------------------
+const CHECKOUT_DRAFT_KEY = "vf-checkout-draft-v1";
+const CHECKOUT_DRAFT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+type CheckoutDraft = {
+  savedAt: number;
+  productSlug: string;
+  qty: number;
+  variations: { name: string; option: string }[];
+  step: number;
+  name: string;
+  email: string;
+  phone: string;
+  contactConsent: boolean;
+  cep: string;
+  street: string;
+  number: string;
+  complement: string;
+  neighborhood: string;
+  city: string;
+  uf: string;
+  shippingId: string;
+  couponInput: string;
+  coupon: { code: string; percent: number } | null;
+  bumpChecked: boolean;
+  selectedBumpSlugs: string[];
+  method: Method;
+  split: boolean;
+  part1Method: Method;
+  part2Method: Method;
+};
+
+function readCheckoutDraft(): CheckoutDraft | null {
+  try {
+    const raw = localStorage.getItem(CHECKOUT_DRAFT_KEY);
+    if (!raw) return null;
+    const d = JSON.parse(raw) as Partial<CheckoutDraft>;
+    if (!d || typeof d.savedAt !== "number" || Date.now() - d.savedAt > CHECKOUT_DRAFT_TTL_MS) {
+      localStorage.removeItem(CHECKOUT_DRAFT_KEY);
+      return null;
+    }
+    const str = (v: unknown) => (typeof v === "string" ? v.slice(0, 200) : "");
+    const method = (v: unknown, fallback: Method): Method =>
+      v === "cartao" || v === "pix" || v === "boleto" || v === "paypal" || v === "stripe" ? v : fallback;
+    return {
+      savedAt: d.savedAt,
+      productSlug: str(d.productSlug),
+      qty: Math.min(20, Math.max(1, Number(d.qty) || 1)),
+      variations: Array.isArray(d.variations)
+        ? d.variations.filter(
+            (v): v is { name: string; option: string } =>
+              typeof v === "object" && v !== null &&
+              typeof (v as { name?: unknown }).name === "string" &&
+              typeof (v as { option?: unknown }).option === "string",
+          ).slice(0, 10)
+        : [],
+      step: Math.min(3, Math.max(1, Number(d.step) || 1)),
+      name: str(d.name), email: str(d.email), phone: str(d.phone),
+      contactConsent: d.contactConsent === true,
+      cep: str(d.cep), street: str(d.street), number: str(d.number),
+      complement: str(d.complement), neighborhood: str(d.neighborhood),
+      city: str(d.city), uf: str(d.uf),
+      shippingId: str(d.shippingId) || "padrao",
+      couponInput: str(d.couponInput),
+      coupon:
+        d.coupon && typeof d.coupon.code === "string" && typeof d.coupon.percent === "number"
+          ? { code: d.coupon.code.slice(0, 40), percent: Math.min(90, Math.max(0, d.coupon.percent)) }
+          : null,
+      bumpChecked: d.bumpChecked !== false,
+      selectedBumpSlugs: Array.isArray(d.selectedBumpSlugs)
+        ? d.selectedBumpSlugs.filter((x): x is string => typeof x === "string").slice(0, 6)
+        : [],
+      method: method(d.method, "pix"),
+      split: d.split === true,
+      part1Method: method(d.part1Method, "pix"),
+      part2Method: method(d.part2Method, "cartao"),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function clearCheckoutDraft() {
+  try { localStorage.removeItem(CHECKOUT_DRAFT_KEY); } catch { /* sem storage */ }
+}
+
 export function CheckoutPage({ settings: baseSettings }: { settings: Settings }) {
   const { t: tr, money, isIntl, locale, currency, setLocaleSession } = useLocale();
   // Checkout de um produto da vitrine: quando a compra veio da página
   // individual de um produto (#/produto/<slug>), TODO o checkout é
   // daquele produto — título, foto e preço dele (com o preço do
   // afiliado, se o link for dele). Sem slug, é a escova de sempre.
-  const productSlug = (() => {
+  // Rascunho guardado neste aparelho (lido uma vez, na abertura).
+  const [draft] = useState<CheckoutDraft | null>(() => readCheckoutDraft());
+  const sessionProductSlug = (() => {
     try {
       return sessionStorage.getItem("vf-product-slug") ?? "";
     } catch {
       return "";
     }
   })();
+  // Voltou direto ao checkout sem passar pelo produto: retoma o
+  // produto do rascunho. Veio de um produto novo: esse manda, e só os
+  // dados pessoais/endereço do rascunho são reaproveitados.
+  const sameDraftProduct = !sessionProductSlug || sessionProductSlug === (draft?.productSlug ?? "");
+  const productSlug = sessionProductSlug || (draft?.productSlug ?? "");
   const refCode = (() => {
     try {
       return localStorage.getItem("vf-ref") ?? "";
@@ -379,7 +482,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
   const chosenVariations: { name: string; option: string }[] = (() => {
     try {
       const raw = sessionStorage.getItem("vf-variation");
-      if (!raw) return [];
+      if (!raw) return sameDraftProduct ? (draft?.variations ?? []) : [];
       const parsed = JSON.parse(raw) as unknown;
       if (!Array.isArray(parsed)) return [];
       return parsed.filter(
@@ -449,46 +552,48 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
               : baseSettings.productTitle,
       };
   const gallery = galleryOf(settings);
-  const [step, setStep] = useState(1);
+  const [step, setStep] = useState(() => (sameDraftProduct ? (draft?.step ?? 1) : 1));
+  const [draftRestored, setDraftRestored] = useState(() => !!draft && (draft.name.trim().length > 0 || draft.email.trim().length > 0 || draft.step > 1));
   // Conferência antes de avançar: ao clicar em continuar, o cliente vê
   // um resumo dos dados digitados e confirma que está tudo certo (ou
   // volta para corrigir, sem perder nada digitado).
   const [reviewFor, setReviewFor] = useState<1 | 2 | 3 | null>(null);
   const [summaryOpen, setSummaryOpen] = useState(true);
-  const [qty, setQty] = useState(() =>
-    Math.min(20, Math.max(1, Number(sessionStorage.getItem("vf-qty") ?? 1) || 1)),
-  );
+  const [qty, setQty] = useState(() => {
+    const fromSession = Number(sessionStorage.getItem("vf-qty") ?? 0) || 0;
+    return Math.min(20, Math.max(1, fromSession || (sameDraftProduct ? (draft?.qty ?? 1) : 1)));
+  });
 
   // Step 1
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
+  const [name, setName] = useState(() => draft?.name ?? "");
+  const [email, setEmail] = useState(() => draft?.email ?? "");
   const [cpf, setCpf] = useState("");
-  const [phone, setPhone] = useState("");
-  const [contactConsent, setContactConsent] = useState(false);
+  const [phone, setPhone] = useState(() => draft?.phone ?? "");
+  const [contactConsent, setContactConsent] = useState(() => draft?.contactConsent ?? false);
   // Step 2
-  const [cep, setCep] = useState("");
-  const [street, setStreet] = useState("");
-  const [number, setNumber] = useState("");
-  const [complement, setComplement] = useState("");
-  const [neighborhood, setNeighborhood] = useState("");
-  const [city, setCity] = useState("");
-  const [uf, setUf] = useState("");
+  const [cep, setCep] = useState(() => draft?.cep ?? "");
+  const [street, setStreet] = useState(() => draft?.street ?? "");
+  const [number, setNumber] = useState(() => draft?.number ?? "");
+  const [complement, setComplement] = useState(() => draft?.complement ?? "");
+  const [neighborhood, setNeighborhood] = useState(() => draft?.neighborhood ?? "");
+  const [city, setCity] = useState(() => draft?.city ?? "");
+  const [uf, setUf] = useState(() => draft?.uf ?? "");
   const [cepMsg, setCepMsg] = useState("");
   const [cepLoading, setCepLoading] = useState(false);
-  const [shippingId, setShippingId] = useState(settings.shippingOptions[0]?.id ?? "padrao");
+  const [shippingId, setShippingId] = useState(() => draft?.shippingId || settings.shippingOptions[0]?.id || "padrao");
   // Coupon + payment
-  const [couponInput, setCouponInput] = useState("");
-  const [coupon, setCoupon] = useState<{ code: string; percent: number } | null>(null);
+  const [couponInput, setCouponInput] = useState(() => (sameDraftProduct ? (draft?.couponInput ?? "") : ""));
+  const [coupon, setCoupon] = useState<{ code: string; percent: number } | null>(() => (sameDraftProduct ? (draft?.coupon ?? null) : null));
   const [couponMsg, setCouponMsg] = useState("");
   // Order bump (Admin > Order bump): produto extra opcional, marcado
   // por padrão quando está ligado no Admin; o cliente pode desmarcar.
-  const [bumpChecked, setBumpChecked] = useState(true);
-  const [selectedBumpSlugs, setSelectedBumpSlugs] = useState<string[]>([]);
-  const [method, setMethod] = useState<Method>("pix");
+  const [bumpChecked, setBumpChecked] = useState(() => draft?.bumpChecked ?? true);
+  const [selectedBumpSlugs, setSelectedBumpSlugs] = useState<string[]>(() => (sameDraftProduct ? (draft?.selectedBumpSlugs ?? []) : []));
+  const [method, setMethod] = useState<Method>(() => draft?.method ?? "pix");
   // Split payment: one order paid in two parts (two cards, Pix + card, …).
-  const [split, setSplit] = useState(false);
-  const [part1Method, setPart1Method] = useState<Method>("pix");
-  const [part2Method, setPart2Method] = useState<Method>("cartao");
+  const [split, setSplit] = useState(() => draft?.split ?? false);
+  const [part1Method, setPart1Method] = useState<Method>(() => draft?.part1Method ?? "pix");
+  const [part2Method, setPart2Method] = useState<Method>(() => draft?.part2Method ?? "cartao");
   const [part1Cents, setPart1Cents] = useState<number | null>(null);
   const [error, setError] = useState("");
   // Checkout próprio de cartão: os dados digitados ficam só aqui, no
@@ -788,6 +893,44 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
     settings.compareAtCents * qty - productPaid,
   );
 
+  // Salva o rascunho a cada mudança (com pequena espera para não
+  // gravar a cada tecla). CPF e dados do cartão ficam fora de propósito.
+  const draftClearedRef = useRef(false);
+  useEffect(() => {
+    if (draftClearedRef.current) return;
+    const hasData = [name, email, phone, cep, street, city].some((v) => v.trim().length > 0) || step > 1;
+    if (!hasData) return;
+    const timer = window.setTimeout(() => {
+      try {
+        const value: CheckoutDraft = {
+          savedAt: Date.now(),
+          productSlug, qty, variations: chosenVariations, step,
+          name, email, phone, contactConsent,
+          cep, street, number, complement, neighborhood, city, uf,
+          shippingId, couponInput, coupon, bumpChecked, selectedBumpSlugs,
+          method, split, part1Method, part2Method,
+        };
+        localStorage.setItem(CHECKOUT_DRAFT_KEY, JSON.stringify(value));
+      } catch { /* storage cheio/indisponível: checkout segue normal */ }
+    }, 350);
+    return () => window.clearTimeout(timer);
+    // chosenVariations é derivado da sessão/rascunho na abertura.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [productSlug, qty, step, name, email, phone, contactConsent, cep, street, number, complement, neighborhood, city, uf, shippingId, couponInput, coupon, bumpChecked, selectedBumpSlugs, method, split, part1Method, part2Method]);
+
+  const discardDraft = () => {
+    draftClearedRef.current = true;
+    clearCheckoutDraft();
+    setDraftRestored(false);
+    setName(""); setEmail(""); setCpf(""); setPhone(""); setContactConsent(false);
+    setCep(""); setStreet(""); setNumber(""); setComplement("");
+    setNeighborhood(""); setCity(""); setUf("");
+    setCouponInput(""); setCoupon(null); setSelectedBumpSlugs([]);
+    setStep(1);
+    // Volta a salvar normalmente se o cliente digitar de novo.
+    window.setTimeout(() => { draftClearedRef.current = false; }, 600);
+  };
+
   const applyCoupon = useMutation({
     mutationFn: (code: string) =>
       api.applyCoupon({
@@ -878,6 +1021,8 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
         contactConsent,
       }),
     onSuccess: (r) => {
+      draftClearedRef.current = true;
+      clearCheckoutDraft();
       sessionStorage.removeItem("vf-qty");
       sessionStorage.removeItem("vf-product-slug");
       sessionStorage.removeItem("vf-variation");
@@ -1205,6 +1350,18 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
 
       {appmaxActive && <form data-appmax-customer hidden />}
       <main className="mx-auto max-w-3xl px-4 pb-10 pt-4">
+        {draftRestored && (
+          <div className="mb-4 flex items-start gap-3 rounded-2xl bg-emerald-50 px-4 py-3.5 shadow-sm ring-1 ring-emerald-600/20" role="status">
+            <Check size={22} className="mt-0.5 shrink-0 text-emerald-600" aria-hidden="true" />
+            <div className="min-w-0 flex-1">
+              <p className="text-[15px] font-semibold leading-snug text-emerald-900">{tr("checkout.draftRestored")}</p>
+              <p className="mt-0.5 text-sm leading-snug text-emerald-800/80">{tr("checkout.draftRestoredNote")}</p>
+              <button type="button" onClick={discardDraft} className="mt-1.5 text-sm font-bold text-emerald-700 underline underline-offset-2">
+                {tr("checkout.draftDiscard")}
+              </button>
+            </div>
+          </div>
+        )}
         {/* Banner do cupom em HTML: o texto acompanha o idioma do
             cliente (a imagem antiga tinha português embutido). */}
         <div className="mb-4 flex items-center gap-3 rounded-2xl bg-gradient-to-r from-sky-50 to-cyan-50 px-4 py-3.5 shadow-sm ring-1 ring-black/5">

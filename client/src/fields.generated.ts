@@ -1418,6 +1418,10 @@ export const FIELDS = {
       "minLength": 1,
       "required": true,
       "maxLength": 40
+    },
+    "endpoint": {
+      "name": "endpoint",
+      "maxLength": 2000
     }
   },
   "subscribePush": {
@@ -1478,6 +1482,10 @@ export const FIELDS = {
       "minLength": 2,
       "required": true,
       "maxLength": 40
+    },
+    "endpoint": {
+      "name": "endpoint",
+      "maxLength": 2000
     }
   },
   "subscribeAffiliatePush": {
