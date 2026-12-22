@@ -772,13 +772,13 @@ export function ReviewsSection({ reviews }: { reviews: Review[] }) {
                           type="button"
                           onClick={() => setPreview({ kind: "video", src: vid.src })}
                           aria-label={t("reviews.watchVideo", { name: r.name })}
-                          className="relative block h-28 overflow-hidden sm:h-36"
+                          className="relative block aspect-[3/4] w-32 shrink-0 overflow-hidden rounded-xl bg-black/5 sm:w-40"
                         >
                           {vid.poster ? (
                             <img
                               src={vid.poster}
                               alt={t("reviews.videoAlt", { name: r.name })}
-                              className="h-full w-auto object-cover"
+                              className="h-full w-full object-cover"
                               loading="lazy"
                             />
                           ) : (
@@ -788,7 +788,7 @@ export function ReviewsSection({ reviews }: { reviews: Review[] }) {
                               muted
                               playsInline
                               aria-label={t("reviews.videoAlt", { name: r.name })}
-                              className="h-full w-auto object-cover"
+                              className="h-full w-full object-cover"
                             />
                           )}
                           <span className="absolute inset-0 flex items-center justify-center bg-black/30 text-white">
@@ -805,12 +805,12 @@ export function ReviewsSection({ reviews }: { reviews: Review[] }) {
                         type="button"
                         onClick={() => setPreview({ kind: "photo", src: resolveMedia(p) })}
                         aria-label={t("reviews.enlargePhoto", { n: pi + 1, name: r.name })}
-                        className="block overflow-hidden"
+                        className="block aspect-[3/4] w-32 shrink-0 overflow-hidden rounded-xl bg-black/5 sm:w-40"
                       >
                         <img
                           src={resolveMedia(p)}
                           alt={t("reviews.photoAlt", { n: pi + 1, name: r.name })}
-                          className="h-28 w-auto object-cover sm:h-36"
+                          className="h-full w-full object-cover"
                           loading="lazy"
                         />
                       </button>
