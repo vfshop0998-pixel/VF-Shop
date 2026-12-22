@@ -13,7 +13,18 @@ export const CATALOG_PHOTOS_EN: Record<string, string[]> = {
   "festive-santa-tissue-holder": ["https://images.nexusapp.co/assets/dc/ec/41/133772798.jpg"],
   "cama-pet-redonda-e-macia": ["https://img.kwcdn.com/product/Fancyalgo/VirtualModelMatting/f98b0c2b349d88a35e774a3b3d131388.jpg", "https://cdn.spacegone.com/uploader/d0a87a9d62abe528be2dd0f3b9dac69d9a8f4151.png"],
   "fonte-de-agua-automatica-para-gatos-e-caes-pequenos": ["https://m.media-amazon.com/images/I/71IB8kWVDBL._AC_SL1500_.jpg", "https://i.pinimg.com/originals/55/a9/85/55a985c6756617bf0578013a6838c279.jpg"],
-  "mini-electric-screwdriver-170rpm": ["https://m.media-amazon.com/images/I/81uTYXwA95L.jpg", "https://m.media-amazon.com/images/I/61W3sTSx8tL.jpg", "/media-en/mini-electric-screwdriver-170rpm-3-en.jpg"],
+  "mini-electric-screwdriver-170rpm": ["/media-en/mini-electric-screwdriver-170rpm-1-clean.jpg", "https://m.media-amazon.com/images/I/61W3sTSx8tL.jpg", "/media-en/mini-electric-screwdriver-170rpm-3-en.jpg"],
+  "necessaire-organizadora-maquiagem-viagem": ["/media-en/necessaire-organizadora-maquiagem-viagem-1-clean.jpg", "https://cdn.feiradamadrugadasp.com.br/img/p/2/4/0/4/6/6/240466-large_default.jpg", "https://ae01.alicdn.com/kf/H69932547422346cd9bbfac98e1fe9889h.jpg"],
+  "15w-vertical-wireless-charger-3-in-1": ["/media-en/15w-vertical-wireless-charger-3-in-1-1-clean.jpg", "https://www.popboy.cz/img/30034/P25-509/P25-509.webp", "https://www.nordicaustraliacollections.com.au/cdn/shop/files/V888-ELOSUNG24272-202503282105-00.jpg?v=1743200044&width=1500"],
+  "8-piece-packing-cubes-set": ["/media-en/8-piece-packing-cubes-set-1-clean.jpg", "https://m.media-amazon.com/images/I/61-Y9PQpqdL._AC_SX679_.jpg"],
+  "magnetic-car-windshield-sunshade": ["/media-en/magnetic-car-windshield-sunshade-1-clean.jpg", "https://img.tvc-mall.com/uploads/details/670500045A-1.jpg"],
+  "mini-robot-vacuum-usb": ["/media-en/mini-robot-vacuum-usb-1-clean.jpg", "/media-en/mini-robot-vacuum-usb-2-clean.jpg"],
+  "mini-desktop-vacuum-cleaner-usb": ["/media-en/mini-desktop-vacuum-cleaner-usb-1-clean.jpg", "https://giftloopt.com/wp-content/uploads/2023/10/1623143017250.jpg"],
+  "vibration-alarm-watch-waterproof": ["https://img.joomcdn.net/420b4725fb9c176abbbdfe2a60f74dfe2733d9ab_1024_1024.jpeg", "https://img-edg.joomcdn.net/18f7fd3a59b829856810cba99b3e376e9bb4a080_original.jpeg", "/media-en/vibration-alarm-watch-waterproof-3-clean.jpg"],
+  "cordless-lithium-electric-drill": ["https://ae01.alicdn.com/kf/Had4a49ccb22f4274b7c00125a048c0f4M.jpg", "/media-en/cordless-lithium-electric-drill-2-clean.jpg"],
+  "hooded-mid-length-puffer-coat": ["https://cf.cjdropshipping.com/quick/product/03f745c5-7ddd-4091-a948-ac9dba1c69c3.jpg?x-oss-process=image/resize,l_1200/format,webp", "https://cf.cjdropshipping.com/quick/product/14b5614f-cabd-41cc-a39f-51e7377bcffb.jpg?x-oss-process=image/resize,l_1200/format,webp", "/media-en/hooded-mid-length-puffer-coat-3-clean.jpg"],
+  "summer-cooling-quilt-blanket": ["https://cf.cjdropshipping.com/17210880/2407160343330327500.jpg", "/media-en/summer-cooling-quilt-blanket-2-clean.jpg"],
+  "plush-anti-slip-sofa-cover-piece": ["https://cf.cjdropshipping.com/17108064/2403190745430325400.jpg", "/media-en/plush-anti-slip-sofa-cover-piece-2-clean.jpg"],
 };
 export const CATALOG_PHOTOS_ES: Record<string, string[]> = {
   "tapete-gelado-refrescante-para-pets": ["/media-es/tapete-gelado-refrescante-para-pets-es.jpg", "/media-es/tapete-gelado-refrescante-para-pets-2-es.jpg", "/media-es/tapete-gelado-refrescante-para-pets-3-es.jpg"],
@@ -25,7 +36,7 @@ export const CATALOG_PHOTOS_ES: Record<string, string[]> = {
   "7-in-1-cordless-electric-spin-scrubber": ["/media-es/7-in-1-cordless-electric-spin-scrubber-es.jpg", "/media-es/7-in-1-cordless-electric-spin-scrubber-2-es.jpg"],
   "adhesive-blackout-curtain-panel": ["/media-es/adhesive-blackout-curtain-panel-es.jpg", "/media-es/adhesive-blackout-curtain-panel-2-es.jpg"],
   "fleece-bed-sheet-set": ["/media-es/fleece-bed-sheet-set-es.jpg", "https://oss-cf.cjdropshipping.com/product/2024/11/13/09/50c59f96-7571-4680-b1c5-83e86394c3d8_trans.jpeg"],
-  "vibration-alarm-watch-waterproof": ["/media-es/vibration-alarm-watch-waterproof-es.jpg", "https://img-edg.joomcdn.net/18f7fd3a59b829856810cba99b3e376e9bb4a080_original.jpeg", "https://thediamondbox.co.za/cdn/shop/files/casio-standard-vibration-alarm-digital-resin-mens-watch-w-735h-1a2vdf-casio-2477594.webp?v=1787742117&width=700"],
+  "vibration-alarm-watch-waterproof": ["/media-es/vibration-alarm-watch-waterproof-es.jpg", "https://img-edg.joomcdn.net/18f7fd3a59b829856810cba99b3e376e9bb4a080_original.jpeg", "/media-en/vibration-alarm-watch-waterproof-3-clean.jpg"],
   "blocos-montar-magneticos-educativos": ["https://brinquedosfmg.com.br/uploads/blocos-magneticos-infantil-de-montar-pecas.webp", "https://down-br.img.susercontent.com/file/sg-11134201-7rccb-lrx8wacsxud49b", "/media-es/blocos-montar-magneticos-educativos-es.jpg"],
   "garrafa-squeeze-marcador-hidratacao": ["https://m.media-amazon.com/images/I/51wlCa0ff6L._AC_SL1154_.jpg", "https://huble.com.br/wp-content/uploads/2024/04/825e71ba93b8964a1117428b2f16c80c-600x600.jpg.webp"],
   "garrafa-infantil-canudo-alca": ["https://cdn.feiradamadrugadasp.com.br/img/p/2/0/6/3/0/8/206308-large_default.jpg", "https://cdn.leroymerlin.com.br/products/garrafa_coelhinho_infantil_520ml_amarela_com_alca_canudo_anti_1572281036_e8b5_original.jpg"],
@@ -38,13 +49,23 @@ export const CATALOG_PHOTOS_ES: Record<string, string[]> = {
   "conjunto-de-depilador-eletrico-feminino-recarregavel-4-em-1": ["https://ae-pic-a1.aliexpress-media.com/kf/Sa25d36f0ecbc4017847f9562d0f5ec91a.jpg", "/media-es/conjunto-de-depilador-eletrico-feminino-recarregavel-4-em-1-2-es.jpg", "/media-es/conjunto-de-depilador-eletrico-feminino-recarregavel-4-em-1-3-es.jpg", "/media-es/conjunto-de-depilador-eletrico-feminino-recarregavel-4-em-1-4-es.jpg", "/media-es/conjunto-de-depilador-eletrico-feminino-recarregavel-4-em-1-5-es.jpg", "https://ae-pic-a1.aliexpress-media.com/kf/S1786c74012e84500aebde4f372bd78fea.jpg"],
   "ems-neck-massager-with-heat": ["https://pisces.bbystatic.com/image2/BestBuy_US/images/products/6f324085-de7c-4a8d-81da-dc04c09631f2.jpg", "/media-es/ems-neck-massager-with-heat-2-es.jpg", "/media-es/ems-neck-massager-with-heat-3-es.jpg"],
   "fonte-de-agua-automatica-para-gatos-e-caes-pequenos": ["https://m.media-amazon.com/images/I/71IB8kWVDBL._AC_SL1500_.jpg", "https://i.pinimg.com/originals/55/a9/85/55a985c6756617bf0578013a6838c279.jpg"],
-  "mini-electric-screwdriver-170rpm": ["https://m.media-amazon.com/images/I/81uTYXwA95L.jpg", "/media-es/mini-electric-screwdriver-170rpm-2-es.jpg", "/media-es/mini-electric-screwdriver-170rpm-3-es.jpg"],
+  "mini-electric-screwdriver-170rpm": ["/media-en/mini-electric-screwdriver-170rpm-1-clean.jpg", "/media-es/mini-electric-screwdriver-170rpm-2-es.jpg", "/media-es/mini-electric-screwdriver-170rpm-3-es.jpg"],
   "pet-cooling-mat": ["https://cdn.ownerclan.com/u0zsAdAFMLzX4Rhqm6hyEaP2C5aMrY9U8aatLj~IIdk/marketize/640/as/v1.jpg", "/media-es/pet-cooling-mat-2-es.jpg"],
   "reusable-washable-lint-roller-ball": ["https://m.media-amazon.com/images/I/71E8CUmn9ZL.jpg", "/media-es/reusable-washable-lint-roller-ball-2-es.jpg", "https://charmingcharlie.com/cdn/shop/files/washable-reusable-lint-roller-ball-182786.jpg?v=1767716107&width=740"],
   "sandproof-beach-blanket": ["https://assets.benable.com/rec_object_photos/32616471/full_size/0dea73c794f3eb24cf10.jpeg", "https://m.media-amazon.com/images/I/619PuQFCzJS.jpg", "/media-es/sandproof-beach-blanket-3-es.jpg"],
   "self-cleaning-hair-brush-one-key": ["https://i5.walmartimages.com/seo/Aosijia-Self-Cleaning-Hair-Brush-for-Women-One-key-Cleaning-Hair-Comb-Anti-Static-Hairbrush-White_2cc11ae4-7440-4020-baa4-b9c86bcdc0ae.486df21ed051faa380ef5cc61a6d12ce.jpeg?odnHeight=768&odnWidth=768&odnBg=FFFFFF", "/media-es/self-cleaning-hair-brush-one-key-2-es.jpg", "https://ae01.alicdn.com/kf/Sf65e4a60d4b743e084173836469cb432l/Self-Cleaning-Hair-Brush-for-Women-One-key-Cleaning-Hair-Loss-Airbag-Massage-Scalp-Comb-Anti.jpg"],
   "stainless-steel-pet-grooming-brush": ["https://img-va.myshopline.com/image/store/2004952292/1679367631642/steel-filament_990x.jpg?w=1140&h=1140", "https://cdn.shopify.com/s/files/1/0933/6504/3481/files/mypetmichael-gray-stainless-steel-comb-for-dog-41747863339286.jpg?v=1741701873", "/media-es/stainless-steel-pet-grooming-brush-3-es.jpg"],
   "thermal-long-johns-set": ["https://cf.cjdropshipping.com/203007/1151312944519.jpg?x-oss-process=image/resize,l_1200/format,webp", "/media-es/thermal-long-johns-set-2-es.jpg"],
+  "necessaire-organizadora-maquiagem-viagem": ["/media-en/necessaire-organizadora-maquiagem-viagem-1-clean.jpg", "https://cdn.feiradamadrugadasp.com.br/img/p/2/4/0/4/6/6/240466-large_default.jpg", "https://ae01.alicdn.com/kf/H69932547422346cd9bbfac98e1fe9889h.jpg"],
+  "15w-vertical-wireless-charger-3-in-1": ["/media-en/15w-vertical-wireless-charger-3-in-1-1-clean.jpg", "https://www.popboy.cz/img/30034/P25-509/P25-509.webp", "https://www.nordicaustraliacollections.com.au/cdn/shop/files/V888-ELOSUNG24272-202503282105-00.jpg?v=1743200044&width=1500"],
+  "8-piece-packing-cubes-set": ["/media-en/8-piece-packing-cubes-set-1-clean.jpg", "https://m.media-amazon.com/images/I/61-Y9PQpqdL._AC_SX679_.jpg"],
+  "magnetic-car-windshield-sunshade": ["/media-en/magnetic-car-windshield-sunshade-1-clean.jpg", "https://img.tvc-mall.com/uploads/details/670500045A-1.jpg"],
+  "mini-robot-vacuum-usb": ["/media-en/mini-robot-vacuum-usb-1-clean.jpg", "/media-en/mini-robot-vacuum-usb-2-clean.jpg"],
+  "mini-desktop-vacuum-cleaner-usb": ["/media-en/mini-desktop-vacuum-cleaner-usb-1-clean.jpg", "https://giftloopt.com/wp-content/uploads/2023/10/1623143017250.jpg"],
+  "cordless-lithium-electric-drill": ["https://ae01.alicdn.com/kf/Had4a49ccb22f4274b7c00125a048c0f4M.jpg", "/media-en/cordless-lithium-electric-drill-2-clean.jpg"],
+  "hooded-mid-length-puffer-coat": ["https://cf.cjdropshipping.com/quick/product/03f745c5-7ddd-4091-a948-ac9dba1c69c3.jpg?x-oss-process=image/resize,l_1200/format,webp", "https://cf.cjdropshipping.com/quick/product/14b5614f-cabd-41cc-a39f-51e7377bcffb.jpg?x-oss-process=image/resize,l_1200/format,webp", "/media-en/hooded-mid-length-puffer-coat-3-clean.jpg"],
+  "summer-cooling-quilt-blanket": ["https://cf.cjdropshipping.com/17210880/2407160343330327500.jpg", "/media-en/summer-cooling-quilt-blanket-2-clean.jpg"],
+  "plush-anti-slip-sofa-cover-piece": ["https://cf.cjdropshipping.com/17108064/2403190745430325400.jpg", "/media-en/plush-anti-slip-sofa-cover-piece-2-clean.jpg"],
 };
 
 // Imagens de bloco de descricao por idioma (leva 2, 2026-12-22):
@@ -112,6 +133,10 @@ export const DESCRIPTION_IMAGE_REPLACEMENTS: Record<string, Record<string, { en?
     "https://ae01.alicdn.com/kf/H0c279515f7304edeba44ef41ce34c566f/HOTO-Precision-Screwdriver-Kit-25-In-1-Rechargeable-Power-Screwdriver-Magnetic-Bits-Electric-Screwdriver-Set-For-DIY-Repair-Tool.jpg": {
       "es": "/media-es/mini-electric-screwdriver-170rpm-3-es.jpg",
       "en": "/media-en/mini-electric-screwdriver-170rpm-3-en.jpg"
+    },
+    "https://m.media-amazon.com/images/I/81uTYXwA95L.jpg": {
+      "en": "/media-en/mini-electric-screwdriver-170rpm-1-clean.jpg",
+      "es": "/media-en/mini-electric-screwdriver-170rpm-1-clean.jpg"
     }
   },
   "pet-cooling-mat": {
@@ -151,5 +176,94 @@ export const DESCRIPTION_IMAGE_REPLACEMENTS: Record<string, Record<string, { en?
     "https://cf.cjdropshipping.com/6c170e8c-ebba-4247-b05a-a29d956745b0_trans.jpeg?x-oss-process=image/resize,l_1200/format,webp": {
       "es": "/media-es/thermal-long-johns-set-2-es.jpg"
     }
+  },
+  "necessaire-organizadora-maquiagem-viagem": {
+    "https://dcduh12ikx9w9.cloudfront.net/img/p/2/0/7/0/6/6/207066-large_default.jpg": {
+      "en": "/media-en/necessaire-organizadora-maquiagem-viagem-1-clean.jpg",
+      "es": "/media-en/necessaire-organizadora-maquiagem-viagem-1-clean.jpg"
+    }
+  },
+  "15w-vertical-wireless-charger-3-in-1": {
+    "https://shop.thephonelab.nl/cdn/shop/files/3-in-1_Wireless_Charger_15W_-210000031136_9dc2ca76-0d40-4d65-a164-8daea1341884.jpg?v=1777395337&width=3840": {
+      "en": "/media-en/15w-vertical-wireless-charger-3-in-1-1-clean.jpg",
+      "es": "/media-en/15w-vertical-wireless-charger-3-in-1-1-clean.jpg"
+    }
+  },
+  "8-piece-packing-cubes-set": {
+    "https://m.media-amazon.com/images/I/71QCzO1JwsL.jpg": {
+      "en": "/media-en/8-piece-packing-cubes-set-1-clean.jpg",
+      "es": "/media-en/8-piece-packing-cubes-set-1-clean.jpg"
+    }
+  },
+  "magnetic-car-windshield-sunshade": {
+    "https://m.media-amazon.com/images/I/71BX5pAsqUL.jpg": {
+      "en": "/media-en/magnetic-car-windshield-sunshade-1-clean.jpg",
+      "es": "/media-en/magnetic-car-windshield-sunshade-1-clean.jpg"
+    }
+  },
+  "mini-robot-vacuum-usb": {
+    "https://cf.cjdropshipping.com/1616203829281.jpg?x-oss-process=image%2Fformat%2Cwebp": {
+      "en": "/media-en/mini-robot-vacuum-usb-1-clean.jpg",
+      "es": "/media-en/mini-robot-vacuum-usb-1-clean.jpg"
+    },
+    "https://cf.cjdropshipping.com/1616203829306.jpg?x-oss-process=image%2Fformat%2Cwebp": {
+      "en": "/media-en/mini-robot-vacuum-usb-2-clean.jpg",
+      "es": "/media-en/mini-robot-vacuum-usb-2-clean.jpg"
+    }
+  },
+  "mini-desktop-vacuum-cleaner-usb": {
+    "https://giftloopt.com/wp-content/uploads/2023/10/5a825990-7d37-430f-866f-17c1cb4ea24c.jpg": {
+      "en": "/media-en/mini-desktop-vacuum-cleaner-usb-1-clean.jpg",
+      "es": "/media-en/mini-desktop-vacuum-cleaner-usb-1-clean.jpg"
+    }
+  },
+  "vibration-alarm-watch-waterproof": {
+    "https://thediamondbox.co.za/cdn/shop/files/casio-standard-vibration-alarm-digital-resin-mens-watch-w-735h-1a2vdf-casio-2477594.webp?v=1787742117&width=700": {
+      "en": "/media-en/vibration-alarm-watch-waterproof-3-clean.jpg",
+      "es": "/media-en/vibration-alarm-watch-waterproof-3-clean.jpg"
+    }
+  },
+  "cordless-lithium-electric-drill": {
+    "https://p.globalsources.com/IMAGES/PDT/B5958595865/Cordless-Power-Drill.png": {
+      "en": "/media-en/cordless-lithium-electric-drill-2-clean.jpg",
+      "es": "/media-en/cordless-lithium-electric-drill-2-clean.jpg"
+    }
+  },
+  "hooded-mid-length-puffer-coat": {
+    "https://cf.cjdropshipping.com/e56a3af7-d654-4f8c-b6ee-34fbaa881dc2.jpg?x-oss-process=image/resize,l_1200/format,webp": {
+      "en": "/media-en/hooded-mid-length-puffer-coat-3-clean.jpg",
+      "es": "/media-en/hooded-mid-length-puffer-coat-3-clean.jpg"
+    }
+  },
+  "summer-cooling-quilt-blanket": {
+    "https://cf.cjdropshipping.com/17210880/2407160343340321300.jpg": {
+      "en": "/media-en/summer-cooling-quilt-blanket-2-clean.jpg",
+      "es": "/media-en/summer-cooling-quilt-blanket-2-clean.jpg"
+    }
+  },
+  "plush-anti-slip-sofa-cover-piece": {
+    "https://cf.cjdropshipping.com/17108064/2403190745430325900.jpg": {
+      "en": "/media-en/plush-anti-slip-sofa-cover-piece-2-clean.jpg",
+      "es": "/media-en/plush-anti-slip-sofa-cover-piece-2-clean.jpg"
+    }
   }
+};
+
+// Foto limpa sem logomarca de outra loja (leva 3, 2026-12-22):
+// URL original -> versao limpa, vale na pagina vendavel em
+// qualquer mercado, inclusive Brasil onde a marca aparecia.
+export const CLEAN_PHOTO_URL_REPLACEMENTS: Record<string, string> = {
+  "https://dcduh12ikx9w9.cloudfront.net/img/p/2/0/7/0/6/6/207066-large_default.jpg": "/media-en/necessaire-organizadora-maquiagem-viagem-1-clean.jpg",
+  "https://shop.thephonelab.nl/cdn/shop/files/3-in-1_Wireless_Charger_15W_-210000031136_9dc2ca76-0d40-4d65-a164-8daea1341884.jpg?v=1777395337&width=3840": "/media-en/15w-vertical-wireless-charger-3-in-1-1-clean.jpg",
+  "https://m.media-amazon.com/images/I/81uTYXwA95L.jpg": "/media-en/mini-electric-screwdriver-170rpm-1-clean.jpg",
+  "https://m.media-amazon.com/images/I/71QCzO1JwsL.jpg": "/media-en/8-piece-packing-cubes-set-1-clean.jpg",
+  "https://m.media-amazon.com/images/I/71BX5pAsqUL.jpg": "/media-en/magnetic-car-windshield-sunshade-1-clean.jpg",
+  "https://cf.cjdropshipping.com/1616203829281.jpg?x-oss-process=image%2Fformat%2Cwebp": "/media-en/mini-robot-vacuum-usb-1-clean.jpg",
+  "https://cf.cjdropshipping.com/1616203829306.jpg?x-oss-process=image%2Fformat%2Cwebp": "/media-en/mini-robot-vacuum-usb-2-clean.jpg",
+  "https://giftloopt.com/wp-content/uploads/2023/10/5a825990-7d37-430f-866f-17c1cb4ea24c.jpg": "/media-en/mini-desktop-vacuum-cleaner-usb-1-clean.jpg",
+  "https://thediamondbox.co.za/cdn/shop/files/casio-standard-vibration-alarm-digital-resin-mens-watch-w-735h-1a2vdf-casio-2477594.webp?v=1787742117&width=700": "/media-en/vibration-alarm-watch-waterproof-3-clean.jpg",
+  "https://p.globalsources.com/IMAGES/PDT/B5958595865/Cordless-Power-Drill.png": "/media-en/cordless-lithium-electric-drill-2-clean.jpg",
+  "https://cf.cjdropshipping.com/e56a3af7-d654-4f8c-b6ee-34fbaa881dc2.jpg?x-oss-process=image/resize,l_1200/format,webp": "/media-en/hooded-mid-length-puffer-coat-3-clean.jpg",
+  "https://cf.cjdropshipping.com/17210880/2407160343340321300.jpg": "/media-en/summer-cooling-quilt-blanket-2-clean.jpg",
+  "https://cf.cjdropshipping.com/17108064/2403190745430325900.jpg": "/media-en/plush-anti-slip-sofa-cover-piece-2-clean.jpg"
 };

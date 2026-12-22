@@ -32,7 +32,7 @@ import { REVIEW_TRANSLATIONS_ES } from "./reviews-es";
 import { BUMP_REVIEW_TRANSLATIONS } from "./bump-reviews-i18n";
 import { CATALOG_ES, CATALOG_EN_FIXES } from "./catalog-es";
 import { CATALOG_REVIEW_TRANSLATIONS } from "./catalog-review-translations";
-import { CATALOG_PHOTOS_EN, CATALOG_PHOTOS_ES, DESCRIPTION_IMAGE_REPLACEMENTS } from "./catalog-photos-i18n";
+import { CATALOG_PHOTOS_EN, CATALOG_PHOTOS_ES, DESCRIPTION_IMAGE_REPLACEMENTS, CLEAN_PHOTO_URL_REPLACEMENTS } from "./catalog-photos-i18n";
 import { BULK_PRODUCTS, BULK_CATALOG_VERSION, BULK_BEFORE_AFTER_FIXES, BULK_PHOTO_FIXES, BULK_COLOR_FIXES, DUPLICATE_PRODUCTS_TO_UNPUBLISH, type BulkProduct } from "./bulk-products";
 import { CJ_PRODUCTS, CJ_CATALOG_VERSION, type CjProduct } from "./cj-products";
 import { CJ_SEASONAL_PRODUCTS, CJ_SEASONAL_VERSION } from "./cj-seasonal-products";
@@ -3736,7 +3736,7 @@ function catalogRowToSellable(row: CatalogRow): SellableProduct {
     basePriceCents: row.priceCents,
     compareAtCents: row.compareAtCents,
     description: row.description,
-    photos: parsePhotosJson(row.photos),
+    photos: parsePhotosJson(row.photos).map((u) => CLEAN_PHOTO_URL_REPLACEMENTS[u] ?? u),
     supplier: row.supplier,
     rating: row.rating,
     reviewsCount: row.reviewsCount,
@@ -3755,7 +3755,7 @@ function catalogRowToSellable(row: CatalogRow): SellableProduct {
     quantityTiers: parseJsonList(row.quantityTiers ?? "[]", isTier),
     freeShipping: row.freeShipping === 1,
     videoUrl: row.videoUrl ?? "",
-    descriptionBlocks: parseJsonList(row.descriptionBlocks ?? "[]", isDescBlock),
+    descriptionBlocks: parseJsonList(row.descriptionBlocks ?? "[]", isDescBlock).map((b) => b.type === "image" && CLEAN_PHOTO_URL_REPLACEMENTS[b.content] ? { ...b, content: CLEAN_PHOTO_URL_REPLACEMENTS[b.content] as string } : b),
     ...en,
     // Correções EN da auditoria da loja toda: só preenchem campo
     // vazio ou variação com português; conteúdo do Admin manda.

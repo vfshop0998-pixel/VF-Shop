@@ -30,6 +30,7 @@ import { MEDIA_ES } from "./media-es";
 import { MEDIA_PT } from "./media-pt";
 import { MEDIA_CATALOG_I18N } from "./media-catalog-i18n";
 import { MEDIA_CATALOG_I18N_2 } from "./media-catalog-i18n-2";
+import { MEDIA_CATALOG_I18N_3 } from "./media-catalog-i18n-3";
 import { createCtx, readBlobMeta } from "./sdk";
 import {
   PWA_ICON_ROUTES,
@@ -291,7 +292,7 @@ const server = createServer(async (req, res) => {
     if (req.method === "GET" && (url.pathname.startsWith("/media-en/") || url.pathname.startsWith("/media-es/"))) {
       const isEs = url.pathname.startsWith("/media-es/");
       const name = decodeURIComponent(url.pathname.slice(isEs ? "/media-es/".length : "/media-en/".length));
-      const media = (isEs ? MEDIA_ES[name] : MEDIA_EN[name] ?? MEDIA_EN_VIDEO[name]) ?? MEDIA_CATALOG_I18N[name] ?? MEDIA_CATALOG_I18N_2[name] ?? MEDIA_PT[name];
+      const media = (isEs ? MEDIA_ES[name] : MEDIA_EN[name] ?? MEDIA_EN_VIDEO[name]) ?? MEDIA_CATALOG_I18N[name] ?? MEDIA_CATALOG_I18N_2[name] ?? MEDIA_CATALOG_I18N_3[name] ?? MEDIA_PT[name];
       if (!media) { res.writeHead(404); res.end(); return; }
       const data = Buffer.from(media.base64, "base64");
       const range = req.headers.range?.match(/bytes=(\d+)-(\d*)/);
