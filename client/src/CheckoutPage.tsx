@@ -736,6 +736,10 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
   const includedShippingCents = isBrushCheckout
     ? brushIntlIncludedCents(settings, isIntl)
     : 0;
+  // Produto de teste do PayPal (link direto, fora da vitrine): frete
+  // zero para o teste pequeno custar só os centavos do produto.
+  const isPaypalTestCheckout =
+    productSlug === "international-test-product-us-0-11-checkout";
   // International shipping is a single option, priced in the Admin
   // (Mercado Internacional) and charged in USD via PayPal.
   const shippingOptions = isIntl
@@ -743,7 +747,10 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
         {
           id: "internacional",
           name: tr("checkout.intlShipping"),
-          priceCents: includedShippingCents > 0 ? 0 : settings.intlShippingCents,
+          priceCents:
+            includedShippingCents > 0 || isPaypalTestCheckout
+              ? 0
+              : settings.intlShippingCents,
           eta: tr("checkout.intlShippingEta"),
         },
       ]

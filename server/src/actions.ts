@@ -3586,6 +3586,16 @@ async function uniqueAffiliateImportSlug(
 
 /** Slug da página individual do produto principal (a escova). */
 const MAIN_PRODUCT_SLUG = "escova";
+// Produtinhos de teste do PayPal (centavos): fora da vitrine pública e
+// da vitrine de afiliados. Só o de checkout continua acessível por link
+// direto, para o teste pequeno do dono; os outros foram despublicados.
+const PAYPAL_TEST_SLUG = "international-test-product-us-0-11-checkout";
+const RETIRED_TEST_SLUGS = new Set([
+  "produto-de-teste-internacional-us-0-11",
+  "produto-de-teste-internacional-us-0-11-8gx1",
+  "international-test-product-us-0-11",
+]);
+const HIDDEN_TEST_SLUGS = new Set([PAYPAL_TEST_SLUG, ...RETIRED_TEST_SLUGS]);
 
 function slugifyTitle(title: string): string {
   const base = title
@@ -3959,6 +3969,7 @@ async function listSellableProducts(
     .orderBy(schema.catalogProducts.sortOrder, desc(schema.catalogProducts.id))
     .limit(500);
   const catalog: SellableProduct[] = rows
+    .filter((r) => !HIDDEN_TEST_SLUGS.has(r.slug))
     .filter((r) => !onlyActive || r.active === 1)
     .filter(
       (r) =>
@@ -10573,6 +10584,24 @@ export const Actions = {
           priceCents: 0,
         };
       }
+      // Produto de teste do PayPal: frete zero para o teste pequeno
+      // custar só os centavos do produto. Os outros produtinhos de
+      // teste foram despublicados e não aceitam pedido.
+      if (RETIRED_TEST_SLUGS.has(wantedSlug)) {
+        throw new Error("Produto não encontrado ou indisponível na vitrine.");
+      }
+      if (market === "intl" && wantedSlug === PAYPAL_TEST_SLUG) {
+        ship = {
+          ...ship,
+          name:
+            orderLocale === "es"
+              ? "Envío internacional gratis"
+              : orderLocale === "pt"
+                ? "Frete internacional grátis"
+                : "Free international shipping",
+          priceCents: 0,
+        };
+      }
       // Checkout internacional com preço próprio em dólar: o preço
       // unitário passa a ser esse US$ (em R$ pela taxa do Admin, para
       // o PayPal cobrar exatamente o dólar exibido na página).
@@ -16043,7 +16072,7 @@ export const Actions = {
         .where(eq(schema.catalogProducts.slug, args.slug.trim()))
         .limit(1);
       const prod = rows[0];
-      if (!prod || prod.active !== 1) return { product: null };
+      if (!prod || prod.active !== 1 || RETIRED_TEST_SLUGS.has(prod.slug)) return { product: null };
       const sellable: SellableProduct = catalogRowToSellable(prod);
       const overrides = affiliateCode
         ? await loadAffiliateOverrides(ctx, affiliateCode)
