@@ -1341,51 +1341,17 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
                 </label>
               )}
 
-              {relatedBumps.length > 0 && (
-                <section className="mt-4" aria-label={tr("checkout.bumpCarouselTitle")}>
-                  <h3 className="font-display text-sm font-black">{tr("checkout.bumpCarouselTitle")}</h3>
-                  <p className="mt-0.5 text-xs leading-snug text-[var(--dim)]">{tr("checkout.bumpCarouselSub")}</p>
-                  <div className="-mx-4 mt-2.5 flex snap-x snap-mandatory gap-2.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                    {relatedBumps.map((p) => {
-                      const added = selectedBumpSlugs.includes(p.slug);
-                      const title = locale !== "pt" && p.titleEn ? p.titleEn : p.title;
-                      const price = bumpPriceOf(p);
-                      const compare = isIntl && p.compareAtUsdCents > 0 ? Math.round(p.compareAtUsdCents * baseSettings.usdRate) : p.compareAtCents;
-                      return (
-                        <article key={p.slug} className={`w-[132px] shrink-0 snap-start overflow-hidden rounded-xl border-2 bg-[var(--surface)] ${added ? "border-[var(--accent)]" : "border-[var(--border)]"}`}>
-                          {p.photo ? <img src={resolveMedia(p.photo)} alt="" loading="lazy" className="h-[86px] w-full object-cover" /> : <div className="h-[86px] w-full bg-[var(--space-surface-alt)]" />}
-                          <div className="p-2">
-                            <p className="line-clamp-2 min-h-8 text-[12px] font-semibold leading-tight">{title}</p>
-                            {compare > price && <p className="mt-1 text-[11px] text-[var(--dim)]"><s>{money(compare)}</s></p>}
-                            <p className="font-display text-sm font-black">+ {money(price)}</p>
-                            <button type="button" onClick={() => toggleBumpSlug(p.slug)} aria-pressed={added}
-                              className={`mt-1.5 flex min-h-9 w-full items-center justify-center gap-1 rounded-full px-2 text-[12px] font-black active:scale-[0.98] ${added ? "bg-emerald-600 text-white" : "bg-[var(--accent)] text-white"}`}>
-                              {added ? <><Check size={14} /> {tr("checkout.bumpAdded")}</> : <><Plus size={14} /> {tr("checkout.bumpAdd")}</>}
-                            </button>
-                            {added && (
-                              <button type="button" onClick={() => toggleBumpSlug(p.slug)} className="mt-1 min-h-7 w-full text-[11px] font-bold text-[var(--dim)] underline">
-                                {tr("checkout.bumpRemove")}
-                              </button>
-                            )}
-                          </div>
-                        </article>
-                      );
-                    })}
-                  </div>
-                </section>
-              )}
-
               <dl className="mt-4 space-y-1.5 text-sm">
                 <div className="flex justify-between">
                   <dt className="text-[var(--dim)]">{tr("checkout.subtotal")}</dt>
                   <dd className="font-semibold">{money(subtotal)}</dd>
                 </div>
-                {bumpCents > 0 && (
+                {bumpActive && bumpChecked && (
                   <div className="flex justify-between">
                     <dt className="text-[var(--dim)]">
                       {tr("checkout.bumpLine", { title: bump.title })}
                     </dt>
-                    <dd className="font-semibold">+ {money(bumpCents)}</dd>
+                    <dd className="font-semibold">+ {money(bump.priceCents)}</dd>
                   </div>
                 )}
                 {selectedBumps.map((p) => (
@@ -1888,6 +1854,41 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
               {effMethod === "stripe" && <p>{tr("checkout.guideStripe")}</p>}
             </div>
             )}
+
+              {relatedBumps.length > 0 && (
+                <section className="mt-5 border-t border-[var(--border)] pt-4" aria-label={tr("checkout.bumpCarouselTitle")}>
+                  <h3 className="font-display text-sm font-black">{tr("checkout.bumpCarouselTitle")}</h3>
+                  <p className="mt-0.5 text-xs leading-snug text-[var(--dim)]">{tr("checkout.bumpCarouselSub")}</p>
+                  <div className="-mx-4 mt-2.5 flex snap-x snap-mandatory gap-2.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                    {relatedBumps.map((p) => {
+                      const added = selectedBumpSlugs.includes(p.slug);
+                      const title = locale !== "pt" && p.titleEn ? p.titleEn : p.title;
+                      const price = bumpPriceOf(p);
+                      const compare = isIntl && p.compareAtUsdCents > 0 ? Math.round(p.compareAtUsdCents * baseSettings.usdRate) : p.compareAtCents;
+                      return (
+                        <article key={p.slug} className={`w-[112px] shrink-0 snap-start overflow-hidden rounded-xl border-2 bg-[var(--surface)] ${added ? "border-[var(--accent)]" : "border-[var(--border)]"}`}>
+                          {p.photo ? <img src={resolveMedia(p.photo)} alt="" loading="lazy" className="h-[64px] w-full object-cover" /> : <div className="h-[64px] w-full bg-[var(--space-surface-alt)]" />}
+                          <div className="p-2">
+                            <p className="line-clamp-2 min-h-7 text-[11px] font-semibold leading-tight">{title}</p>
+                            {compare > price && <p className="mt-1 text-[11px] text-[var(--dim)]"><s>{money(compare)}</s></p>}
+                            <p className="font-display text-[13px] font-black">+ {money(price)}</p>
+                            <button type="button" onClick={() => toggleBumpSlug(p.slug)} aria-pressed={added}
+                              className={`mt-1.5 flex min-h-8 w-full items-center justify-center gap-1 rounded-full px-2 text-[12px] font-black active:scale-[0.98] ${added ? "bg-emerald-600 text-white" : "bg-[var(--accent)] text-white"}`}>
+                              {added ? <><Check size={14} /> {tr("checkout.bumpAdded")}</> : <><Plus size={14} /> {tr("checkout.bumpAdd")}</>}
+                            </button>
+                            {added && (
+                              <button type="button" onClick={() => toggleBumpSlug(p.slug)} className="mt-1 min-h-7 w-full text-[11px] font-bold text-[var(--dim)] underline">
+                                {tr("checkout.bumpRemove")}
+                              </button>
+                            )}
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
+
 
             {error && (
               <p role="alert" className="mt-4 rounded-xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">
