@@ -650,15 +650,15 @@ function PrizeWheelFloating({ settings }: { settings: Settings }) {
   const L = (pt: string, es: string, en: string) => locale === "pt" ? pt : locale === "es" ? es : en;
   const active = (code: string) => (settings.coupons ?? []).find((c) => c.code.toUpperCase() === code && c.active !== false);
   const freeShipping = !isIntl && (settings.shippingOptions ?? []).some((o) => o.priceCents === 0);
-  type Prize = { label: string; detail: string; code?: string; weight: number; color: string };
+  type Prize = { label: string; short: string; detail: string; code?: string; weight: number; color: string };
   const prizes: Prize[] = [];
   const vf15 = active("VF15"); const vfapp = active("VFAPP20"); const vf10 = active("VFSHOP10");
-  if (vf15) prizes.push({ label: `${vf15.percent}% OFF`, detail: L("na primeira compra", "en la primera compra", "on your first order"), code: "VF15", weight: 3, color: "#07507e" });
-  if (freeShipping) prizes.push({ label: L("Frete grátis", "Envío gratis", "Free shipping"), detail: L("já vigente no Brasil", "ya vigente en Brasil", "already active in Brazil"), weight: 3, color: "#059669" });
-  if (vfapp) prizes.push({ label: `${vfapp.percent}% OFF`, detail: L("instalando o aplicativo", "instalando la aplicación", "installing the app"), code: "VFAPP20", weight: 1, color: "#ea580c" });
-  if (vf10) prizes.push({ label: `${vf10.percent}% OFF`, detail: L("na primeira compra", "en la primera compra", "on your first order"), code: "VFSHOP10", weight: 4, color: "#2563eb" });
-  if (vf10) prizes.push({ label: `${vf10.percent}% OFF`, detail: L("na próxima compra", "en la próxima compra", "on your next order"), code: "VFSHOP10", weight: 3, color: "#7c3aed" });
-  if (vf15) prizes.push({ label: `${vf15.percent}% OFF`, detail: L("no pré-cadastro", "en el registro", "when you sign up"), code: "VF15", weight: 2, color: "#db2777" });
+  if (vf15) prizes.push({ label: `${vf15.percent}% OFF`, short: `${vf15.percent}%\nOFF`, detail: L("na primeira compra", "en la primera compra", "on your first order"), code: "VF15", weight: 3, color: "#07507e" });
+  if (freeShipping) prizes.push({ label: L("Frete grátis", "Envío gratis", "Free shipping"), short: L("Frete\ngrátis", "Envío\ngratis", "Free\nshipping"), detail: L("já vigente no Brasil", "ya vigente en Brasil", "already active in Brazil"), weight: 3, color: "#059669" });
+  if (vfapp) prizes.push({ label: `${vfapp.percent}% OFF`, short: `${vfapp.percent}% OFF\napp`, detail: L("instalando o aplicativo", "instalando la aplicación", "installing the app"), code: "VFAPP20", weight: 1, color: "#ea580c" });
+  if (vf10) prizes.push({ label: `${vf10.percent}% OFF`, short: `${vf10.percent}%\nOFF`, detail: L("na primeira compra", "en la primera compra", "on your first order"), code: "VFSHOP10", weight: 4, color: "#2563eb" });
+  if (vf10) prizes.push({ label: `${vf10.percent}% OFF`, short: `${vf10.percent}%\nOFF`, detail: L("na próxima compra", "en la próxima compra", "on your next order"), code: "VFSHOP10", weight: 3, color: "#7c3aed" });
+  if (vf15) prizes.push({ label: `${vf15.percent}% OFF`, short: `${vf15.percent}%\nOFF`, detail: L("no pré-cadastro", "en el registro", "when you sign up"), code: "VF15", weight: 2, color: "#db2777" });
   const [hidden, setHidden] = useState(() => { try { return !!localStorage.getItem("vf-prize-wheel-done"); } catch { return false; } });
   const [open, setOpen] = useState(false);
   const [rotation, setRotation] = useState(0);
@@ -700,9 +700,9 @@ function PrizeWheelFloating({ settings }: { settings: Settings }) {
               <div className="absolute left-1/2 top-[-8px] z-10 -translate-x-1/2 text-2xl text-[var(--orange)]">▼</div>
               <div className="relative h-full w-full rounded-full shadow-xl ring-8 ring-white" style={{ background: `conic-gradient(${gradient})`, transform: `rotate(${rotation}deg)`, transition: spinning ? "transform 4.2s cubic-bezier(.12,.8,.08,1)" : undefined }}>
                 {prizes.map((pr, i) => (
-                  <span key={i} className="absolute left-1/2 top-1/2 w-[92px] origin-left text-left text-[11px] font-black leading-tight text-white" style={{ transform: `rotate(${i * seg + seg / 2 - 90}deg) translateX(34px)` }}>{pr.label}<span className="block text-[9px] font-bold text-white/85">{pr.detail}</span></span>
+                  <span key={i} aria-hidden="true" className="absolute left-1/2 top-1/2 w-[76px] origin-left whitespace-pre-line text-center font-display text-[13px] font-black leading-[1.05] text-white [text-shadow:0_1px_2px_rgba(0,0,0,0.35)]" style={{ transform: `rotate(${i * seg + seg / 2 - 90}deg) translateX(40px) translateY(-50%)` }}>{pr.short}</span>
                 ))}
-                <span className="absolute left-1/2 top-1/2 flex h-16 w-16 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-white font-display text-xs font-black text-[#07507e] shadow">VF Shop</span>
+                <span className="absolute left-1/2 top-1/2 flex h-14 w-14 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-white font-display text-xs font-black text-[#07507e] shadow">VF Shop</span>
               </div>
             </div>
             {!won ? (
