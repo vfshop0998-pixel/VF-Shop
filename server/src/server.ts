@@ -27,6 +27,7 @@ import { PG_SCHEMA_SQL } from "./pg-schema";
 import { MEDIA_EN } from "./media-en";
 import { MEDIA_ES } from "./media-es";
 import { MEDIA_PT } from "./media-pt";
+import { MEDIA_CATALOG_I18N } from "./media-catalog-i18n";
 import { createCtx, readBlobMeta } from "./sdk";
 import {
   PWA_ICON_ROUTES,
@@ -276,7 +277,7 @@ const server = createServer(async (req, res) => {
     if (req.method === "GET" && (url.pathname.startsWith("/media-en/") || url.pathname.startsWith("/media-es/"))) {
       const isEs = url.pathname.startsWith("/media-es/");
       const name = decodeURIComponent(url.pathname.slice(isEs ? "/media-es/".length : "/media-en/".length));
-      const media = (isEs ? MEDIA_ES[name] : MEDIA_EN[name]) ?? MEDIA_PT[name];
+      const media = (isEs ? MEDIA_ES[name] : MEDIA_EN[name]) ?? MEDIA_CATALOG_I18N[name] ?? MEDIA_PT[name];
       if (!media) { res.writeHead(404); res.end(); return; }
       const data = Buffer.from(media.base64, "base64");
       const range = req.headers.range?.match(/bytes=(\d+)-(\d*)/);

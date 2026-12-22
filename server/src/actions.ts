@@ -3058,15 +3058,29 @@ const EMPTY_SPANISH: SpanishContent = {
   specsEs: [], variationsEs: [], descriptionBlocksEs: [],
   photosEn: [], photosEs: [],
 };
+/** Nome de fornecedor nunca vai ao cliente da gringa: limpa menções
+ * herdadas da importação ("on CJ", "en CJ") dos textos EN/ES. */
+function cleanSupplierText(v: string): string {
+  return v
+    .replace(/\s+(?:on|en|na|no)\s+CJ\b/g, "")
+    .replace(/\bCJ Dropshipping\b/g, "VF Shop")
+    .replace(/\bAliExpress\b/g, "VF Shop")
+    .replace(/\bShopee\b/g, "VF Shop");
+}
+function cleanBlocks<T extends { type: string; content: string }>(blocks: T[]): T[] {
+  return blocks.map((b) =>
+    b.type === "image" || b.type === "video" ? b : { ...b, content: cleanSupplierText(b.content) },
+  );
+}
 function spanishOfSlug(slug: string): SpanishContent {
   const es = CATALOG_ES[slug];
   return {
-    titleEs: es?.titleEs ?? "",
-    subtitleEs: es?.subtitleEs ?? "",
-    descriptionEs: es?.descriptionEs ?? "",
-    specsEs: es?.specsEs ?? [],
+    titleEs: cleanSupplierText(es?.titleEs ?? ""),
+    subtitleEs: cleanSupplierText(es?.subtitleEs ?? ""),
+    descriptionEs: cleanSupplierText(es?.descriptionEs ?? ""),
+    specsEs: (es?.specsEs ?? []).map((x) => ({ label: cleanSupplierText(x.label), value: cleanSupplierText(x.value) })),
     variationsEs: es?.variationsEs ?? [],
-    descriptionBlocksEs: es?.descriptionBlocksEs ?? [],
+    descriptionBlocksEs: cleanBlocks(es?.descriptionBlocksEs ?? []),
     photosEn: CATALOG_PHOTOS_EN[slug] ?? [],
     photosEs: CATALOG_PHOTOS_ES[slug] ?? [],
   };
@@ -3401,12 +3415,15 @@ function catalogRowToSellable(row: CatalogRow): SellableProduct {
     ...en,
     // Correções EN da auditoria da loja toda: só preenchem campo
     // vazio ou variação com português; conteúdo do Admin manda.
-    subtitleEn: en.subtitleEn || fix?.subtitleEn || "",
-    descriptionEn: en.descriptionEn || fix?.descriptionEn || "",
+    titleEn: cleanSupplierText(en.titleEn),
+    subtitleEn: cleanSupplierText(en.subtitleEn || fix?.subtitleEn || ""),
+    descriptionEn: cleanSupplierText(en.descriptionEn || fix?.descriptionEn || ""),
+    specsEn: en.specsEn.map((x) => ({ label: cleanSupplierText(x.label), value: cleanSupplierText(x.value) })),
     variationsEn: fix?.variationsEn ?? en.variationsEn,
-    descriptionBlocksEn: en.descriptionBlocksEn.length
-      ? en.descriptionBlocksEn
-      : fix?.descriptionBlocksEn ?? [],
+    // Fix com blocos substitui os do banco só nos produtos cuja
+    // imagem de descrição tinha texto em português (auditoria);
+    // nos demais, bloco do Admin/banco manda.
+    descriptionBlocksEn: cleanBlocks(fix?.descriptionBlocksEn ?? en.descriptionBlocksEn),
     ...es,
     commissionType: row.commissionType === "fixed" ? "fixed" : "percent",
     commissionValue: row.commissionValue ?? 0,
