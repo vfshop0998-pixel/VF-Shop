@@ -400,8 +400,10 @@ export function resolveMediaLocale(content: string, locale: Locale): string {
   }
   return resolveMedia(content);
 }
-export const PRODUCT_VIDEO_EN = "/media-en/product-video-en-v2.mp4";
-export const PRODUCT_VIDEO_EN_POSTER = "/media-en/product-video-en-v2-poster.jpg";
+export const PRODUCT_VIDEO_EN = "/media-en/product-video-en-v3.mp4";
+export const PRODUCT_VIDEO_EN_POSTER = "/media-en/product-video-en-v3-poster.jpg";
+export const PRODUCT_VIDEO_ES = "/media-es/product-video-es.mp4";
+export const PRODUCT_VIDEO_ES_POSTER = "/media-es/product-video-es-poster.jpg";
 
 /**
  * A review's photo field can hold several photos of the same place grouped
@@ -1581,7 +1583,7 @@ export type DeliveryLocation = { city: string; uf: string };
 
 /** Extrai o prazo (mín., máx.) em dias de um texto de frete do Admin. */
 export function parseDeliveryEta(eta: string): [number, number] {
-  const range = eta.match(/(\d+)\s*a\s*(\d+)/);
+  const range = eta.match(/(\d+)\s*(?:a|to|-|–)\s*(\d+)/i);
   if (range) return [Number(range[1]), Number(range[2])];
   const single = eta.match(/(\d+)/);
   if (single) return [Number(single[1]), Number(single[1])];

@@ -1574,6 +1574,91 @@ function classifyMpToken(raw: string): {
 // credentials it runs in a clearly-labeled demo mode, like Mercado Pago.
 // ---------------------------------------------------------------------------
 
+function paypalBaseUrl(s: StoreSettings): string {
+  return s.paypalEnv === "live"
+    ? "https://api-m.paypal.com"
+    : "https://api-m.sandbox.paypal.com";
+}
+
+// Detalhe útil do erro do PayPal: a mensagem genérica ("semantically
+// incorrect, or failed business validation") não diz a causa — quem diz
+// é details[].issue/description. Sem isso o diagnóstico fica cego.
+function paypalErrorDetail(data: Record<string, unknown>, httpStatus: number): string {
+  const details = Array.isArray(data.details) ? data.details : [];
+  const parts = details
+    .map((d) => {
+      const r = asRecord(d);
+      const issue = asString(r.issue);
+      const description = asString(r.description);
+      const field = asString(r.field);
+      return [issue, description, field].filter(Boolean).join(" — ");
+    })
+    .filter(Boolean);
+  const debugId = asString(data.debug_id);
+  const base = parts.join("; ") || asString(data.message) || asString(data.error_description) || `HTTP ${httpStatus}`;
+  return debugId ? `${base} (debug_id ${debugId})` : base;
+}
+
+async function paypalAccessToken(
+  s: StoreSettings,
+  signal?: AbortSignal,
+): Promise<{ token: string; error: string }> {
+  const clientId = s.paypalClientId.trim();
+  const secret = s.paypalSecret.trim();
+  if (!clientId || !secret) return { token: "", error: "sem credenciais" };
+  const basic = Buffer.from(`${clientId}:${secret}`).toString("base64");
+  const res = await fetch(`${paypalBaseUrl(s)}/v1/oauth2/token`, {
+    method: "POST",
+    headers: {
+      Authorization: `Basic ${basic}`,
+      "Content-Type": "application/x-www-form-urlencoded",
+    },
+    body: "grant_type=client_credentials",
+    signal,
+  });
+  const data = asRecord(await res.json().catch(() => ({})));
+  const token = asString(data.access_token);
+  if (!res.ok || !token) {
+    return { token: "", error: paypalErrorDetail(data, res.status) };
+  }
+  return { token, error: "" };
+}
+
+async function paypalApi(
+  s: StoreSettings,
+  method: "GET" | "POST",
+  path: string,
+  body?: unknown,
+  requestId?: string,
+): Promise<{ ok: boolean; httpStatus: number; data: Record<string, unknown> }> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 25_000);
+  try {
+    const auth = await paypalAccessToken(s, ctrl.signal);
+    if (!auth.token) return { ok: false, httpStatus: 401, data: { message: auth.error } };
+    const res = await fetch(`${paypalBaseUrl(s)}${path}`, {
+      method,
+      headers: {
+        Authorization: `Bearer ${auth.token}`,
+        "Content-Type": "application/json",
+        ...(requestId ? { "PayPal-Request-Id": requestId } : {}),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: ctrl.signal,
+    });
+    const data = asRecord(await res.json().catch(() => ({})));
+    return { ok: res.ok, httpStatus: res.status, data };
+  } catch (e) {
+    return {
+      ok: false,
+      httpStatus: 0,
+      data: { message: e instanceof Error ? e.message : "sem resposta do PayPal" },
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function createPayPalPayment(
   s: StoreSettings,
   orderCode: string,
@@ -1610,10 +1695,6 @@ async function createPayPalPayment(
       }),
     };
   }
-  const base =
-    s.paypalEnv === "live"
-      ? "https://api-m.paypal.com"
-      : "https://api-m.sandbox.paypal.com";
   const fail = (detail: string): PaymentResult => ({
     status: "erro",
     info: JSON.stringify({
@@ -1631,46 +1712,50 @@ async function createPayPalPayment(
             : `We could not start the PayPal payment${detail ? ` (${detail})` : ""}. Your order was registered, but payment is pending — please contact the store to finish it.`,
     }),
   });
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 25_000);
   try {
-    const basic = Buffer.from(`${clientId}:${secret}`).toString("base64");
-    const tokenRes = await fetch(`${base}/v1/oauth2/token`, {
-      method: "POST",
-      headers: {
-        Authorization: `Basic ${basic}`,
-        "Content-Type": "application/x-www-form-urlencoded",
-      },
-      body: "grant_type=client_credentials",
-      signal: ctrl.signal,
-    });
-    const tokenData = asRecord(await tokenRes.json().catch(() => ({})));
-    const accessToken = asString(tokenData.access_token);
-    if (!tokenRes.ok || !accessToken) {
-      return fail(asString(tokenData.error_description) || `HTTP ${tokenRes.status}`);
-    }
-    const orderRes = await fetch(`${base}/v2/checkout/orders`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        "Content-Type": "application/json",
-        "PayPal-Request-Id": `${orderCode}${keySuffix}`,
-      },
-      body: JSON.stringify({
+    // Volta para a página do pedido na loja: é lá que a captura é
+    // confirmada no servidor (action capturePayPalOrder) e o pedido
+    // muda de pendente para pago. Sem return_url o cliente aprovava
+    // no PayPal e nada capturava o pagamento.
+    const orderPage = `https://vf-shop-zmeb.onrender.com/#/pedido/${orderCode}`;
+    const orderRes = await paypalApi(
+      s,
+      "POST",
+      "/v2/checkout/orders",
+      {
         intent: "CAPTURE",
+        payment_source: {
+          paypal: {
+            experience_context: {
+              brand_name: "VF Shop",
+              locale: locale === "es" ? "es-ES" : locale === "pt" ? "pt-BR" : "en-US",
+              landing_page: "LOGIN",
+              shipping_preference: "NO_SHIPPING",
+              user_action: "PAY_NOW",
+              return_url: `${orderPage}?paypal=return`,
+              cancel_url: `${orderPage}?paypal=cancel`,
+            },
+          },
+        },
         purchase_units: [
           {
             reference_id: orderCode,
+            custom_id: orderCode,
             description: s.productTitle.slice(0, 127),
+            soft_descriptor: "VF SHOP",
             amount: { currency_code: currency, value: amountValue },
           },
         ],
-      }),
-      signal: ctrl.signal,
-    });
-    const orderData = asRecord(await orderRes.json().catch(() => ({})));
+      },
+      `${orderCode}${keySuffix}`,
+    );
+    const orderData = orderRes.data;
     if (!orderRes.ok) {
-      return fail(asString(orderData.message) || `HTTP ${orderRes.status}`);
+      const detail = paypalErrorDetail(orderData, orderRes.httpStatus);
+      console.error(
+        `[paypal] criar ordem ${orderCode} ${currency} ${amountValue}: HTTP ${orderRes.httpStatus} ${detail}`,
+      );
+      return fail(detail);
     }
     const links = Array.isArray(orderData.links) ? orderData.links : [];
     let payUrl = "";
@@ -1690,6 +1775,7 @@ async function createPayPalPayment(
         copyPaste: "",
         payUrl,
         paymentId: asString(orderData.id),
+        paypalOrderStatus: asString(orderData.status),
         amountUsd: amountValue,
         currency,
         note:
@@ -1702,12 +1788,238 @@ async function createPayPalPayment(
     };
   } catch {
     return fail("sem resposta do PayPal");
-  } finally {
-    clearTimeout(timer);
   }
 }
 
 
+
+// Captura do PayPal depois que o cliente aprova na página do PayPal.
+// Criar a ordem NÃO cobra: sem esta captura o dinheiro não entra e o
+// pedido fica pendente para sempre. Idempotente: pedido já aprovado ou
+// captura já feita não cobra de novo. Nunca aprova só pela palavra do
+// navegador — reconsulta a ordem/captura na API com as credenciais da
+// loja e confere valor, moeda e código do pedido.
+async function capturePayPalForOrder(
+  ctx: Ctx,
+  code: string,
+): Promise<{ row: OrderRow | null; message: string }> {
+  const s = await loadSettings(ctx);
+  const db = ctx.db<typeof schema>();
+  const rows = await db
+    .select()
+    .from(schema.orders)
+    .where(eq(schema.orders.code, code.trim().toUpperCase()))
+    .limit(1);
+  const row = rows[0];
+  if (!row) return { row: null, message: "pedido nao encontrado" };
+  if (row.paymentStatus === "aprovado") return { row, message: "ja aprovado" };
+  if (!s.paypalClientId.trim() || !s.paypalSecret.trim()) {
+    return { row, message: "paypal nao configurado" };
+  }
+  let parsed: Record<string, unknown> = {};
+  try {
+    parsed = JSON.parse(row.paymentInfo) as Record<string, unknown>;
+  } catch {
+    return { row, message: "paymentInfo invalido" };
+  }
+  const isSplit = parsed.split === true && Array.isArray(parsed.parts);
+  const parts = isSplit ? (parsed.parts as Array<Record<string, unknown>>) : null;
+  const infos: Array<Record<string, unknown>> = parts
+    ? parts.map((p) => asRecord(p.info))
+    : [parsed];
+  let changed = false;
+  let lastMessage = "sem ordem PayPal para capturar";
+  for (let i = 0; i < infos.length; i++) {
+    const info = infos[i]!;
+    const part = parts?.[i];
+    if (part && part.status === "aprovado") continue;
+    if (info.mode !== "paypal" && info.method !== "paypal") continue;
+    const paypalOrderId = asString(info.paymentId);
+    if (!paypalOrderId) continue;
+    const check = await paypalApi(
+      s,
+      "GET",
+      `/v2/checkout/orders/${encodeURIComponent(paypalOrderId)}`,
+    );
+    if (!check.ok) {
+      lastMessage = `reconsulta falhou: ${paypalErrorDetail(check.data, check.httpStatus)}`;
+      console.error(`[paypal] reconsultar ordem ${row.code}: ${lastMessage}`);
+      continue;
+    }
+    let orderData = check.data;
+    let status = asString(orderData.status);
+    if (status === "APPROVED") {
+      const capture = await paypalApi(
+        s,
+        "POST",
+        `/v2/checkout/orders/${encodeURIComponent(paypalOrderId)}/capture`,
+        {},
+        `capture-${paypalOrderId}`,
+      );
+      if (!capture.ok) {
+        const detail = paypalErrorDetail(capture.data, capture.httpStatus);
+        // Já capturada numa tentativa anterior: reconsulta e segue.
+        if (!/ORDER_ALREADY_CAPTURED|already captured/i.test(detail)) {
+          lastMessage = `captura falhou: ${detail}`;
+          console.error(`[paypal] capturar ordem ${row.code}: ${lastMessage}`);
+          continue;
+        }
+        const again = await paypalApi(
+          s,
+          "GET",
+          `/v2/checkout/orders/${encodeURIComponent(paypalOrderId)}`,
+        );
+        if (!again.ok) continue;
+        orderData = again.data;
+        status = asString(orderData.status);
+      } else {
+        orderData = capture.data;
+        status = asString(orderData.status);
+      }
+    }
+    if (status !== "COMPLETED") {
+      lastMessage = `ordem PayPal ainda nao aprovada pelo cliente (status ${status || "desconhecido"})`;
+      info.paypalOrderStatus = status;
+      changed = true;
+      continue;
+    }
+    const unit = asRecord(
+      (Array.isArray(orderData.purchase_units) ? orderData.purchase_units : [])[0],
+    );
+    const captures = asRecord(unit.payments).captures;
+    const capture = asRecord(Array.isArray(captures) ? captures[0] : undefined);
+    const captureStatus = asString(capture.status);
+    const amount = asRecord(capture.amount);
+    const expectedValue = asString(info.amountUsd);
+    const expectedCurrency = asString(info.currency);
+    const customId = asString(capture.custom_id) || asString(unit.custom_id);
+    if (captureStatus && captureStatus !== "COMPLETED") {
+      lastMessage = `captura PayPal nao concluida (status ${captureStatus})`;
+      continue;
+    }
+    if (
+      (expectedValue && asString(amount.value) && asString(amount.value) !== expectedValue) ||
+      (expectedCurrency && asString(amount.currency_code) && asString(amount.currency_code) !== expectedCurrency) ||
+      (customId && customId !== row.code)
+    ) {
+      lastMessage = "captura PayPal com valor/moeda/pedido diferente do esperado; nao aprovado";
+      console.error(`[paypal] ${row.code}: ${lastMessage}`);
+      continue;
+    }
+    info.paypalOrderStatus = "COMPLETED";
+    info.captureId = asString(capture.id);
+    info.captureStatus = captureStatus || "COMPLETED";
+    info.note =
+      row.locale === "es"
+        ? "Pago confirmado por PayPal. ¡Gracias por tu compra!"
+        : row.locale === "pt"
+          ? "Pagamento confirmado pelo PayPal. Obrigado pela compra!"
+          : "Payment confirmed via PayPal. Thank you for your purchase!";
+    if (part) part.status = "aprovado";
+    changed = true;
+    lastMessage = "pagamento PayPal capturado";
+  }
+  const allPaid = parts
+    ? parts.every((p) => p.status === "aprovado")
+    : infos.some((info) => info.captureStatus === "COMPLETED");
+  if (!changed && !allPaid) return { row, message: lastMessage };
+  const paymentInfo = JSON.stringify(parsed);
+  const now = new Date();
+  let stages: Record<string, string> = {};
+  try {
+    stages = JSON.parse(row.stageTimestamps || "{}") as Record<string, string>;
+  } catch {
+    stages = {};
+  }
+  if (allPaid && !stages.confirmado) stages.confirmado = now.toISOString();
+  await db
+    .update(schema.orders)
+    .set({
+      paymentInfo,
+      paymentStatus: allPaid ? "aprovado" : row.paymentStatus,
+      status: allPaid && row.status === "pendente" ? "confirmado" : row.status,
+      stageTimestamps: JSON.stringify(stages),
+    })
+    .where(eq(schema.orders.id, row.id));
+  const updated = {
+    ...row,
+    paymentInfo,
+    paymentStatus: allPaid ? "aprovado" : row.paymentStatus,
+    status: allPaid && row.status === "pendente" ? "confirmado" : row.status,
+    stageTimestamps: JSON.stringify(stages),
+  } as OrderRow;
+  if (allPaid) {
+    notifyOrderPush(ctx, "paid", toOrder(updated));
+    void sendOrderEmail(s, {
+      code: row.code,
+      customerName: row.customerName,
+      email: row.email,
+      productTitle: row.productTitle,
+      quantity: row.quantity,
+      subtotalCents: row.subtotalCents,
+      discountCents: row.discountCents,
+      shippingCents: row.shippingCents,
+      shippingName: row.shippingName,
+      orderBumpCents: row.orderBumpCents,
+      orderBumpTitle: row.orderBumpTitle,
+      totalCents: row.totalCents,
+      couponCode: row.couponCode,
+      paymentMethod: row.paymentMethod,
+      paymentStatus: "aprovado",
+      parts: null,
+      single: { copyPaste: "", payUrl: "", qrCodeBase64: "" },
+      market: row.market === "intl" ? "intl" : "br",
+      usdRate: s.usdRate,
+      eurPerUsd: s.eurPerUsd,
+      currency: row.currency === "EUR" ? "EUR" : row.currency === "USD" ? "USD" : "BRL",
+      locale: row.locale === "es" ? "es" : row.locale === "en" ? "en" : "pt",
+    });
+  }
+  ctx.invalidateQueries();
+  return { row: updated, message: allPaid ? "pedido aprovado" : lastMessage };
+}
+
+// Webhook do PayPal (POST /webhooks/paypal, ver server.ts). Proteção:
+// nunca aprovar pelo corpo do evento — reconsulta ordem/captura na API
+// com as credenciais da loja (capturePayPalForOrder) antes de aprovar.
+// Idempotente: evento repetido de pedido já aprovado não faz nada.
+export async function handlePayPalWebhook(
+  ctx: Ctx,
+  body: unknown,
+): Promise<{ ok: boolean; message: string }> {
+  const payload = asRecord(body);
+  const eventType = asString(payload.event_type);
+  const resource = asRecord(payload.resource);
+  const customId = asString(resource.custom_id);
+  const relatedOrderId = asString(
+    asRecord(asRecord(resource.supplementary_data).related_ids).order_id,
+  );
+  const captureId = asString(resource.id);
+  let code = customId;
+  if (!code && (relatedOrderId || captureId)) {
+    const db = ctx.db<typeof schema>();
+    const rows = await db
+      .select()
+      .from(schema.orders)
+      .orderBy(desc(schema.orders.id))
+      .limit(500);
+    const found = rows.find(
+      (r) =>
+        (relatedOrderId && r.paymentInfo.includes(relatedOrderId)) ||
+        (captureId && r.paymentInfo.includes(captureId)),
+    );
+    code = found?.code ?? "";
+  }
+  if (!code) return { ok: true, message: "sem codigo do pedido; ignorado" };
+  if (
+    eventType &&
+    !["PAYMENT.CAPTURE.COMPLETED", "CHECKOUT.ORDER.APPROVED", "CHECKOUT.ORDER.COMPLETED"].includes(eventType)
+  ) {
+    return { ok: true, message: `evento ${eventType}; sem aprovacao` };
+  }
+  const result = await capturePayPalForOrder(ctx, code);
+  return { ok: true, message: result.message };
+}
 
 // ---------------------------------------------------------------------------
 // Stripe — checkout internacional com cartão (USD/EUR), ao lado do
@@ -10307,8 +10619,16 @@ export const Actions = {
           }
         }
       }
-      // Payment descriptions carry the bought product's own title.
-      const sPay: StoreSettings = { ...s, productTitle, priceCents: unitPrice };
+      // Payment descriptions carry the bought product's own title, no
+      // idioma que o cliente viu (a descrição aparece na tela do
+      // PayPal para o cliente de fora).
+      const paymentTitle =
+        market === "intl"
+          ? (orderLocale === "es"
+              ? sellable?.titleEs || sellable?.titleEn
+              : sellable?.titleEn) || productTitle
+          : productTitle;
+      const sPay: StoreSettings = { ...s, productTitle: paymentTitle, priceCents: unitPrice };
       const subtotal = unitPrice * args.quantity;
       // Progressive quantity discount (1/2/3+ units tiers) applies first;
       // the coupon percent then applies on the already-discounted subtotal,
@@ -10834,6 +11154,20 @@ export const Actions = {
     },
   }),
 
+  capturePayPalOrder: defineAction({
+    description:
+      "Confirms a PayPal payment after the buyer returns from PayPal: re-checks the PayPal order server-side, captures it if approved, and marks the store order as paid. Idempotent and safe to call from the public order page.",
+    request: z.object({ code: z.string().min(3).max(40) }),
+    response: z.object({ order: orderShape.nullable(), message: z.string() }),
+    async handler(ctx, args) {
+      const result = await capturePayPalForOrder(ctx, args.code);
+      return {
+        order: result.row ? toOrder(result.row) : null,
+        message: result.message,
+      };
+    },
+  }),
+
   adminLogin: defineAction({
     description: "Checks the admin PIN and returns the full store settings for the Admin panel.",
     request: z.object({ pin: z.string().min(1).max(40) }),
@@ -11016,6 +11350,19 @@ export const Actions = {
     },
   }),
 
+
+  testPayPalConnection: defineAction({
+    description: "Diagnóstico do PayPal no Admin (PIN required): autentica com Client ID/Secret salvos e devolve só se as credenciais do ambiente escolhido foram aceitas — sem expor as chaves e sem criar cobrança.",
+    request: z.object({ pin: z.string().min(1).max(40) }),
+    response: z.object({ status: z.enum(["empty", "ok", "error"]), message: z.string() }),
+    async handler(ctx, args) {
+      const s = await loadSettings(ctx); assertAdmin(s, args.pin);
+      if (!s.paypalClientId.trim() || !s.paypalSecret.trim()) return { status: "empty" as const, message: "Salve o Client ID e o Secret Live do PayPal no Admin antes de testar. Nunca mande as chaves no chat." };
+      const auth = await paypalAccessToken(s);
+      if (!auth.token) return { status: "error" as const, message: `O PayPal não aceitou as credenciais salvas no ambiente ${s.paypalEnv === "live" ? "produção (live)" : "sandbox"} (${auth.error}). Confira se Client ID e Secret são do mesmo app e do mesmo ambiente.` };
+      return { status: "ok" as const, message: `Credenciais do PayPal aceitas no ambiente ${s.paypalEnv === "live" ? "produção (live)" : "sandbox"}. Este teste confirma as chaves; a prova final é abrir a tela do PayPal num pedido e fazer o teste pequeno conferindo o nome do recebedor.` };
+    },
+  }),
 
   testStripeConnection: defineAction({
     description: "Diagnóstico da Stripe no Admin (PIN required): lê a conta com a chave secreta salva e devolve só se cobranças/payouts estão habilitados — sem expor a chave e sem criar cobrança.",
@@ -14632,7 +14979,7 @@ export const Actions = {
       const email = args.email.trim().toLowerCase();
       let digits = args.whatsapp.replace(/\D/g, "");
       if (args.market === "br" && digits.startsWith("55") && digits.length > 11) digits = digits.slice(2);
-      if (digits.length < 10 || digits.length > (args.market === "intl" ? 15 : 11)) {
+      if (digits.length < (args.market === "intl" ? 7 : 10) || digits.length > (args.market === "intl" ? 15 : 11)) {
         throw new Error(
           "Informe um WhatsApp válido com DDD (10 ou 11 dígitos).",
         );

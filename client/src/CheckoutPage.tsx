@@ -724,6 +724,11 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
   // Split payment: only Pix and credit card (Pix + card, Pix + Pix,
   // or card + card). Boleto está desativado também no pagamento único.
   const splitMethods: Method[] = isIntl ? availableMethods : ["pix", "cartao"];
+  // Pagamento dividido (Pix + cartão) é só do Brasil: fora do Brasil
+  // um rascunho antigo com split ligado é desligado.
+  useEffect(() => {
+    if (isIntl && split) setSplit(false);
+  }, [isIntl, split]);
   // Escova na gringa com frete incluso (Admin > Mercado
   // Internacional): preço único e frete grátis aqui, mesmo total de
   // antes. Outros produtos internacionais seguem com frete separado.
@@ -1088,11 +1093,14 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
     }
   };
 
+  const phoneDigits = phone.replace(/\D/g, "");
   const phoneValid = isIntl
-    ? phone.replace(/\D/g, "").length >= 10
+    ? phoneDigits.length >= 7 && phoneDigits.length <= 15
     : isValidBRPhone(phone);
   const phoneError =
-    phone.trim().length > 0 && !phoneValid ? tr("checkout.phoneError") : "";
+    phone.trim().length > 0 && !phoneValid
+      ? tr(isIntl ? "checkout.phoneErrorIntl" : "checkout.phoneError")
+      : "";
   // Step 1: no Brasil, CPF com 11 dígitos; fora do Brasil não há CPF.
   const step1Valid =
     name.trim().length >= 3 &&
@@ -1638,7 +1646,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
                 )}
                 <div>
                   <label htmlFor="f-phone" className={labelCls}>{tr("checkout.phone")}</label>
-                  <input {...FIELDS.createOrder.phone} id="f-phone" inputMode="tel" value={phone} onChange={(e) => setPhone(isIntl ? e.target.value : maskPhone(e.target.value))} placeholder={isIntl ? tr("checkout.phonePhIntl") : tr("checkout.phonePh")} autoComplete="tel" aria-invalid={phoneError ? true : undefined} aria-describedby={phoneError ? "f-phone-error" : undefined} className={inputCls} />
+                  <input {...FIELDS.createOrder.phone} id="f-phone" inputMode="tel" value={phone} onChange={(e) => setPhone(isIntl ? e.target.value : maskPhone(e.target.value))} placeholder={isIntl ? (locale === "es" ? "+34 612 34 56 78" : locale === "pt" ? "+351 912 345 678" : tr("checkout.phonePhIntl")) : tr("checkout.phonePh")} autoComplete="tel" aria-invalid={phoneError ? true : undefined} aria-describedby={phoneError ? "f-phone-error" : undefined} className={inputCls} />
                   {phoneError ? (
                     <p id="f-phone-error" role="alert" className="mt-1 text-xs font-semibold text-red-600">
                       {phoneError}
@@ -1815,7 +1823,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
                       ? tr("checkout.methodPixSubDiscount", { p: settings.pixDiscountPercent })
                       : tr("checkout.methodPixSub"),
                   },
-                  cartao: { icon: CreditCard, title: tr("checkout.methodCard"), sub: tr("checkout.methodCardSub") },
+                  cartao: { icon: CreditCard, title: tr("checkout.methodCard"), sub: tr(isIntl ? "checkout.methodCardSubIntl" : "checkout.methodCardSub") },
                   boleto: { icon: Barcode, title: tr("checkout.methodBoleto"), sub: tr("checkout.methodBoletoSub") },
                   paypal: { icon: Wallet, title: tr("checkout.methodPaypal"), sub: tr("checkout.methodPaypalSub") },
                   stripe: { icon: CreditCard, title: tr("checkout.methodStripe"), sub: tr("checkout.methodStripeSub") },
@@ -1866,7 +1874,10 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
                 </p>
               ))}
 
-            {/* One payment or split in two */}
+            {/* One payment or split in two: só no Brasil (Pix + cartão).
+                Fora do Brasil o pagamento é um só, via PayPal. */}
+            {!isIntl && (
+            <>
             <div className="mt-4 grid grid-cols-2 gap-2" role="group" aria-label={tr("checkout.howToPayAria")}>
               <button
                 type="button"
@@ -2020,6 +2031,8 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
                     : tr("checkout.splitBad", { min: money(100), total: money(totalBeforePix) })}
                 </p>
               </div>
+            )}
+            </>
             )}
 
             {/* Guia da forma escolhida — no cartão do Brasil o formulário

@@ -330,9 +330,14 @@ export function WelcomePopup({
               setError(t("welcome.emailInvalid"));
               return;
             }
-            const waDigits = whatsapp.replace(/\D/g, "").replace(/^55(?=\d{10,11}$)/, "");
-            if (waDigits.length < 10 || waDigits.length > 11) {
-              setError(t("welcome.whatsappRequired"));
+            const waDigits = isIntl
+              ? whatsapp.replace(/\D/g, "")
+              : whatsapp.replace(/\D/g, "").replace(/^55(?=\d{10,11}$)/, "");
+            const waValid = isIntl
+              ? waDigits.length >= 7 && waDigits.length <= 15
+              : waDigits.length >= 10 && waDigits.length <= 11;
+            if (!waValid) {
+              setError(t(isIntl ? "welcome.whatsappRequiredIntl" : "welcome.whatsappRequired"));
               return;
             }
             register.mutate();
@@ -377,7 +382,7 @@ export function WelcomePopup({
               <input
                 value={whatsapp}
                 onChange={(e) => setWhatsapp(e.target.value)}
-                placeholder={t("welcome.whatsappPh")}
+                placeholder={isIntl ? (locale === "es" ? "+34 612 34 56 78" : locale === "pt" ? "+351 912 345 678" : "+1 (555) 123-4567") : t("welcome.whatsappPh")}
                 type="tel"
                 autoComplete="tel"
                 className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-[15px] outline-none focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent)]/25"

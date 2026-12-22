@@ -29,6 +29,8 @@ PRODUCT_VIDEO,
 PRODUCT_VIDEO_POSTER,
 PRODUCT_VIDEO_EN,
 PRODUCT_VIDEO_EN_POSTER,
+PRODUCT_VIDEO_ES,
+PRODUCT_VIDEO_ES_POSTER,
 resolveMediaLocale,
 Stars,
 beforeAfterPairs,
@@ -941,8 +943,8 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
           : baseSettings.descriptionBlocks,
   };
   const reviews: Review[] = copy ? copy.importedReviews.map((r, i) => ({ id: i + 1, name: r.name || t("reviews.customerFallback"), rating: Math.min(5, Math.max(1, Math.round(r.rating) || 5)), title: r.title ?? "", body: r.body, titleEn: r.titleEn ?? "", bodyEn: r.bodyEn ?? "", titleEs: r.titleEs ?? "", bodyEs: r.bodyEs ?? "", photoUrl: r.photoUrl, videoUrl: r.videoUrl, verified: false, createdAt: r.date || "" })) : baseReviews;
-  const mainVideo = locale !== "pt" ? PRODUCT_VIDEO_EN : PRODUCT_VIDEO;
-  const mainVideoPoster = locale !== "pt" ? PRODUCT_VIDEO_EN_POSTER : PRODUCT_VIDEO_POSTER;
+  const mainVideo = locale === "es" ? PRODUCT_VIDEO_ES : locale === "en" ? PRODUCT_VIDEO_EN : PRODUCT_VIDEO;
+  const mainVideoPoster = locale === "es" ? PRODUCT_VIDEO_ES_POSTER : locale === "en" ? PRODUCT_VIDEO_EN_POSTER : PRODUCT_VIDEO_POSTER;
   const copyVideoSrc = copy ? (copy.videoUrl === "asset:demo-video" ? mainVideo : copy.videoUrl ? resolveMedia(copy.videoUrl) : "") : mainVideo;
   const copySpecs = copy ? (locale !== "pt" && copy.specsEn.length > 0 ? copy.specsEn : copy.specs) : [];
   const copyDescription = copy ? (locale !== "pt" && copy.descriptionEn ? copy.descriptionEn : copy.description) : "";
