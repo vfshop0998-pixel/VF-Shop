@@ -21,7 +21,6 @@ import {
   Footer,
   InstallmentBrands,
   OfferTopBar,
-  ProductTopBar,
   OfferRedStrip,
   Stars,
   WhatsAppSupport,
@@ -375,10 +374,6 @@ export function ProductPage({
       {reviews.length > 0 && (
         <StoryBubble reviews={reviews} settings={settings} fallback={false} />
       )}
-
-      {/* Barra fina estilo marketplace com a logomarca nova no topo
-          da página do produto (pedido do dono em 21/12/2026). */}
-      <ProductTopBar branding={product ? { storeName: product.storeName, logoUrl: product.logoUrl } : undefined} onCart={addToBag} />
       <main className="mx-auto max-w-5xl">
         {query.isPending && (
           <p className="py-16 text-center text-[var(--dim)]">

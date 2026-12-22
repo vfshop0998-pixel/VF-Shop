@@ -154,6 +154,11 @@ export const FIELDS = {
     "orderBump": {
       "name": "orderBump"
     },
+    "orderBumpSlugs": {
+      "name": "orderBumpSlugs",
+      "minLength": 1,
+      "maxLength": 80
+    },
     "productSlug": {
       "name": "productSlug",
       "maxLength": 80
@@ -503,6 +508,14 @@ export const FIELDS = {
         "imageUrl": {
           "name": "imageUrl",
           "maxLength": 2000
+        },
+        "carouselEnabled": {
+          "name": "carouselEnabled"
+        },
+        "productSlugs": {
+          "name": "productSlugs",
+          "minLength": 1,
+          "maxLength": 80
         }
       },
       "storeCategories": {

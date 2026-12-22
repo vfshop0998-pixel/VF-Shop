@@ -132,6 +132,12 @@ const orderBumpSchema = z.object({
   descriptionEs: z.string().max(300).default(""),
   priceCents: z.number().int().min(0).max(100000000).default(0),
   imageUrl: z.string().max(2000).default(""),
+  // Carrossel de produtos relacionados da vitrine no checkout.
+  // Ligado por padrão; productSlugs vazio = seleção automática por
+  // nicho/palavras do produto principal. Com slugs, só eles aparecem
+  // (na ordem da lista), sempre excluindo o produto já comprado.
+  carouselEnabled: z.boolean().default(true),
+  productSlugs: z.array(z.string().trim().min(1).max(80)).max(30).default([]),
 });
 const DEFAULT_ORDER_BUMP: z.infer<typeof orderBumpSchema> = {
   enabled: false,
@@ -143,6 +149,8 @@ const DEFAULT_ORDER_BUMP: z.infer<typeof orderBumpSchema> = {
   descriptionEs: "",
   priceCents: 0,
   imageUrl: "",
+  carouselEnabled: true,
+  productSlugs: [],
 };
 
 // Categorias de nicho da loja grande (2026-12-15): criadas
@@ -9786,6 +9794,10 @@ export const Actions = {
       // dos descontos (cupom e quantidade valem só para o produto
       // principal) e não entra na comissão do afiliado.
       orderBump: z.boolean().default(false),
+      // Order bumps do carrossel: slugs de produtos da vitrine que o
+      // cliente adicionou no checkout. Preço/título/mercado são
+      // resolvidos de novo no servidor; cliente nunca manda valor.
+      orderBumpSlugs: z.array(z.string().trim().min(1).max(80)).max(6).default([]),
       // Which product is being bought: "" or "escova" = the main product
       // (the scrubber, from settings); any other value is the slug of a
       // vitrine product, which has its OWN price/title/photos/checkout
@@ -10177,14 +10189,58 @@ export const Actions = {
         s.orderBump.priceCents > 0 &&
         s.orderBump.title.trim().length > 0;
       let orderBumpCents = 0;
-      let orderBumpTitle = "";
+      const orderBumpTitles: string[] = [];
       if (args.orderBump) {
         if (!bumpEnabled) {
           throw new Error("Order bump indisponível no momento.");
         }
-        orderBumpCents = s.orderBump.priceCents;
-        orderBumpTitle = s.orderBump.title.trim();
+        orderBumpCents += s.orderBump.priceCents;
+        orderBumpTitles.push(s.orderBump.title.trim());
       }
+      // Carrossel de relacionados: cada slug é validado contra a
+      // vitrine ativa do mesmo mercado, sem duplicar o produto
+      // principal nem repetir o mesmo bump. Preço do afiliado vale
+      // quando há ref válido (produto pausado volta ao preço oficial);
+      // fora do Brasil, preço próprio em dólar manda, igual ao
+      // produto principal. Bump não recebe cupom/quantidade/Pix no
+      // pagamento único e não entra na comissão do afiliado.
+      const bumpSlugs = [...new Set(args.orderBumpSlugs.map((x) => x.trim()).filter(Boolean))];
+      if (bumpSlugs.length > 0) {
+        if (s.orderBump.carouselEnabled === false) {
+          throw new Error("Order bump indisponível no momento.");
+        }
+        const configuredSlugs = (s.orderBump.productSlugs ?? []).map((x) => x.trim()).filter(Boolean);
+        const sellableAll = await listSellableProducts(ctx, s, true, market);
+        for (const slug of bumpSlugs) {
+          if (slug === productSlug) continue;
+          if (configuredSlugs.length > 0 && !configuredSlugs.includes(slug)) {
+            throw new Error("Produto extra indisponível no momento.");
+          }
+          const found = sellableAll.find((x) => x.slug === slug);
+          if (!found || found.basePriceCents <= 0 || found.variations.some((v) => v.options.length > 1)) {
+            throw new Error("Produto extra indisponível no momento.");
+          }
+          const ov = overrides.get(slug);
+          const appliedBump = applyOverride(found, ov?.paused ? undefined : ov);
+          let bumpPrice = appliedBump.salePriceCents;
+          const bumpUsd = appliedBump.priceUsdCents !== found.priceUsdCents
+            ? appliedBump.priceUsdCents
+            : appliedBump.customPriceCents != null && appliedBump.customPriceCents > 0
+              ? 0
+              : found.priceUsdCents;
+          if (market === "intl" && bumpUsd > 0) {
+            bumpPrice = Math.round(bumpUsd * s.usdRate);
+          }
+          if (bumpPrice <= 0) throw new Error("Produto extra indisponível no momento.");
+          orderBumpCents += bumpPrice;
+          orderBumpTitles.push(
+            orderLocale === "en" && appliedBump.titleEn
+              ? appliedBump.titleEn
+              : appliedBump.title,
+          );
+        }
+      }
+      const orderBumpTitle = orderBumpTitles.join(" + ");
       const prePixTotal = baseTotal + orderBumpCents;
       const buyer: BuyerInfo = {
         name: args.customerName,

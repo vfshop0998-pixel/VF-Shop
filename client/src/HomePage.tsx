@@ -680,18 +680,15 @@ function PrizeWheelFloating({ settings }: { settings: Settings }) {
   };
   return (
     <>
-      <div className="fixed bottom-[76px] right-3 z-40 flex items-center">
+      <div className="fixed bottom-[72px] right-3 z-40">
         <button type="button" onClick={() => setOpen(true)} aria-label={L("Girar a roletinha de prêmios", "Girar la ruleta de premios", "Spin the prize wheel")}
-          className="vf-coupon-float flex min-h-12 items-center gap-2 rounded-full bg-[#07507e] py-1.5 pl-1.5 pr-4 text-left text-white shadow-xl ring-2 ring-white active:scale-[0.97]">
-          <span className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full" style={{ background: `conic-gradient(${gradient})` }}>
-            <span className="flex h-4 w-4 items-center justify-center rounded-full bg-white text-[9px] font-black text-[#07507e]">★</span>
+          className="vf-coupon-float relative flex h-11 w-11 items-center justify-center rounded-full bg-[#07507e] p-1 text-white shadow-lg ring-2 ring-white active:scale-[0.96]">
+          <span className="relative flex h-full w-full items-center justify-center rounded-full" style={{ background: `conic-gradient(${gradient})` }}>
+            <span className="flex h-3.5 w-3.5 items-center justify-center rounded-full bg-white text-[8px] font-black text-[#07507e]">★</span>
           </span>
-          <span className="leading-tight">
-            <span className="font-display block text-[13px] font-black">{L("Roletinha de prêmios", "Ruleta de premios", "Prize wheel")}</span>
-            <span className="block text-[11px] font-semibold text-white/85">{L("gire e ganhe cupom", "gira y gana un cupón", "spin to win a coupon")}</span>
-          </span>
+          <span aria-hidden="true" className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--orange)] px-0.5 text-[9px] font-black leading-none text-white ring-2 ring-white">%</span>
         </button>
-        <button type="button" aria-label="×" onClick={closeAll} className="absolute -right-1 -top-2 flex h-6 w-6 items-center justify-center rounded-full bg-slate-700 text-white shadow"><X size={13} /></button>
+        <button type="button" aria-label="×" onClick={closeAll} className="absolute -left-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-slate-700 text-white shadow"><X size={11} /></button>
       </div>
       {open && (
         <div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/55 p-3 sm:items-center" role="dialog" aria-modal="true" aria-label={L("Roletinha de prêmios", "Ruleta de premios", "Prize wheel")}>
@@ -1056,7 +1053,7 @@ function HeroCarousel({ settings, openSheet }: { settings: Settings; openSheet: 
         goSlide(idx + (end < start ? 1 : -1));
       }}
     >
-      <div key={cur.key} className={`relative bg-gradient-to-r ${cur.bg} px-12 py-4 sm:px-14`}>
+      <div key={cur.key} className={`relative bg-gradient-to-r ${cur.bg} px-12 pb-5 pt-4 sm:px-14`}>
         <div aria-hidden="true" className="pointer-events-none absolute -right-6 -top-8 h-28 w-28 rounded-full bg-white/15" />
         <p className="font-display relative text-xl font-black leading-tight">{cur.title}</p>
         <p className="relative mt-0.5 text-[13px] font-semibold text-white/90">{cur.sub}</p>
@@ -1074,10 +1071,10 @@ function HeroCarousel({ settings, openSheet }: { settings: Settings; openSheet: 
           </button>
         </>
       )}
-      <div className="absolute bottom-2 right-3 z-10 flex items-center gap-1 rounded-full bg-black/20 px-2 py-1.5 backdrop-blur-sm">
+      <div className="absolute bottom-1.5 right-3 z-10 flex items-center gap-[5px]" aria-label={L("Banners", "Banners", "Banners")}>
         {slides.map((sl, i) => (
           <button key={sl.key} type="button" aria-label={`${i + 1}`} onClick={() => goSlide(i)}
-            className={`h-1.5 rounded-full transition-all ${i === idx % slides.length ? "w-4 bg-white" : "w-1.5 bg-white/55"}`} />
+            className={`h-[5px] w-[5px] shrink-0 rounded-full p-0 transition-opacity ${i === idx % slides.length ? "bg-white opacity-100" : "bg-white/50 opacity-70"}`} />
         ))}
       </div>
     </section>

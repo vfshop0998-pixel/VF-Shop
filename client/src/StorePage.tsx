@@ -39,7 +39,6 @@ resolveMedia,
 reviewVideoOf,
 tierPercentFor,
 OfferTopBar,
-ProductTopBar,
 OfferRedStrip,
 type Review,
 type Settings,
@@ -1092,10 +1091,6 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
       <OfferTopBar settings={settings} />
       {/* Bolinha Stories flutuante (fixed): acompanha a rolagem */}
       <StoryBubble reviews={reviews} settings={settings} />
-
-      {/* Barra fina estilo marketplace com a logomarca nova no topo
-          da página do produto (pedido do dono em 21/12/2026). */}
-      <ProductTopBar branding={copy ? { storeName: copy.storeName, logoUrl: copy.logoUrl } : undefined} onCart={addToBag} />
       <main className="mx-auto max-w-5xl">
         {/* Gallery + buy box */}
         <div className="grid min-w-0 gap-0 md:grid-cols-2 md:gap-6 md:px-4 md:pt-5">

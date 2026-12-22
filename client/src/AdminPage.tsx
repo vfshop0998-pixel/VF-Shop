@@ -1814,6 +1814,17 @@ function SettingsForm({ pin, initial }: { pin: string; initial: AdminSettings })
         <p className="mt-1 text-sm text-[var(--dim)]">{t("admin.bumpSub")}</p>
         <div className="mt-4 space-y-4">
           <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm font-semibold">
+            <input type="checkbox" checked={s.orderBump.carouselEnabled !== false} onChange={(e) => set("orderBump", { ...s.orderBump, carouselEnabled: e.target.checked })} className="h-5 w-5 accent-[#0b7ab8]" />
+            Carrossel de produtos relacionados no checkout
+          </label>
+          <div>
+            <label htmlFor="s-bump-slugs" className={labelCls}>Produtos do carrossel (slugs, um por linha)</label>
+            <textarea id="s-bump-slugs" key={(s.orderBump.productSlugs ?? []).join("|")} defaultValue={(s.orderBump.productSlugs ?? []).join("\n")}
+              onBlur={(e) => set("orderBump", { ...s.orderBump, productSlugs: e.target.value.split(/[\n,]+/).map((x) => x.trim()).filter(Boolean).slice(0, 30) })}
+              placeholder={"Vazio = automático por nicho (ex.: limpeza puxa limpeza/casa/cozinha)"} rows={3} className={inputCls} />
+            <p className="mt-1 text-xs text-[var(--dim)]">Com slugs preenchidos, só esses produtos aparecem, na ordem da lista. O produto principal nunca se repete no carrossel.</p>
+          </div>
+          <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm font-semibold">
             <input type="checkbox" checked={s.orderBump.enabled} onChange={(e) => set("orderBump", { ...s.orderBump, enabled: e.target.checked })} className="h-5 w-5 accent-[#0b7ab8]" />
             {t("admin.bumpEnabled")}
           </label>

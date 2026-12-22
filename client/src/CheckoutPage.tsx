@@ -367,6 +367,12 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
     enabled: productSlug.length > 0,
   });
   const catalogProduct = catalogQuery.data?.product ?? null;
+  const bumpCatalogQuery = useQuery({
+    queryKey: ["checkout-bumps", isIntl ? "intl" : "br", refCode],
+    queryFn: () => api.getPublicCatalog({ market: isIntl ? "intl" : "br", refCode }),
+    enabled: baseSettings.orderBump.carouselEnabled !== false,
+    staleTime: 60_000,
+  });
   // Variações escolhidas na página do produto (cor, voltagem, modelo,
   // kit): guardadas em sessionStorage pela página de vendas; validadas
   // de novo no servidor. Cada opção pode mudar o preço unitário.
@@ -477,6 +483,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
   // Order bump (Admin > Order bump): produto extra opcional, marcado
   // por padrão quando está ligado no Admin; o cliente pode desmarcar.
   const [bumpChecked, setBumpChecked] = useState(true);
+  const [selectedBumpSlugs, setSelectedBumpSlugs] = useState<string[]>([]);
   const [method, setMethod] = useState<Method>("pix");
   // Split payment: one order paid in two parts (two cards, Pix + card, …).
   const [split, setSplit] = useState(false);
@@ -693,7 +700,49 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
   };
   const bumpActive =
     bump.enabled && bump.priceCents > 0 && bump.title.trim().length > 0;
-  const bumpCents = bumpActive && bumpChecked ? bump.priceCents : 0;
+  // Carrossel de order bumps: produtos reais da vitrine do mesmo
+  // mercado, relacionados ao produto principal. Admin pode fixar os
+  // slugs; vazio = automático por nicho/palavras (limpeza puxa
+  // limpeza/casa/cozinha). Produto principal, sem estoque, sem preço
+  // e com variação de escolha ficam fora para não duplicar nem
+  // vender variação errada.
+  const mainSlug = catalogProduct ? productSlug : "escova";
+  const configuredBumpSlugs = (bump.productSlugs ?? []).map((x) => x.trim()).filter(Boolean);
+  const bumpPriceOf = (p: { priceCents: number; priceUsdCents: number }) =>
+    isIntl && p.priceUsdCents > 0 ? Math.round(p.priceUsdCents * baseSettings.usdRate) : p.priceCents;
+  const norm = (x: string) => x.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const mainText = norm(`${settings.productTitle} ${catalogProduct?.category ?? "casa-e-decoracao"}`);
+  const cleaningMain = /escova|limpeza|clean|scrub|banheiro|cozinha|pano|microfibra/.test(mainText);
+  const relatedBumps = (() => {
+    const all = (bumpCatalogQuery.data?.products ?? []).filter(
+      (p) => p.slug !== mainSlug && p.inStock && !p.hasVariations && bumpPriceOf(p) > 0,
+    );
+    if (configuredBumpSlugs.length > 0) {
+      return configuredBumpSlugs
+        .map((slug) => all.find((p) => p.slug === slug))
+        .filter((p): p is NonNullable<typeof p> => !!p)
+        .slice(0, 12);
+    }
+    const mainCategory = (bumpCatalogQuery.data?.products ?? []).find((p) => p.slug === mainSlug)?.categorySlug ?? "";
+    const score = (p: (typeof all)[number]) => {
+      const text = norm(`${p.title} ${p.titleEn} ${p.subtitle} ${p.categorySlug}`);
+      let n = 0;
+      if (mainCategory && p.categorySlug === mainCategory) n += 40;
+      if (cleaningMain && /limpeza|clean|escova|pano|microfibra|banheiro|cozinha|casa|organiz/.test(text)) n += 35;
+      if (/casa|cozinha|utilidade|ferramenta/.test(p.categorySlug)) n += 8;
+      if (p.freeShipping) n += 3;
+      return n;
+    };
+    return [...all]
+      .sort((a, b) => score(b) - score(a) || bumpPriceOf(a) - bumpPriceOf(b))
+      .slice(0, 10);
+  })();
+  const selectedBumps = relatedBumps.filter((p) => selectedBumpSlugs.includes(p.slug));
+  const toggleBumpSlug = (slug: string) =>
+    setSelectedBumpSlugs((cur) => cur.includes(slug) ? cur.filter((x) => x !== slug) : [...cur, slug].slice(0, 6));
+  const bumpCents =
+    (bumpActive && bumpChecked ? bump.priceCents : 0) +
+    selectedBumps.reduce((acc, p) => acc + bumpPriceOf(p), 0);
   const totalBeforePix = subtotal - tierDiscount - discount + shipCents + bumpCents;
   const tiers = [...effTiers].sort((a, b) => a.minQty - b.minQty);
   const activeTier = tiers.reduce(
@@ -798,6 +847,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
         shippingId: effShippingId,
         couponCode: coupon?.code ?? "",
         orderBump: bumpActive && bumpChecked,
+        orderBumpSlugs: selectedBumps.map((p) => p.slug),
         paymentMethod: effMethod,
         paymentParts: split
           ? [
@@ -1291,6 +1341,40 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
                 </label>
               )}
 
+              {relatedBumps.length > 0 && (
+                <section className="mt-4" aria-label={tr("checkout.bumpCarouselTitle")}>
+                  <h3 className="font-display text-sm font-black">{tr("checkout.bumpCarouselTitle")}</h3>
+                  <p className="mt-0.5 text-xs leading-snug text-[var(--dim)]">{tr("checkout.bumpCarouselSub")}</p>
+                  <div className="-mx-4 mt-2.5 flex snap-x snap-mandatory gap-2.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                    {relatedBumps.map((p) => {
+                      const added = selectedBumpSlugs.includes(p.slug);
+                      const title = locale !== "pt" && p.titleEn ? p.titleEn : p.title;
+                      const price = bumpPriceOf(p);
+                      const compare = isIntl && p.compareAtUsdCents > 0 ? Math.round(p.compareAtUsdCents * baseSettings.usdRate) : p.compareAtCents;
+                      return (
+                        <article key={p.slug} className={`w-[132px] shrink-0 snap-start overflow-hidden rounded-xl border-2 bg-[var(--surface)] ${added ? "border-[var(--accent)]" : "border-[var(--border)]"}`}>
+                          {p.photo ? <img src={resolveMedia(p.photo)} alt="" loading="lazy" className="h-[86px] w-full object-cover" /> : <div className="h-[86px] w-full bg-[var(--space-surface-alt)]" />}
+                          <div className="p-2">
+                            <p className="line-clamp-2 min-h-8 text-[12px] font-semibold leading-tight">{title}</p>
+                            {compare > price && <p className="mt-1 text-[11px] text-[var(--dim)]"><s>{money(compare)}</s></p>}
+                            <p className="font-display text-sm font-black">+ {money(price)}</p>
+                            <button type="button" onClick={() => toggleBumpSlug(p.slug)} aria-pressed={added}
+                              className={`mt-1.5 flex min-h-9 w-full items-center justify-center gap-1 rounded-full px-2 text-[12px] font-black active:scale-[0.98] ${added ? "bg-emerald-600 text-white" : "bg-[var(--accent)] text-white"}`}>
+                              {added ? <><Check size={14} /> {tr("checkout.bumpAdded")}</> : <><Plus size={14} /> {tr("checkout.bumpAdd")}</>}
+                            </button>
+                            {added && (
+                              <button type="button" onClick={() => toggleBumpSlug(p.slug)} className="mt-1 min-h-7 w-full text-[11px] font-bold text-[var(--dim)] underline">
+                                {tr("checkout.bumpRemove")}
+                              </button>
+                            )}
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
+
               <dl className="mt-4 space-y-1.5 text-sm">
                 <div className="flex justify-between">
                   <dt className="text-[var(--dim)]">{tr("checkout.subtotal")}</dt>
@@ -1304,6 +1388,14 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
                     <dd className="font-semibold">+ {money(bumpCents)}</dd>
                   </div>
                 )}
+                {selectedBumps.map((p) => (
+                  <div key={p.slug} className="flex justify-between gap-3">
+                    <dt className="min-w-0 text-[var(--dim)]">
+                      {tr("checkout.bumpLine", { title: locale !== "pt" && p.titleEn ? p.titleEn : p.title })}
+                    </dt>
+                    <dd className="shrink-0 font-semibold">+ {money(bumpPriceOf(p))}</dd>
+                  </div>
+                ))}
                 {tierDiscount > 0 && (
                   <div className="flex justify-between text-emerald-600">
                     <dt>{tr("checkout.qtyDiscount", { qty, p: tierPct })}</dt>
