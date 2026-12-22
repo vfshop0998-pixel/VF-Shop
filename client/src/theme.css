@@ -147,3 +147,31 @@ canvas {
 @media (prefers-reduced-motion: reduce) {
   .vf-coupon-float { animation: none; }
 }
+
+/* Banners da vitrine (2026-12-22): entrada suave, arte flutuando,
+   moeda caindo no cofrinho e zoom lento na foto do produto. */
+@keyframes vf-banner-in {
+  from { opacity: 0.35; transform: translateX(14px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+.vf-banner-in { animation: vf-banner-in 0.45s ease-out; }
+@keyframes vf-banner-float {
+  0%, 100% { transform: translateY(0) rotate(-1deg); }
+  50% { transform: translateY(-6px) rotate(1deg); }
+}
+.vf-banner-float { animation: vf-banner-float 2.6s ease-in-out infinite; }
+@keyframes vf-banner-coin {
+  0% { transform: translateY(-10px) scale(0.85); opacity: 0; }
+  25% { opacity: 1; }
+  70% { transform: translateY(26px) scale(1); opacity: 1; }
+  100% { transform: translateY(34px) scale(0.7); opacity: 0; }
+}
+.vf-banner-coin { animation: vf-banner-coin 2.2s ease-in-out infinite; }
+@keyframes vf-banner-zoom {
+  from { transform: scale(1); }
+  to { transform: scale(1.08); }
+}
+.vf-banner-zoom { animation: vf-banner-zoom 4.2s ease-in-out infinite alternate; }
+@media (prefers-reduced-motion: reduce) {
+  .vf-banner-in, .vf-banner-float, .vf-banner-coin, .vf-banner-zoom { animation: none; }
+}

@@ -20,6 +20,8 @@ import {
   Menu,
   MessageCircle,
   PackageSearch,
+  PiggyBank,
+  Coins,
   PawPrint,
   Percent,
   Plus,
@@ -1009,23 +1011,110 @@ function InstallInviteCard({ settings }: { settings: Settings }) {
 }
 
 
-/** Carrossel do topo tipo stories (print circulado): banners menores e
- *  mais estreitos passando sozinhos — cupom 15, cupom 10, app, oferta
- *  do dia e frete — com pontinhos e arrastar com o dedo. Só anuncia
- *  cupom real/ativo nas configurações. */
-function HeroCarousel({ settings, openSheet }: { settings: Settings; openSheet: (s: Sheet) => void }) {
-  const { locale, isIntl } = useLocale();
-  const countdown = useCountdown(settings);
+/** Carrossel da vitrine: banners bonitos com imagens reais de produtos
+ *  variados, cofrinho/cupom animados, passando sozinhos no automático,
+ *  com setinhas, arrastar com o dedo e só bolinhas pequenininhas no
+ *  canto inferior (sem palitinhos cobrindo texto ou botão).
+ *  Só anuncia cupom/benefício real e ativo nas configurações; textos
+ *  seguem editáveis no Admin > Banners (overrides por tema). */
+function HeroCarousel({ settings, products, openSheet }: { settings: Settings; products: CatalogProduct[]; openSheet: (s: Sheet) => void }) {
+  const { locale, isIntl, money } = useLocale();
   const [idx, setIdx] = useState(0);
   const L = (pt: string, es: string, en: string) => (locale === "pt" ? pt : locale === "es" ? es : en);
-  const has = (code: string) => (settings.coupons ?? []).some((c) => c.code.toUpperCase() === code && c.active !== false);
-  type Slide = { key: string; bg: string; title: string; sub: string; btn: string; onClick: () => void };
+  const couponOf = (code: string) => (settings.coupons ?? []).find((c) => c.code.toUpperCase() === code && c.active !== false);
+  const ov = (theme: string) => settings.banners?.overrides?.[theme as keyof NonNullable<Settings["banners"]>["overrides"]];
+  const ovText = (theme: string, field: "title" | "subtitle" | "button", fallback: string) => {
+    const o = ov(theme) as Record<string, string> | undefined;
+    const lang = locale === "en" ? "En" : locale === "es" ? "Es" : "Pt";
+    return o?.[`${field}${lang}`]?.trim() || fallback;
+  };
+  // Fotos reais e variadas: destaque primeiro, depois um produto por
+  // nicho/categoria para o banner não parecer loja de um produto só.
+  const withPhoto = products.filter((p) => p.photo);
+  const featured = withPhoto.find((p) => p.featured) ?? withPhoto[0];
+  const varied: CatalogProduct[] = [];
+  const seenCat = new Set<string>();
+  for (const p of withPhoto) {
+    if (featured && p.slug === featured.slug) continue;
+    const cat = p.categorySlug || p.slug;
+    if (seenCat.has(cat)) continue;
+    seenCat.add(cat);
+    varied.push(p);
+    if (varied.length >= 6) break;
+  }
+  const photoOf = (p?: CatalogProduct) => (p?.photo ? resolveMedia(p.photo) : "");
+  const priceOf = (p?: CatalogProduct) => (!p ? 0 : isIntl && p.priceUsdCents > 0 ? Math.round(p.priceUsdCents * settings.usdRate) : p.priceCents);
+  const freeShipping = !isIntl && (settings.shippingOptions ?? []).some((o) => o.priceCents === 0);
+
+  type Slide = {
+    key: string; bg: string; badge: string; title: string; sub: string; btn: string;
+    onClick: () => void; art: "piggy" | "product" | "coupon" | "collage" | "app" | "shipping";
+    photo?: string; photos?: string[]; price?: string; priceNote?: string;
+  };
   const slides: Slide[] = [];
-  if (has("VF15")) slides.push({ key: "vf15", bg: "from-[#07507e] to-[#2563eb]", title: L("15% OFF no pré-cadastro", "15% OFF en el registro", "15% OFF when you sign up"), sub: L("Cupom VF15 na primeira compra", "Cupón VF15 en la primera compra", "VF15 coupon on your first order"), btn: L("Quero me cadastrar", "Quiero registrarme", "Sign me up"), onClick: () => openSheet("coupons") });
-  if (has("VFSHOP10")) slides.push({ key: "vf10", bg: "from-[#7a0d0d] to-[#b91c1c]", title: L("10% OFF na primeira compra", "10% OFF en la primera compra", "10% OFF your first order"), sub: L("Use o cupom VFSHOP10 no checkout", "Usa el cupón VFSHOP10", "Use coupon VFSHOP10 at checkout"), btn: L("Quero o desconto", "Quiero el descuento", "Get my discount"), onClick: () => openSheet("coupons") });
-  slides.push({ key: "oferta", bg: "from-[#7c2d12] to-[#ea580c]", title: offerName(settings, locale), sub: `${L("Termina em", "Termina en", "Ends in")} ${countdown}`, btn: L("Ver ofertas", "Ver ofertas", "See deals"), onClick: () => go("#/ofertas") });
-  if (has("VFAPP20") && !isStandaloneApp()) slides.push({ key: "app", bg: "from-[#312e81] to-[#07507e]", title: L("20% OFF no aplicativo", "20% OFF en la app", "20% OFF in the app"), sub: L("Instale e use o cupom VFAPP20", "Instala y usa el cupón VFAPP20", "Install and use coupon VFAPP20"), btn: L("Instalar aplicativo", "Instalar la app", "Install the app"), onClick: () => openSheet("install") });
-  slides.push({ key: "frete", bg: "from-[#065f46] to-[#059669]", title: isIntl ? L("Compra garantida", "Compra garantizada", "Buyer protection") : L("Frete grátis no Brasil", "Envío gratis en Brasil", "Free shipping in Brazil"), sub: L("Devolução grátis em até 7 dias", "Devolución gratis en 7 días", "Free returns within 7 days"), btn: L("Aproveitar", "Aprovechar", "Shop now"), onClick: () => go("#/ofertas") });
+  const vf15 = couponOf("VF15");
+  if (vf15) slides.push({
+    key: "vf15", bg: "from-[#07507e] via-[#0b6fa8] to-[#2563eb]", art: "piggy",
+    badge: L("Economize de verdade", "Ahorra de verdad", "Save for real"),
+    title: ovText("signup", "title", L(`${vf15.percent}% OFF no pré-cadastro`, `${vf15.percent}% OFF en el registro`, `${vf15.percent}% OFF when you sign up`)),
+    sub: ovText("signup", "subtitle", L("Guarde o cupom VF15 e pague menos na primeira compra", "Guarda el cupón VF15 y paga menos en tu primera compra", "Keep coupon VF15 and pay less on your first order")),
+    btn: ovText("signup", "button", L("Quero economizar", "Quiero ahorrar", "Start saving")),
+    onClick: () => openSheet("coupons"),
+  });
+  if (featured) {
+    const price = priceOf(featured);
+    const pix = !isIntl && settings.pixDiscountPercent > 0 ? Math.round(price * (1 - settings.pixDiscountPercent / 100)) : 0;
+    slides.push({
+      key: "destaque", bg: "from-[#7a0d0d] via-[#b91c1c] to-[#ea580c]", art: "product",
+      badge: L("Destaque da VF Shop", "Destacado de VF Shop", "VF Shop highlight"),
+      title: locale !== "pt" && featured.titleEn ? featured.titleEn : featured.title,
+      sub: L("O queridinho da casa, com kits para economizar mais", "El favorito de la casa, con kits para ahorrar más", "A customer favorite, with bundle savings"),
+      btn: L("Ver o destaque", "Ver el destacado", "See the highlight"),
+      onClick: () => go(featured.slug === "escova" ? `#/escova${refSuffix()}` : `#/produto/${featured.slug}${refSuffix()}`),
+      photo: photoOf(featured),
+      price: price > 0 ? money(price) : undefined,
+      priceNote: pix > 0 ? L(`no Pix ${money(pix)}`, "", "") : undefined,
+    });
+  }
+  const vf10 = couponOf("VFSHOP10");
+  if (vf10) slides.push({
+    key: "vf10", bg: "from-[#831843] via-[#be185d] to-[#db2777]", art: "coupon",
+    badge: L("Cupom de desconto", "Cupón de descuento", "Discount coupon"),
+    title: ovText("coupon", "title", L(`${vf10.percent}% OFF na primeira compra`, `${vf10.percent}% OFF en la primera compra`, `${vf10.percent}% OFF your first order`)),
+    sub: ovText("coupon", "subtitle", L("Use o cupom VFSHOP10 no checkout", "Usa el cupón VFSHOP10 en el checkout", "Use coupon VFSHOP10 at checkout")),
+    btn: ovText("coupon", "button", L("Quero o desconto", "Quiero el descuento", "Get my discount")),
+    onClick: () => openSheet("coupons"),
+    photo: photoOf(varied[0] ?? featured),
+  });
+  slides.push({
+    key: "oferta", bg: "from-[#7c2d12] via-[#c2410c] to-[#f59e0b]", art: "collage",
+    badge: L("Produtos variados", "Productos variados", "Varied products"),
+    title: ovText("week", "title", offerName(settings, locale)),
+    sub: ovText("week", "subtitle", L("Casa, cozinha, beleza e muito mais em oferta", "Casa, cocina, belleza y mucho más en oferta", "Home, kitchen, beauty and more on sale")),
+    btn: ovText("week", "button", L("Ver ofertas", "Ver ofertas", "See deals")),
+    onClick: () => go("#/ofertas"),
+    photos: varied.slice(0, 3).map(photoOf).filter(Boolean),
+  });
+  const vfapp = couponOf("VFAPP20");
+  if (vfapp && !isStandaloneApp()) slides.push({
+    key: "app", bg: "from-[#312e81] via-[#4338ca] to-[#07507e]", art: "app",
+    badge: L("No aplicativo sai mais barato", "En la app sale más barato", "Cheaper in the app"),
+    title: ovText("app", "title", L(`${vfapp.percent}% OFF no aplicativo`, `${vfapp.percent}% OFF en la app`, `${vfapp.percent}% OFF in the app`)),
+    sub: ovText("app", "subtitle", L("Instale e use o cupom VFAPP20", "Instala y usa el cupón VFAPP20", "Install and use coupon VFAPP20")),
+    btn: ovText("app", "button", L("Instalar aplicativo", "Instalar la app", "Install the app")),
+    onClick: () => openSheet("install"),
+    photo: photoOf(varied[1] ?? featured),
+  });
+  slides.push({
+    key: "frete", bg: "from-[#065f46] via-[#047857] to-[#059669]", art: "shipping",
+    badge: isIntl ? L("Compra protegida", "Compra protegida", "Protected purchase") : freeShipping ? L("Entrega para todo o Brasil", "Entrega para todo Brasil", "Delivery across Brazil") : L("Compra protegida", "Compra protegida", "Protected purchase"),
+    title: ovText("shipping", "title", isIntl ? L("Compra garantida", "Compra garantizada", "Buyer protection") : freeShipping ? L("Frete grátis no Brasil", "Envío gratis en Brasil", "Free shipping in Brazil") : L("Compra garantida", "Compra garantizada", "Buyer protection")),
+    sub: ovText("shipping", "subtitle", L("Devolução grátis em até 7 dias", "Devolución gratis en 7 días", "Free returns within 7 days")),
+    btn: ovText("shipping", "button", L("Aproveitar", "Aprovechar", "Shop now")),
+    onClick: () => go("#/ofertas"),
+    photo: photoOf(varied[2] ?? featured),
+  });
+
   const [autoTick, setAutoTick] = useState(0);
   const touchX = useRef<number | null>(null);
   const goSlide = (next: number) => {
@@ -1045,7 +1134,7 @@ function HeroCarousel({ settings, openSheet }: { settings: Settings; openSheet: 
   return (
     <section
       aria-label={cur.title}
-      className="relative mx-auto mt-3 w-[94%] max-w-xl touch-pan-y overflow-hidden rounded-3xl text-white shadow-sm sm:w-full"
+      className="relative mx-auto mt-3 w-[94%] max-w-xl touch-pan-y overflow-hidden rounded-3xl text-white shadow-md ring-1 ring-black/10 sm:w-full"
       onTouchStart={(e) => { touchX.current = e.touches[0]?.clientX ?? null; }}
       onTouchEnd={(e) => {
         const start = touchX.current;
@@ -1055,13 +1144,76 @@ function HeroCarousel({ settings, openSheet }: { settings: Settings; openSheet: 
         goSlide(idx + (end < start ? 1 : -1));
       }}
     >
-      <div key={cur.key} className={`relative bg-gradient-to-r ${cur.bg} px-12 pb-5 pt-4 sm:px-14`}>
-        <div aria-hidden="true" className="pointer-events-none absolute -right-6 -top-8 h-28 w-28 rounded-full bg-white/15" />
-        <p className="font-display relative text-xl font-black leading-tight">{cur.title}</p>
-        <p className="relative mt-0.5 text-[13px] font-semibold text-white/90">{cur.sub}</p>
-        <button type="button" onClick={cur.onClick} className="font-display relative mt-2.5 min-h-10 rounded-full bg-white px-5 text-sm font-black uppercase text-[#07507e] active:scale-[0.98]">
+      <div key={cur.key} className={`vf-banner-in relative min-h-[176px] bg-gradient-to-r ${cur.bg} py-4 pl-12 pr-[38%] sm:min-h-[196px] sm:pl-14 sm:pr-[36%]`}>
+        <div aria-hidden="true" className="pointer-events-none absolute -left-8 -top-10 h-32 w-32 rounded-full bg-white/15" />
+        <div aria-hidden="true" className="pointer-events-none absolute bottom-[-56px] left-[34%] h-32 w-32 rounded-full bg-black/10" />
+        <span className="relative inline-flex items-center gap-1 rounded-full bg-black/25 px-2.5 py-1 text-[10px] font-black uppercase tracking-wide">
+          <Sparkles size={12} className="text-[#ffd34d]" /> {cur.badge}
+        </span>
+        <p className="font-display relative mt-2 line-clamp-2 text-[22px] font-black leading-[1.05] drop-shadow-sm sm:text-[26px]">{cur.title}</p>
+        <p className="relative mt-1 line-clamp-2 text-[13px] font-semibold leading-snug text-white/92">{cur.sub}</p>
+        {cur.price && (
+          <p className="relative mt-1.5 flex flex-wrap items-baseline gap-x-2">
+            <span className="font-display text-xl font-black text-[#ffd34d]">{cur.price}</span>
+            {cur.priceNote && <span className="text-xs font-bold text-white/90">{cur.priceNote}</span>}
+          </p>
+        )}
+        <button type="button" onClick={cur.onClick} className="font-display relative mt-2.5 min-h-10 rounded-full bg-white px-5 text-sm font-black uppercase text-[#07507e] shadow-sm active:scale-[0.98]">
           {cur.btn}
         </button>
+
+        {/* Arte animada do banner: cofrinho, foto real do produto,
+            cupom, colagem de produtos variados, celular ou entrega. */}
+        <div aria-hidden="true" className="pointer-events-none absolute bottom-0 right-0 top-0 w-[38%] sm:w-[36%]">
+          {cur.art === "piggy" && (
+            <div className="absolute inset-0 flex items-center justify-center">
+              <span className="vf-banner-coin absolute top-[16%] flex h-9 w-9 items-center justify-center rounded-full bg-[#ffd34d] text-[#7c2d12] shadow-md ring-2 ring-white/70"><Coins size={19} /></span>
+              <span className="vf-banner-float flex h-[92px] w-[92px] items-center justify-center rounded-full bg-white/20 shadow-inner ring-1 ring-white/40 backdrop-blur-[1px] sm:h-[108px] sm:w-[108px]">
+                <PiggyBank size={64} strokeWidth={1.7} className="text-[#ffd7e6] drop-shadow" />
+              </span>
+              <span className="font-display absolute bottom-[13%] rounded-full bg-[#ffd34d] px-2.5 py-1 text-xs font-black text-[#7c2d12] shadow">VF15</span>
+            </div>
+          )}
+          {cur.art === "product" && cur.photo && (
+            <div className="absolute inset-y-3 right-3 left-1 overflow-hidden rounded-2xl shadow-lg ring-2 ring-white/70">
+              <img src={cur.photo} alt="" loading="eager" decoding="async" referrerPolicy="no-referrer" className="vf-banner-zoom h-full w-full object-cover" />
+            </div>
+          )}
+          {cur.art === "coupon" && (
+            <div className="absolute inset-0">
+              {cur.photo && <img src={cur.photo} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" className="absolute inset-y-3 right-3 left-2 h-[calc(100%-24px)] w-[calc(100%-20px)] rounded-2xl object-cover opacity-95 shadow-lg ring-2 ring-white/60" />}
+              <span className="vf-banner-float font-display absolute bottom-[14%] left-0 flex -rotate-6 items-center gap-1 rounded-lg bg-[#ffd34d] px-2.5 py-1.5 text-xs font-black text-[#7a0d0d] shadow-lg ring-2 ring-dashed ring-white/80">
+                <TicketPercent size={15} /> VFSHOP10
+              </span>
+            </div>
+          )}
+          {cur.art === "collage" && (
+            <div className="absolute inset-y-3 right-3 left-1 grid grid-cols-2 gap-1.5">
+              {(cur.photos?.length ? cur.photos : [cur.photo].filter(Boolean) as string[]).slice(0, 3).map((src, i) => (
+                <span key={src + i} className={`overflow-hidden rounded-xl shadow-md ring-2 ring-white/60 ${i === 0 ? "row-span-2" : ""}`}>
+                  <img src={src} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" className="vf-banner-zoom h-full w-full object-cover" />
+                </span>
+              ))}
+            </div>
+          )}
+          {cur.art === "app" && (
+            <div className="absolute inset-0 flex items-center justify-center">
+              <span className="vf-banner-float relative block h-[128px] w-[66px] overflow-hidden rounded-[18px] bg-[#0e1b2c] shadow-xl ring-2 ring-white/70 sm:h-[144px]">
+                {cur.photo && <img src={cur.photo} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" className="absolute inset-0 h-full w-full object-cover opacity-90" />}
+                <span className="absolute left-1/2 top-1.5 h-1.5 w-8 -translate-x-1/2 rounded-full bg-black/70" />
+                <span className="font-display absolute inset-x-1.5 bottom-2 rounded-full bg-[#ffd34d] py-1 text-center text-[10px] font-black text-[#312e81]">VFAPP20</span>
+              </span>
+            </div>
+          )}
+          {cur.art === "shipping" && (
+            <div className="absolute inset-0">
+              {cur.photo && <img src={cur.photo} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" className="absolute inset-y-3 right-3 left-2 h-[calc(100%-24px)] w-[calc(100%-20px)] rounded-2xl object-cover shadow-lg ring-2 ring-white/60" />}
+              <span className="vf-banner-float absolute bottom-[13%] left-0 flex h-11 w-11 items-center justify-center rounded-full bg-white text-[#065f46] shadow-lg">
+                <Truck size={23} />
+              </span>
+            </div>
+          )}
+        </div>
       </div>
       {slides.length > 1 && (
         <>
@@ -1202,7 +1354,7 @@ export function HomePage({ settings }: { settings: Settings }) {
       <StoreHeader settings={settings} categories={categories} openSheet={setSheet} />
       <main className="mx-auto max-w-6xl px-4 pb-12">
         <InstallInviteCard settings={settings} />
-        <HeroCarousel settings={settings} openSheet={setSheet} />
+        <HeroCarousel settings={settings} products={products} openSheet={setSheet} />
 
         {/* Mosaico estilo Mercado Livre/TikTok: 2 colunas com cartões
             de alturas variadas, produto grande e banner de categoria
