@@ -30,34 +30,34 @@ export const PWA_MANIFEST = {
   theme_color: "#07507e",
   categories: ["shopping", "lifestyle"],
   icons: [
-    { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
-    { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
-    { src: "/icons/icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+    { src: "/icons/icon-192-vf2.png", sizes: "192x192", type: "image/png", purpose: "any" },
+    { src: "/icons/icon-512-vf2.png", sizes: "512x512", type: "image/png", purpose: "any" },
+    { src: "/icons/icon-maskable-512-vf2.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
   ],
   shortcuts: [
     {
       name: "Oferta do dia",
       short_name: "Oferta do dia",
       url: "/#/",
-      icons: [{ src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" }],
+      icons: [{ src: "/icons/icon-192-vf2.png", sizes: "192x192", type: "image/png" }],
     },
     {
       name: "Rastrear pedido",
       short_name: "Rastrear",
       url: "/#/rastrear",
-      icons: [{ src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" }],
+      icons: [{ src: "/icons/icon-192-vf2.png", sizes: "192x192", type: "image/png" }],
     },
     {
       name: "Painel do afiliado",
       short_name: "Afiliado",
       url: "/#/afiliado",
-      icons: [{ src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" }],
+      icons: [{ src: "/icons/icon-192-vf2.png", sizes: "192x192", type: "image/png" }],
     },
     {
       name: "Admin VF Shop",
       short_name: "Admin",
       url: "/#/admin",
-      icons: [{ src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" }],
+      icons: [{ src: "/icons/icon-192-vf2.png", sizes: "192x192", type: "image/png" }],
     },
   ],
 };
@@ -79,7 +79,7 @@ export const PWA_OFFLINE_HTML = `<!doctype html>
   </head>
   <body>
     <main>
-      <img src="/icons/icon-192.png" alt="VF Shop" />
+      <img src="/icons/icon-192-vf2.png" alt="VF Shop" />
       <h1>Você está sem internet</h1>
       <p>A VF Shop precisa de conexão para mostrar preços e finalizar a compra com segurança. Confira sua internet e tente de novo.</p>
       <button type="button" onclick="location.reload()">Tentar novamente</button>
@@ -93,18 +93,18 @@ export const PWA_OFFLINE_HTML = `<!doctype html>
 // da rede (/api/ nunca entra em cache), então nada velho é vendido
 // como se fosse atual.
 export const PWA_SERVICE_WORKER = `
-const CACHE = "vf-shop-shell-v10";
+const CACHE = "vf-shop-shell-v11";
 const SHELL = [
   "/",
   "/index.html",
-  "/manifest.webmanifest",
+  "/manifest.webmanifest?v=vf2",
   "/offline.html",
-  "/icons/icon-192.png",
-  "/icons/icon-512.png",
-  "/icons/icon-maskable-512.png",
-  "/icons/apple-touch-icon.png",
-  "/icons/badge-96.png",
-  "/icons/transparent-96.png",
+  "/icons/icon-192-vf2.png",
+  "/icons/icon-512-vf2.png",
+  "/icons/icon-maskable-512-vf2.png",
+  "/icons/apple-touch-icon-vf2.png",
+  "/icons/badge-96-vf2.png",
+  "/icons/transparent-96-vf2.png",
   "/cash-register.mp3",
 ];
 
@@ -159,11 +159,11 @@ self.addEventListener("push", (event) => {
       // Android gera automaticamente um ícone à direita (segunda
       // logomarca). Com PNG transparente, esse espaço fica vazio e só
       // restam o ícone do aplicativo à esquerda e o badge.
-      icon: "/icons/transparent-96.png",
+      icon: "/icons/transparent-96-vf2.png",
       // Badge da barra de status: silhueta transparente da bolsinha.
       // Ícone colorido com fundo branco opaco vira quadradinho branco
       // no Android, que usa só o canal alfa do badge.
-      badge: "/icons/badge-96.png",
+      badge: "/icons/badge-96-vf2.png",
         tag: data.tag || "vf-shop-venda",
         silent: false,
         vibrate: data.sound === "cash-register" ? [90, 45, 90] : undefined,
@@ -391,6 +391,15 @@ export const PWA_ICON_ROUTES: Record<
   string,
   { size: number; maskable?: boolean; badge?: boolean; transparent?: boolean }
 > = {
+  "/icons/icon-192-vf2.png": { size: 192 },
+  "/icons/icon-512-vf2.png": { size: 512 },
+  "/icons/icon-maskable-512-vf2.png": { size: 512, maskable: true },
+  "/icons/apple-touch-icon-vf2.png": { size: 180 },
+  "/icons/badge-96-vf2.png": { size: 96, badge: true },
+  "/icons/transparent-96-vf2.png": { size: 96, transparent: true },
+  // Rotas antigas mantidas só como compatibilidade; manifesto, HTML e
+  // service worker apontam para as URLs versionadas acima para o Chrome
+  // não reaproveitar o ícone antigo guardado com cache immutable.
   "/icons/icon-192.png": { size: 192 },
   "/icons/icon-512.png": { size: 512 },
   "/icons/icon-maskable-512.png": { size: 512, maskable: true },
