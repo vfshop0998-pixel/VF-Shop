@@ -1457,7 +1457,7 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
       <Footer settings={settings} branding={copy ? { storeName: copy.storeName, logoUrl: copy.logoUrl } : undefined} />
 
       {/* Suporte no WhatsApp: sobe quando a barra inferior aparece */}
-      <WhatsAppSupport lifted={barVisible} />
+      <WhatsAppSupport lifted={barVisible} genericIcon />
 
       {/* Barra inferior: aparece só depois de passar da seção de
           bandeiras — sacolinha do lado + Comprar Agora direto ao checkout */}

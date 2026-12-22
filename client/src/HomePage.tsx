@@ -659,28 +659,30 @@ function PrizeWheelFloating({ settings }: { settings: Settings }) {
   if (vf10) prizes.push({ label: `${vf10.percent}% OFF`, short: `${vf10.percent}%\nOFF`, detail: L("na primeira compra", "en la primera compra", "on your first order"), code: "VFSHOP10", weight: 4, color: "#2563eb" });
   if (vf10) prizes.push({ label: `${vf10.percent}% OFF`, short: `${vf10.percent}%\nOFF`, detail: L("na próxima compra", "en la próxima compra", "on your next order"), code: "VFSHOP10", weight: 3, color: "#7c3aed" });
   if (vf15) prizes.push({ label: `${vf15.percent}% OFF`, short: `${vf15.percent}%\nOFF`, detail: L("no pré-cadastro", "en el registro", "when you sign up"), code: "VF15", weight: 2, color: "#db2777" });
-  const [hidden, setHidden] = useState(() => { try { return !!localStorage.getItem("vf-prize-wheel-done"); } catch { return false; } });
+  const [hidden, setHidden] = useState(() => { try { return !!sessionStorage.getItem("vf-prize-wheel-minimized"); } catch { return false; } });
+  const [alreadySpun] = useState(() => { try { return !!localStorage.getItem("vf-prize-wheel-prize-v2"); } catch { return false; } });
   const [open, setOpen] = useState(false);
   const [rotation, setRotation] = useState(0);
   const [spinning, setSpinning] = useState(false);
   const [won, setWon] = useState<Prize | null>(null);
   const [copied, setCopied] = useState(false);
-  if (hidden || prizes.length < 2) return null;
+  if (prizes.length < 2) return null;
   const seg = 360 / prizes.length;
   const gradient = prizes.map((pr, i) => `${pr.color} ${i * seg}deg ${(i + 1) * seg}deg`).join(", ");
-  const closeAll = () => { try { localStorage.setItem("vf-prize-wheel-done", "1"); } catch {} setHidden(true); setOpen(false); };
+  const closeAll = () => setOpen(false);
+  const minimize = () => { try { sessionStorage.setItem("vf-prize-wheel-minimized", "1"); } catch {} setHidden(true); setOpen(false); };
   const spin = () => {
-    if (spinning || won) return;
+    if (spinning || won || alreadySpun) return;
     const total = prizes.reduce((a, p) => a + p.weight, 0);
     let r = Math.random() * total; let idx = 0;
     for (let i = 0; i < prizes.length; i++) { r -= prizes[i]!.weight; if (r <= 0) { idx = i; break; } }
     const target = 360 * 6 + (360 - (idx * seg + seg / 2));
     setSpinning(true); setRotation(target);
-    window.setTimeout(() => { setWon(prizes[idx]!); setSpinning(false); try { localStorage.setItem("vf-prize-wheel-done", "1"); } catch {} }, 4200);
+    window.setTimeout(() => { setWon(prizes[idx]!); setSpinning(false); try { localStorage.setItem("vf-prize-wheel-prize-v2", JSON.stringify({ label: prizes[idx]!.label, code: prizes[idx]!.code ?? null })); } catch {} }, 4200);
   };
   return (
     <>
-      <div className="fixed bottom-[72px] right-3 z-40">
+      {!hidden && <div className="fixed bottom-[72px] right-3 z-40">
         <button type="button" onClick={() => setOpen(true)} aria-label={L("Girar a roletinha de prêmios", "Girar la ruleta de premios", "Spin the prize wheel")}
           className="vf-coupon-float relative flex h-11 w-11 items-center justify-center rounded-full bg-[#07507e] p-1 text-white shadow-lg ring-2 ring-white active:scale-[0.96]">
           <span className="relative flex h-full w-full items-center justify-center rounded-full" style={{ background: `conic-gradient(${gradient})` }}>
@@ -688,8 +690,8 @@ function PrizeWheelFloating({ settings }: { settings: Settings }) {
           </span>
           <span aria-hidden="true" className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--orange)] px-0.5 text-[9px] font-black leading-none text-white ring-2 ring-white">%</span>
         </button>
-        <button type="button" aria-label="×" onClick={closeAll} className="absolute -left-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-slate-700 text-white shadow"><X size={11} /></button>
-      </div>
+        <button type="button" aria-label="×" onClick={minimize} className="absolute -left-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-slate-700 text-white shadow"><X size={11} /></button>
+      </div>}
       {open && (
         <div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/55 p-3 sm:items-center" role="dialog" aria-modal="true" aria-label={L("Roletinha de prêmios", "Ruleta de premios", "Prize wheel")}>
           <div className="vf-slide-up relative w-full max-w-[380px] rounded-3xl bg-[var(--surface)] p-5 pb-safe text-center shadow-2xl">
@@ -706,7 +708,7 @@ function PrizeWheelFloating({ settings }: { settings: Settings }) {
               </div>
             </div>
             {!won ? (
-              <button type="button" onClick={spin} disabled={spinning} className="font-display mt-5 min-h-12 w-full rounded-full bg-[var(--orange)] px-6 font-black uppercase text-white disabled:opacity-60 active:scale-[0.98]">{spinning ? L("Girando…", "Girando…", "Spinning…") : L("Girar agora", "Girar ahora", "Spin now")}</button>
+              <button type="button" onClick={spin} disabled={spinning || alreadySpun} className="font-display mt-5 min-h-12 w-full rounded-full bg-[var(--orange)] px-6 font-black uppercase text-white disabled:opacity-60 active:scale-[0.98]">{alreadySpun ? L("Você já girou", "Ya giraste", "Already spun") : spinning ? L("Girando…", "Girando…", "Spinning…") : L("Girar agora", "Girar ahora", "Spin now")}</button>
             ) : (
               <div className="mt-5 rounded-2xl bg-[var(--space-surface-alt)] p-4">
                 <p className="font-display text-lg font-black">{L("Você ganhou", "Ganaste", "You won")}: {won.label}</p>

@@ -2154,7 +2154,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
       </main>
 
       <Footer settings={settings} />
-      <WhatsAppSupport />
+      <WhatsAppSupport genericIcon />
     </div>
   );
 }
