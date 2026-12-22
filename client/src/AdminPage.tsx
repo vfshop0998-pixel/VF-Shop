@@ -847,6 +847,13 @@ function SettingsForm({ pin, initial }: { pin: string; initial: AdminSettings })
     onSuccess: (r) => setPagarmeTest(r),
     onError: (e) => setPagarmeTest({ status: "error", message: e instanceof Error ? e.message : "Erro ao testar a Pagar.me." }),
   });
+  type PaypalTest = ApiResponse<typeof api, "testPayPalConnection">;
+  const [paypalTest, setPaypalTest] = useState<PaypalTest | null>(null);
+  const paypalTestMut = useMutation({
+    mutationFn: () => api.testPayPalConnection({ pin }),
+    onSuccess: (r) => setPaypalTest(r),
+    onError: (e) => setPaypalTest({ status: "error", message: e instanceof Error ? e.message : "Erro ao testar o PayPal." }),
+  });
   type StripeTest = ApiResponse<typeof api, "testStripeConnection">;
   const [stripeTest, setStripeTest] = useState<StripeTest | null>(null);
   const stripeTestMut = useMutation({
@@ -2142,6 +2149,22 @@ function SettingsForm({ pin, initial }: { pin: string; initial: AdminSettings })
             </div>
           </div>
           <p className="text-xs text-[var(--dim)]">{t("admin.ppNote")}</p>
+          <div>
+            <button
+              type="button"
+              disabled={paypalTestMut.isPending}
+              onClick={() => paypalTestMut.mutate()}
+              className="flex min-h-11 items-center gap-2 rounded-full border border-[var(--accent)] px-5 text-sm font-bold text-[var(--accent)] disabled:opacity-60"
+            >
+              <KeyRound size={16} />
+              {paypalTestMut.isPending ? "Testando…" : "Testar conexão com o PayPal"}
+            </button>
+            {paypalTest && (
+              <p role="status" className={`mt-2 rounded-xl px-3 py-2 text-sm font-semibold ${paypalTest.status === "ok" ? "bg-emerald-50 text-emerald-800" : "bg-red-50 text-red-700"}`}>
+                {paypalTest.message}
+              </p>
+            )}
+          </div>
           <div>
             <label htmlFor="s-mppub" className={labelCls}>Public Key do Mercado Pago</label>
             <input {...FIELDS.updateSettings.settings.mpPublicKey} id="s-mppub" value={s.mpPublicKey} onChange={(e) => set("mpPublicKey", e.target.value)} placeholder="APP_USR-…" className={inputCls} />
