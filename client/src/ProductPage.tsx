@@ -31,6 +31,7 @@ import {
   withNoTranslate, buyButtonLabel, buyButtonStyle, KitSelector, ColorSwatch } from "./lib";
 import { ReviewsSection, StoryBubble } from "./StorePage";
 import { useLocale } from "./i18n";
+import { readBagDraft, readProductChoice, saveBagDraft, saveProductChoice } from "./draft";
 
 function go(hash: string) {
   window.location.hash = hash;
@@ -67,16 +68,17 @@ export function ProductPage({
   settings: Settings;
 }) {
   const { t: tr, money, locale, currency, setLocaleSession, isIntl } = useLocale();
-  const [photoIdx, setPhotoIdx] = useState(0);
-  const [qty, setQty] = useState(1);
+  const [savedChoice] = useState(() => readProductChoice(slug));
+  const [photoIdx, setPhotoIdx] = useState(() => savedChoice?.photoIdx ?? 0);
+  const [qty, setQty] = useState(() => savedChoice?.qty ?? 1);
   const [bagOpen, setBagOpen] = useState(false);
-  const [inBag, setInBag] = useState(false);
+  const [inBag, setInBag] = useState(() => readBagDraft()?.slug === slug);
   const [reachedBA, setReachedBA] = useState(false);
   const [ioReachedBA, setIoReachedBA] = useState(false);
   const beforeAfterRef = useRef<HTMLDivElement>(null);
   // Variação escolhida pelo cliente: nome da variação → rótulo da opção.
   // Sem escolha, a opção padrão é a primeira de cada variação.
-  const [selectedVariation, setSelectedVariation] = useState<Record<string, string>>({});
+  const [selectedVariation, setSelectedVariation] = useState<Record<string, string>>(() => savedChoice?.selectedVariation ?? {});
 
   // A escova tem a página dela (a inicial da loja) — nunca esta.
   useEffect(() => {
@@ -347,21 +349,25 @@ export function ProductPage({
     dispDescription || dispBlocks.length > 0 || product?.descriptionImage
   );
 
-  const startCheckout = () => {
-    sessionStorage.setItem("vf-qty", String(qty));
-    sessionStorage.setItem("vf-product-slug", slug);
-    const variation = dispVariations
+  // Rascunho da loja: kit/quantidade, variação e foto escolhida
+  // voltam ao reabrir este produto, mesmo depois de fechar o app.
+  useEffect(() => {
+    saveProductChoice(slug, { qty, selectedVariation, photoIdx });
+  }, [slug, qty, selectedVariation, photoIdx]);
+
+  const chosenVariationList = () =>
+    dispVariations
       .map((v) => ({
         name: v.name,
         option: selectedVariation[v.name] ?? v.options[0]?.label ?? "",
       }))
       .filter((v) => v.option);
-    sessionStorage.setItem("vf-variation", JSON.stringify(variation));
+  const startCheckout = () => {
+    saveBagDraft({ slug, qty, variations: chosenVariationList(), market: intl ? "intl" : "br" });
     go("#/checkout");
   };
   const addToBag = () => {
-    sessionStorage.setItem("vf-qty", String(qty));
-    sessionStorage.setItem("vf-product-slug", slug);
+    saveBagDraft({ slug, qty, variations: chosenVariationList(), market: intl ? "intl" : "br" });
     setInBag(true);
     setBagOpen(true);
   };

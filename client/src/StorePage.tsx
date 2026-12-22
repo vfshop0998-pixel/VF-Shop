@@ -44,6 +44,7 @@ type Review,
 type Settings,
 withNoTranslate, buyButtonLabel, buyButtonStyle, KitSelector, ColorSwatch } from "./lib";
 import { useLocale } from "./i18n";
+import { readBagDraft, readProductChoice, saveBagDraft, saveProductChoice } from "./draft";
 
 function go(hash: string) {
   window.location.hash = hash;
@@ -884,7 +885,8 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
     enabled: refCode.length > 0,
   });
   const copy = refCode && copyQuery.data?.product?.affiliateCode ? copyQuery.data.product : null;
-  const [selectedVariation, setSelectedVariation] = useState<Record<string, string>>({});
+  const [savedChoice] = useState(() => readProductChoice("escova"));
+  const [selectedVariation, setSelectedVariation] = useState<Record<string, string>>(() => savedChoice?.selectedVariation ?? {});
   const copyVariations = copy ? (locale !== "pt" && copy.variationsEn.length > 0 ? copy.variationsEn : copy.variations) : [];
   const variationDelta = copyVariations.reduce((acc, v) => {
     const chosen = selectedVariation[v.name] ?? v.options[0]?.label;
@@ -949,14 +951,14 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
   // and every gallery photo follows it, switchable through the thumbnail
   // strip right below the main viewer — no separate gallery page.
   const mediaCount = gallery.length + (copyVideoSrc ? 1 : 0);
-  const [photoIdx, setPhotoIdx] = useState(0);
-  const [qty, setQty] = useState(1);
+  const [photoIdx, setPhotoIdx] = useState(() => savedChoice?.photoIdx ?? 0);
+  const [qty, setQty] = useState(() => savedChoice?.qty ?? 1);
   const [reachedBA, setReachedBA] = useState(false);
   const [ioReachedBA, setIoReachedBA] = useState(false);
   const topRef = useRef<HTMLDivElement>(null);
   const beforeAfterRef = useRef<HTMLDivElement>(null);
   const [bagOpen, setBagOpen] = useState(false);
-  const [inBag, setInBag] = useState(false);
+  const [inBag, setInBag] = useState(() => { const b = readBagDraft(); return !!b && (b.slug === "" || b.slug === "escova"); });
 
   const pixPrice = settings.pixDiscountPercent > 0
     ? Math.round(settings.priceCents * (1 - settings.pixDiscountPercent / 100))
@@ -1048,29 +1050,30 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
   // rolar a página de volta ao topo antes. Comprando pela página da
   // escova, qualquer produto da vitrine selecionado antes é limpo —
   // o checkout é sempre DESTE produto, sem misturar.
+  // Rascunho da loja: kit, variação e foto voltam ao reabrir.
+  useEffect(() => {
+    saveProductChoice("escova", { qty, selectedVariation, photoIdx });
+  }, [qty, selectedVariation, photoIdx]);
+
   const startCheckout = () => {
-    sessionStorage.setItem("vf-qty", String(qty));
-    if (copy) {
-      sessionStorage.setItem("vf-product-slug", "escova");
-      sessionStorage.setItem("vf-variation", JSON.stringify(copyVariations.map((v) => ({ name: v.name, option: selectedVariation[v.name] ?? v.options[0]?.label ?? "" }))));
-    } else {
-      sessionStorage.removeItem("vf-product-slug");
-      sessionStorage.removeItem("vf-variation");
-    }
+    saveBagDraft({
+      slug: copy ? "escova" : "",
+      qty,
+      variations: copy ? copyVariations.map((v) => ({ name: v.name, option: selectedVariation[v.name] ?? v.options[0]?.label ?? "" })) : [],
+      market: isIntl ? "intl" : "br",
+    });
     go("#/checkout");
   };
 
   // Adicionar à Sacola: guarda a quantidade e abre a gavetinha
   // mostrando o produto adicionado.
   const addToBag = () => {
-    sessionStorage.setItem("vf-qty", String(qty));
-    if (copy) {
-      sessionStorage.setItem("vf-product-slug", "escova");
-      sessionStorage.setItem("vf-variation", JSON.stringify(copyVariations.map((v) => ({ name: v.name, option: selectedVariation[v.name] ?? v.options[0]?.label ?? "" }))));
-    } else {
-      sessionStorage.removeItem("vf-product-slug");
-      sessionStorage.removeItem("vf-variation");
-    }
+    saveBagDraft({
+      slug: copy ? "escova" : "",
+      qty,
+      variations: copy ? copyVariations.map((v) => ({ name: v.name, option: selectedVariation[v.name] ?? v.options[0]?.label ?? "" })) : [],
+      market: isIntl ? "intl" : "br",
+    });
     setInBag(true);
     setBagOpen(true);
   };

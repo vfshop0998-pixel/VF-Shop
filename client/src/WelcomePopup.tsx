@@ -47,7 +47,8 @@ export const APP_COUPON_CODE = "VFAPP20";
 /** Guarda o cupom para o checkout aplicar sozinho ao abrir. */
 export function queueCoupon(code: string): string {
   try {
-    localStorage.setItem(COUPON_KEY, code);
+    // Cupom guardado faz parte do rascunho da loja: vale por 7 dias.
+    localStorage.setItem(COUPON_KEY, JSON.stringify({ code, savedAt: Date.now() }));
   } catch {
     /* storage unavailable — o cupom continua copiável */
   }
@@ -64,7 +65,17 @@ export function takeWelcomeCoupon(): string | null {
   try {
     const v = localStorage.getItem(COUPON_KEY);
     localStorage.removeItem(COUPON_KEY);
-    return v;
+    if (!v) return null;
+    try {
+      const parsed = JSON.parse(v) as { code?: unknown; savedAt?: unknown };
+      if (typeof parsed.code === "string") {
+        if (typeof parsed.savedAt === "number" && Date.now() - parsed.savedAt > 7 * 24 * 60 * 60 * 1000) return null;
+        return parsed.code;
+      }
+    } catch {
+      return v; // formato antigo: só o código
+    }
+    return null;
   } catch {
     return null;
   }

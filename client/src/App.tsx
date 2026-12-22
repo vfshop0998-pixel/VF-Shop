@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "./api";
 import { StorePage } from "./StorePage";
@@ -14,6 +14,7 @@ import { ProductPage } from "./ProductPage";
 import { LocaleProvider, translateAuto } from "./i18n";
 import { trackPageView, type AdPixels } from "./pixels";
 import { AppInstallCoupon, CookieBanner, WelcomePopup } from "./WelcomePopup";
+import { hydrateBagSession, isPublicDraftRoute, resumeRoute, saveNavDraft, savedScroll } from "./draft";
 
 /**
  * Affiliate attribution: a sales link looks like `#/?ref=CODE`. When a
@@ -42,15 +43,72 @@ function captureAffiliateRef(route: string) {
 }
 
 function useHashRoute(): string {
-  const [hash, setHash] = useState(() => window.location.hash || "#/");
+  const [hash, setHash] = useState(() => {
+    hydrateBagSession();
+    const current = window.location.hash || "#/";
+    // Abrir a loja pela raiz (ícone do aplicativo, aba reaberta)
+    // retoma a última página pública onde o cliente parou — busca,
+    // categoria, produto ou checkout. Link com destino explícito
+    // (ref de afiliado, instalar, produto) nunca é desviado.
+    const explicit = window.location.search.replace(/^\?/, "");
+    if ((current === "#/" || current === "#") && !explicit) {
+      const resume = resumeRoute();
+      if (resume) {
+        window.history.replaceState(null, "", resume);
+        return resume;
+      }
+    }
+    return current;
+  });
   useEffect(() => {
     const onChange = () => {
-      setHash(window.location.hash || "#/");
-      window.scrollTo({ top: 0 });
+      const next = window.location.hash || "#/";
+      setHash(next);
+      // Voltando para uma página já visitada, restaura a rolagem
+      // salva; página nova começa do topo.
+      const y = isPublicDraftRoute(next) ? savedScroll(next) : 0;
+      window.scrollTo({ top: y });
+      if (y > 0) {
+        window.setTimeout(() => window.scrollTo({ top: y }), 350);
+        window.setTimeout(() => window.scrollTo({ top: y }), 900);
+      }
     };
     window.addEventListener("hashchange", onChange);
     return () => window.removeEventListener("hashchange", onChange);
   }, []);
+  // Rascunho da navegação: guarda rota pública e rolagem ao navegar,
+  // rolar, trocar de aplicativo ou fechar a aba.
+  const lastScrollRef = useRef(0);
+  useEffect(() => {
+    if (!isPublicDraftRoute(hash)) return;
+    // Restaura a rolagem desta página sem apagar a salva com o 0 do
+    // carregamento; só rolagem de verdade atualiza o rascunho.
+    const y = savedScroll(hash);
+    lastScrollRef.current = y;
+    saveNavDraft(hash);
+    if (y > 0) {
+      window.scrollTo({ top: y });
+      window.setTimeout(() => window.scrollTo({ top: y }), 350);
+      window.setTimeout(() => window.scrollTo({ top: y }), 900);
+    }
+    let timer = 0;
+    const save = () => saveNavDraft(hash, lastScrollRef.current);
+    const onScroll = () => {
+      lastScrollRef.current = window.scrollY;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(save, 250);
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("pagehide", save);
+    document.addEventListener("visibilitychange", save);
+    return () => {
+      window.clearTimeout(timer);
+      save();
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("pagehide", save);
+      document.removeEventListener("visibilitychange", save);
+    };
+  }, [hash]);
   return hash;
 }
 

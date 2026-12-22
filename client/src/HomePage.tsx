@@ -47,6 +47,7 @@ import { Footer, InstallAppButton, Logo, OfferTopBar, offerName, offerSubtitle, 
 import { canInstallWithPrompt, isIOS, isStandaloneApp, promptInstall } from "./pwa";
 import { useLocale } from "./i18n";
 import { queueCoupon } from "./WelcomePopup";
+import { readBagDraft, saveBagDraft, saveSearchDraft, savedSearch } from "./draft";
 
 // Loja grande da VF Shop (2026-12-15): página inicial com busca, menu
 // de categorias de nicho, banner da oferta do dia, escova em
@@ -147,9 +148,8 @@ function ProductCard({
   useEffect(() => {
     const read = () => {
       try {
-        const same = sessionStorage.getItem("vf-product-slug") === p.slug;
-        const n = Number(sessionStorage.getItem("vf-qty") ?? "0");
-        setBagQtyForCard(same && Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0);
+        const bag = readBagDraft(isIntl ? "intl" : "br");
+        setBagQtyForCard(bag && bag.slug === p.slug ? bag.qty : 0);
       } catch {
         setBagQtyForCard(0);
       }
@@ -157,7 +157,7 @@ function ProductCard({
     read();
     window.addEventListener("vf-bag-updated", read);
     return () => window.removeEventListener("vf-bag-updated", read);
-  }, [p.slug]);
+  }, [p.slug, isIntl]);
 
   const addFromCard = () => {
     if (!canAdd) return;
@@ -167,20 +167,13 @@ function ProductCard({
       go(href);
       return;
     }
-    try {
-      const same = sessionStorage.getItem("vf-product-slug") === p.slug;
-      const current = same
-        ? Math.max(0, Math.floor(Number(sessionStorage.getItem("vf-qty") ?? "0") || 0))
-        : 0;
-      const next = Math.min(20, current + 1);
-      sessionStorage.setItem("vf-product-slug", p.slug);
-      sessionStorage.setItem("vf-qty", String(next));
-      sessionStorage.removeItem("vf-variation");
-      setBagQtyForCard(next);
-      window.dispatchEvent(new Event("vf-bag-updated"));
-    } catch {
-      /* sem storage: o toque ainda mostra o retorno visual */
-    }
+    // Sacola no rascunho da loja (7 dias, mercado separado): fechar
+    // e voltar mantém produto e quantidade; outro mercado substitui.
+    const bag = readBagDraft(isIntl ? "intl" : "br");
+    const current = bag && bag.slug === p.slug ? bag.qty : 0;
+    const next = Math.min(20, current + 1);
+    saveBagDraft({ slug: p.slug, qty: next, variations: [], market: isIntl ? "intl" : "br" });
+    setBagQtyForCard(next);
     setJustAdded(true);
     window.setTimeout(() => setJustAdded(false), 1600);
   };
@@ -328,14 +321,8 @@ function ProductCard({
 type Sheet = "coupons" | "categories" | "more" | "cart" | "install" | null;
 
 function useBagQty(): number {
-  const read = () => {
-    try {
-      const n = Number(sessionStorage.getItem("vf-qty") ?? "0");
-      return Number.isFinite(n) && n > 0 ? Math.min(99, Math.floor(n)) : 0;
-    } catch {
-      return 0;
-    }
-  };
+  const { isIntl } = useLocale();
+  const read = () => readBagDraft(isIntl ? "intl" : "br")?.qty ?? 0;
   const [qty, setQty] = useState(read);
   useEffect(() => {
     const tick = () => setQty(read());
@@ -347,7 +334,7 @@ function useBagQty(): number {
       window.removeEventListener("focus", tick);
       window.removeEventListener("vf-bag-updated", tick);
     };
-  }, []);
+  }, [isIntl]);
   return qty;
 }
 
@@ -599,7 +586,27 @@ function InstallSheet({ onClose }: { onClose: () => void }) {
 }
 
 function CartSheet({ onClose }: { onClose: () => void }) {
-  const { t } = useLocale();
+  const { t, isIntl } = useLocale();
+  const bag = readBagDraft(isIntl ? "intl" : "br");
+  if (bag) {
+    return (
+      <SheetShell title={t("store.bagTitle")} onClose={onClose}>
+        <div className="pb-5 text-center">
+          <ShoppingCart size={36} className="mx-auto text-[var(--accent)]" />
+          <p className="mt-2 text-[15px] font-semibold">
+            {bag.qty} {bag.qty === 1 ? "item" : "itens"}
+          </p>
+          <button
+            type="button"
+            onClick={() => { onClose(); go("#/checkout"); }}
+            className="font-display mt-4 min-h-12 rounded-full bg-[var(--accent)] px-6 font-black text-white active:scale-[0.98]"
+          >
+            {t("store.bagTitle")} →
+          </button>
+        </div>
+      </SheetShell>
+    );
+  }
   return (
     <SheetShell title={t("store.bagTitle")} onClose={onClose}>
       <div className="pb-5 text-center">
@@ -794,13 +801,14 @@ function StoreHeader({
   openSheet: (s: Sheet) => void;
 }) {
   const { t, locale, isIntl } = useLocale();
-  const [q, setQ] = useState("");
+  const [q, setQ] = useState(() => savedSearch());
   const [bellOpen, setBellOpen] = useState(false);
   const city = useDeliveryCity();
   const countdown = useCountdown(settings);
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     const term = q.trim();
+    saveSearchDraft(term);
     if (term) go(`#/busca?q=${encodeURIComponent(term)}`);
   };
   const tab = (isActive: boolean) =>
@@ -853,7 +861,7 @@ function StoreHeader({
                 />
                 <input
                   value={q}
-                  onChange={(e) => setQ(e.target.value)}
+                  onChange={(e) => { setQ(e.target.value); saveSearchDraft(e.target.value); }}
                   placeholder={t("home.searchPlaceholder")}
                   className="min-h-11 w-full rounded-full border-0 bg-white py-2.5 pl-10 pr-4 text-[15px] text-slate-800 outline-none placeholder:text-slate-500 focus:ring-2 focus:ring-[var(--orange)]"
                 />

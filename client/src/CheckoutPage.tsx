@@ -37,6 +37,7 @@ KitSelector,
 } from "./lib";
 import { useLocale } from "./i18n";
 import { takeWelcomeCoupon } from "./WelcomePopup";
+import { clearBagDraft, readBagDraft } from "./draft";
 import {
   CARD_BRAND_LABELS,
   detectCardBrand,
@@ -445,6 +446,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
   // afiliado, se o link for dele). Sem slug, é a escova de sempre.
   // Rascunho guardado neste aparelho (lido uma vez, na abertura).
   const [draft] = useState<CheckoutDraft | null>(() => readCheckoutDraft());
+  const [bag] = useState(() => readBagDraft());
   const sessionProductSlug = (() => {
     try {
       return sessionStorage.getItem("vf-product-slug") ?? "";
@@ -456,7 +458,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
   // produto do rascunho. Veio de um produto novo: esse manda, e só os
   // dados pessoais/endereço do rascunho são reaproveitados.
   const sameDraftProduct = !sessionProductSlug || sessionProductSlug === (draft?.productSlug ?? "");
-  const productSlug = sessionProductSlug || (draft?.productSlug ?? "");
+  const productSlug = sessionProductSlug || (draft?.productSlug ?? "") || (bag?.slug ?? "");
   const refCode = (() => {
     try {
       return localStorage.getItem("vf-ref") ?? "";
@@ -482,7 +484,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
   const chosenVariations: { name: string; option: string }[] = (() => {
     try {
       const raw = sessionStorage.getItem("vf-variation");
-      if (!raw) return sameDraftProduct ? (draft?.variations ?? []) : [];
+      if (!raw) return sameDraftProduct ? (draft?.variations ?? bag?.variations ?? []) : (bag?.variations ?? []);
       const parsed = JSON.parse(raw) as unknown;
       if (!Array.isArray(parsed)) return [];
       return parsed.filter(
@@ -519,6 +521,16 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
       }
     }
   }, [catalogProduct, locale, currency, setLocaleSession]);
+  // Sacola salva manda no mercado quando o produto vende nos dois:
+  // montada na gringa, o checkout reabre na gringa (sem virar Pix/R$
+  // no meio do caminho); produto só-BR ou só-gringa já força acima.
+  useEffect(() => {
+    if (!bag) return;
+    const both = !catalogProduct || catalogProduct.market === "both";
+    if (!both) return;
+    if (bag.market === "intl" && !isIntl) setLocaleSession("en");
+  }, [bag, catalogProduct, isIntl, setLocaleSession]);
+
   const settings: Settings = catalogProduct
     ? {
         ...baseSettings,
@@ -561,7 +573,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
   const [summaryOpen, setSummaryOpen] = useState(true);
   const [qty, setQty] = useState(() => {
     const fromSession = Number(sessionStorage.getItem("vf-qty") ?? 0) || 0;
-    return Math.min(20, Math.max(1, fromSession || (sameDraftProduct ? (draft?.qty ?? 1) : 1)));
+    return Math.min(20, Math.max(1, fromSession || (sameDraftProduct ? (draft?.qty ?? bag?.qty ?? 1) : (bag?.qty ?? 1))));
   });
 
   // Step 1
@@ -921,6 +933,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
   const discardDraft = () => {
     draftClearedRef.current = true;
     clearCheckoutDraft();
+    clearBagDraft();
     setDraftRestored(false);
     setName(""); setEmail(""); setCpf(""); setPhone(""); setContactConsent(false);
     setCep(""); setStreet(""); setNumber(""); setComplement("");
@@ -1023,6 +1036,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
     onSuccess: (r) => {
       draftClearedRef.current = true;
       clearCheckoutDraft();
+      clearBagDraft();
       sessionStorage.removeItem("vf-qty");
       sessionStorage.removeItem("vf-product-slug");
       sessionStorage.removeItem("vf-variation");
