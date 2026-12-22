@@ -28,7 +28,7 @@ import {
   tierPercentFor,
     type Review,
   type Settings,
-  withNoTranslate, buyButtonLabel, buyButtonStyle, KitSelector, ColorSwatch } from "./lib";
+  withNoTranslate, buyButtonLabel, buyButtonStyle, KitSelector, ColorSwatch, resolveMediaLocale } from "./lib";
 import { ReviewsSection, StoryBubble } from "./StorePage";
 import { useLocale } from "./i18n";
 import { readBagDraft, readProductChoice, saveBagDraft, saveProductChoice } from "./draft";
@@ -777,7 +777,7 @@ export function ProductPage({
                         );
                       }
                       if (b.type === "image") {
-                        const src = resolveMedia(b.content);
+                        const src = resolveMediaLocale(b.content, locale);
                         const isGif = src.toLowerCase().includes(".gif");
                         return (
                           <img

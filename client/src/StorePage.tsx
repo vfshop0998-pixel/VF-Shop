@@ -1418,7 +1418,7 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
                 );
               }
               if (b.type === "image") {
-                const src = resolveMedia(b.content);
+                const src = resolveMediaLocale(b.content, locale);
                 // Animated GIFs (the product demo) render as a plain <img>
                 // straight from the .gif file — never frozen, converted or
                 // poster-framed — and load eagerly so the loop is already

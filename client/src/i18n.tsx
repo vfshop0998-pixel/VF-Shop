@@ -1411,7 +1411,7 @@ const EN: Dict = {
   "checkout.trust3Title": "Safe, trackable delivery",
   "checkout.trust3Text": "Tracking code and updates at every shipping step.",
   "checkout.trust4Title": "Card benefits",
-  "checkout.trust4Text": "Pay in up to 12 installments on the main brands: Visa, Master, Elo, Amex and more.",
+  "checkout.trust4Text": "Pay with PayPal or card: Visa, Mastercard, Amex, Discover and more.",
   "checkout.trustAria": "Protected purchase",
 
   "track.title": "Track your order",
@@ -2397,7 +2397,7 @@ const ES: Dict = {
   "checkout.trust3Title": "Entrega segura y rastreable",
   "checkout.trust3Text": "Código de seguimiento y actualizaciones en cada etapa del envío.",
   "checkout.trust4Title": "Ventajas con tarjeta",
-  "checkout.trust4Text": "Paga hasta en 12 cuotas con las principales marcas: Visa, Master, Elo, Amex y más.",
+  "checkout.trust4Text": "Paga con PayPal o tarjeta: Visa, Mastercard, Amex, Discover y más.",
   "checkout.trustAria": "Compra protegida",
   "track.title": "Seguir pedido",
   "track.subtitle": "Escribe el código del pedido, tu correo o CPF para ver las actualizaciones de envío en tiempo real.",
