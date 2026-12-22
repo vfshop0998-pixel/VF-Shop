@@ -1921,6 +1921,14 @@ async function capturePayPalForOrder(
     info.paypalOrderStatus = "COMPLETED";
     info.captureId = asString(capture.id);
     info.captureStatus = captureStatus || "COMPLETED";
+    // Fonte do pagamento que o PayPal devolve na ordem capturada:
+    // payment_source.card = cliente pagou com cartão (PayPal Card
+    // na notificação); payment_source.paypal = conta/saldo PayPal.
+    // Antes da captura não dá para saber, então o pedido gerado
+    // diz só "PayPal".
+    const paymentSource = asRecord(orderData.payment_source);
+    if (paymentSource.card) info.paypalFunding = "card";
+    else if (paymentSource.paypal) info.paypalFunding = "paypal";
     info.note =
       row.locale === "es"
         ? "Pago confirmado por PayPal. ¡Gracias por tu compra!"
@@ -3063,6 +3071,7 @@ function pushMethodName(method = ""): string {
   if (method === "boleto") return "boleto";
   if (method === "cartao" || method === "stripe") return "cartão";
   if (method === "paypal") return "PayPal";
+  if (method === "paypal_card") return "PayPal Card";
   return "";
 }
 
@@ -3072,11 +3081,17 @@ function pushMethodName(method = ""): string {
  * mode "paypal" no paymentInfo — para o Flavio isso é venda no
  * PayPal. No dividido, lê as partes e nomeia cada método (Pix e
  * cartão), sem chamar aprovação parcial de venda aprovada.
+ * "PayPal Card" só na venda aprovada e só quando a captura indicou
+ * cartão (paypalFunding "card"); no pedido gerado ainda não dá
+ * para saber se dentro do PayPal será saldo ou cartão.
  */
-function pushOrderMethods(order: {
-  paymentMethod?: string;
-  paymentInfo?: string;
-}): string[] {
+function pushOrderMethods(
+  order: {
+    paymentMethod?: string;
+    paymentInfo?: string;
+  },
+  approved = false,
+): string[] {
   let info: Record<string, unknown> = {};
   try {
     info = JSON.parse(order.paymentInfo ?? "{}") as Record<string, unknown>;
@@ -3089,19 +3104,28 @@ function pushOrderMethods(order: {
     for (const part of parts) {
       const p = (part ?? {}) as Record<string, unknown>;
       const partInfo = (p.info ?? {}) as Record<string, unknown>;
-      const raw =
+      const rawMode =
         typeof partInfo.mode === "string" && partInfo.mode
           ? partInfo.mode
           : typeof p.method === "string"
             ? p.method
             : "";
+      const raw =
+        approved && rawMode === "paypal" && partInfo.paypalFunding === "card"
+          ? "paypal_card"
+          : rawMode;
       const name = pushMethodName(raw);
       if (name && !names.includes(name)) names.push(name);
     }
     return names.length > 0 ? names : ["pagamento dividido"];
   }
   const mode = typeof info.mode === "string" ? info.mode : "";
-  const name = pushMethodName(mode || order.paymentMethod || "");
+  const raw = mode || order.paymentMethod || "";
+  const name = pushMethodName(
+    approved && raw === "paypal" && info.paypalFunding === "card"
+      ? "paypal_card"
+      : raw,
+  );
   return name ? [name] : [];
 }
 
@@ -3142,7 +3166,7 @@ function salePushPayload(
     };
   }
   const total = pushMoney(order.totalCents, order.currency);
-  const phrase = pushMethodPhrase(pushOrderMethods(order));
+  const phrase = pushMethodPhrase(pushOrderMethods(order, kind === "paid"));
   return kind === "paid"
     ? {
         title: phrase
@@ -3185,7 +3209,7 @@ function affiliateSalePushPayload(
     };
   }
   const total = pushMoney(order.totalCents, order.currency);
-  const phrase = pushMethodPhrase(pushOrderMethods(order));
+  const phrase = pushMethodPhrase(pushOrderMethods(order, kind === "paid"));
   const gain =
     order.affiliateGainCents > 0
       ? ` · Comissão: ${pushMoney(order.affiliateGainCents, order.currency)}`
