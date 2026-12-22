@@ -3049,27 +3049,86 @@ async function notifySalePush(
 
 function pushMoney(cents: number, currency = "BRL"): string {
   const cur = ["BRL", "USD", "EUR"].includes(currency) ? currency : "BRL";
-  return (cents / 100).toLocaleString(cur === "BRL" ? "pt-BR" : "en-US", {
+  // pt-BR nos três: R$ 129,90 / US$ 35,96 / € 33,08 — moeda clara
+  // para o Flavio ler a notificação de venda internacional.
+  return (cents / 100).toLocaleString("pt-BR", {
     style: "currency",
     currency: cur,
   });
 }
 
-function pushMethodLabel(method = ""): string {
-  if (method === "pix") return "no Pix";
-  if (method === "boleto") return "no boleto";
-  if (method === "cartao") return "no cartão";
-  if (method === "paypal") return "no PayPal";
-  if (method === "dividido") return "no pagamento dividido";
+/** Nome curto do método para a notificação (Pix, cartão, PayPal). */
+function pushMethodName(method = ""): string {
+  if (method === "pix") return "Pix";
+  if (method === "boleto") return "boleto";
+  if (method === "cartao" || method === "stripe") return "cartão";
+  if (method === "paypal") return "PayPal";
   return "";
 }
 
+/**
+ * Métodos do pedido para o texto da notificação. Cartão internacional
+ * cobrado na página do PayPal guarda paymentMethod "cartao" e o
+ * mode "paypal" no paymentInfo — para o Flavio isso é venda no
+ * PayPal. No dividido, lê as partes e nomeia cada método (Pix e
+ * cartão), sem chamar aprovação parcial de venda aprovada.
+ */
+function pushOrderMethods(order: {
+  paymentMethod?: string;
+  paymentInfo?: string;
+}): string[] {
+  let info: Record<string, unknown> = {};
+  try {
+    info = JSON.parse(order.paymentInfo ?? "{}") as Record<string, unknown>;
+  } catch {
+    info = {};
+  }
+  if (order.paymentMethod === "dividido" || info.split === true) {
+    const parts = Array.isArray(info.parts) ? info.parts : [];
+    const names: string[] = [];
+    for (const part of parts) {
+      const p = (part ?? {}) as Record<string, unknown>;
+      const partInfo = (p.info ?? {}) as Record<string, unknown>;
+      const raw =
+        typeof partInfo.mode === "string" && partInfo.mode
+          ? partInfo.mode
+          : typeof p.method === "string"
+            ? p.method
+            : "";
+      const name = pushMethodName(raw);
+      if (name && !names.includes(name)) names.push(name);
+    }
+    return names.length > 0 ? names : ["pagamento dividido"];
+  }
+  const mode = typeof info.mode === "string" ? info.mode : "";
+  const name = pushMethodName(mode || order.paymentMethod || "");
+  return name ? [name] : [];
+}
+
+/** "no Pix" / "no cartão" / "no PayPal" / "em Pix e cartão". */
+function pushMethodPhrase(methods: string[]): string {
+  if (methods.length === 0) return "";
+  if (methods.length > 1) return `em ${methods.join(" e ")}`;
+  const name = methods[0] ?? "";
+  return name === "pagamento dividido"
+    ? "no pagamento dividido"
+    : `no ${name}`;
+}
+
+/**
+ * Textos definidos pelo Flavio: pedido gerado ainda não pago diz
+ * "Pedido gerado" deixando claro que não foi pago; venda aprovada
+ * diz "Venda feita no Pix/cartão/PayPal aprovada", sempre com o
+ * total do pedido (e a moeda, fora do Brasil). Som de caixa só na
+ * venda aprovada e no teste.
+ */
 function salePushPayload(
   kind: "created" | "paid" | "test",
   order: {
     code: string;
     totalCents: number;
     paymentMethod?: string;
+    paymentInfo?: string;
     currency?: string;
   },
 ): PushPayload {
@@ -3083,18 +3142,20 @@ function salePushPayload(
     };
   }
   const total = pushMoney(order.totalCents, order.currency);
-  const method = pushMethodLabel(order.paymentMethod);
+  const phrase = pushMethodPhrase(pushOrderMethods(order));
   return kind === "paid"
     ? {
-        title: `Pedido pago ${method ? `${method} ` : ""}com sucesso`,
-        body: `Valor total: ${total}`,
+        title: phrase
+          ? `Venda feita ${phrase} aprovada`
+          : "Venda feita aprovada",
+        body: `Total do pedido: ${total}`,
         url: "/#/admin",
         tag: `vf-shop-pago-${order.code}`,
         sound: "cash-register",
       }
     : {
-        title: `Novo pedido gerado ${method}`.trim(),
-        body: `Valor total: ${total}`,
+        title: "Pedido gerado — ainda não pago",
+        body: `Total do pedido: ${total} · Aguardando pagamento${phrase ? ` ${phrase}` : ""}`,
         url: "/#/admin",
         tag: `vf-shop-pedido-${order.code}`,
       };
@@ -3108,6 +3169,7 @@ function affiliateSalePushPayload(
     totalCents: number;
     affiliateGainCents: number;
     paymentMethod?: string;
+    paymentInfo?: string;
     currency?: string;
   },
 ): PushPayload {
@@ -3121,33 +3183,40 @@ function affiliateSalePushPayload(
     };
   }
   const total = pushMoney(order.totalCents, order.currency);
-  const method = pushMethodLabel(order.paymentMethod);
+  const phrase = pushMethodPhrase(pushOrderMethods(order));
   const gain =
     order.affiliateGainCents > 0
       ? ` · Comissão: ${pushMoney(order.affiliateGainCents, order.currency)}`
       : "";
   return kind === "paid"
     ? {
-        title: `Venda paga ${method ? `${method} ` : ""}com sucesso`,
-        body: `Valor total: ${total}${gain}`,
+        title: phrase
+          ? `Venda feita ${phrase} aprovada`
+          : "Venda feita aprovada",
+        body: `Total do pedido: ${total}${gain}`,
         url: "/#/afiliado",
         tag: `vf-shop-afiliado-pago-${order.code}`,
         sound: "cash-register",
       }
     : {
-        title: `Nova venda gerada ${method} pelo seu link`.replace("  ", " ").trim(),
-        body: `Valor total: ${total}${gain}`,
+        title: "Pedido gerado pelo seu link — ainda não pago",
+        body: `Total do pedido: ${total} · Aguardando pagamento${phrase ? ` ${phrase}` : ""}${gain}`,
         url: "/#/afiliado",
         tag: `vf-shop-afiliado-pedido-${order.code}`,
       };
 }
 
-/** Avisa Admin e, se a venda é de um afiliado, só aquele afiliado. */
+/** Avisa Admin e, se a venda é de um afiliado, só aquele afiliado.
+ *  Trava de segurança: "venda aprovada" só sai com pagamento
+ *  aprovado de verdade — pedido pendente, dividido com uma parte
+ *  só aprovada ou confirmação manual de status sem pagamento
+ *  confirmado nunca viram venda aprovada na notificação. */
 function notifyOrderPush(
   ctx: Ctx,
   kind: "created" | "paid",
   order: z.infer<typeof orderShape>,
 ): void {
+  if (kind === "paid" && order.paymentStatus !== "aprovado") return;
   void notifySalePush(ctx, salePushPayload(kind, order));
   if (order.affiliateCode) {
     void notifySalePush(
