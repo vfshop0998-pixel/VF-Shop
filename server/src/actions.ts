@@ -32,7 +32,7 @@ import { REVIEW_TRANSLATIONS_ES } from "./reviews-es";
 import { BUMP_REVIEW_TRANSLATIONS } from "./bump-reviews-i18n";
 import { CATALOG_ES, CATALOG_EN_FIXES } from "./catalog-es";
 import { CATALOG_REVIEW_TRANSLATIONS } from "./catalog-review-translations";
-import { CATALOG_PHOTOS_EN, CATALOG_PHOTOS_ES } from "./catalog-photos-i18n";
+import { CATALOG_PHOTOS_EN, CATALOG_PHOTOS_ES, DESCRIPTION_IMAGE_REPLACEMENTS } from "./catalog-photos-i18n";
 import { BULK_PRODUCTS, BULK_CATALOG_VERSION, BULK_BEFORE_AFTER_FIXES, BULK_PHOTO_FIXES, BULK_COLOR_FIXES, DUPLICATE_PRODUCTS_TO_UNPUBLISH, type BulkProduct } from "./bulk-products";
 import { CJ_PRODUCTS, CJ_CATALOG_VERSION, type CjProduct } from "./cj-products";
 import { CJ_SEASONAL_PRODUCTS, CJ_SEASONAL_VERSION } from "./cj-seasonal-products";
@@ -3384,6 +3384,28 @@ function cleanBlocks<T extends { type: string; content: string }>(blocks: T[]): 
     b.type === "image" || b.type === "video" ? b : { ...b, content: cleanSupplierText(b.content) },
   );
 }
+/** Troca/remove imagem de bloco de descrição por idioma (leva de
+ * imagens internacionais): infográfico EN vira ES, logomarca de
+ * outra loja e placeholder saem da gringa. Brasil não usa. */
+function replaceDescriptionImages<T extends { type: string; content: string }>(
+  slug: string,
+  blocks: T[],
+  lang: "en" | "es",
+): T[] {
+  const map = DESCRIPTION_IMAGE_REPLACEMENTS[slug];
+  if (!map) return blocks;
+  const out: T[] = [];
+  for (const b of blocks) {
+    if (b.type !== "image" || !(b.content in map)) {
+      out.push(b);
+      continue;
+    }
+    const replacement = map[b.content]?.[lang];
+    if (replacement === undefined) out.push(b);
+    else if (replacement !== null) out.push({ ...b, content: replacement });
+  }
+  return out;
+}
 function spanishOfSlug(slug: string): SpanishContent {
   const es = CATALOG_ES[slug];
   return {
@@ -3392,7 +3414,7 @@ function spanishOfSlug(slug: string): SpanishContent {
     descriptionEs: cleanSupplierText(es?.descriptionEs ?? ""),
     specsEs: (es?.specsEs ?? []).map((x) => ({ label: cleanSupplierText(x.label), value: cleanSupplierText(x.value) })),
     variationsEs: es?.variationsEs ?? [],
-    descriptionBlocksEs: cleanBlocks(es?.descriptionBlocksEs ?? []),
+    descriptionBlocksEs: replaceDescriptionImages(slug, cleanBlocks(es?.descriptionBlocksEs ?? []), "es"),
     photosEn: CATALOG_PHOTOS_EN[slug] ?? [],
     photosEs: CATALOG_PHOTOS_ES[slug] ?? [],
   };
@@ -3745,7 +3767,7 @@ function catalogRowToSellable(row: CatalogRow): SellableProduct {
     // Fix com blocos substitui os do banco só nos produtos cuja
     // imagem de descrição tinha texto em português (auditoria);
     // nos demais, bloco do Admin/banco manda.
-    descriptionBlocksEn: cleanBlocks(fix?.descriptionBlocksEn ?? en.descriptionBlocksEn),
+    descriptionBlocksEn: replaceDescriptionImages(row.slug, cleanBlocks(fix?.descriptionBlocksEn ?? en.descriptionBlocksEn), "en"),
     ...es,
     commissionType: row.commissionType === "fixed" ? "fixed" : "percent",
     commissionValue: row.commissionValue ?? 0,

@@ -11,16 +11,19 @@ export const CATALOG_PHOTOS_EN: Record<string, string[]> = {
   "christmas-glow-wall-silhouette-lights": ["https://img-va.myshopline.com/image/store/1787189877913/fe-(4).png?h=2048&q=90&w=2048"],
   "christmas-tree-string-lights": ["https://m.media-amazon.com/images/I/71OIw6FvXuL.jpg"],
   "festive-santa-tissue-holder": ["https://images.nexusapp.co/assets/dc/ec/41/133772798.jpg"],
+  "cama-pet-redonda-e-macia": ["https://img.kwcdn.com/product/Fancyalgo/VirtualModelMatting/f98b0c2b349d88a35e774a3b3d131388.jpg", "https://cdn.spacegone.com/uploader/d0a87a9d62abe528be2dd0f3b9dac69d9a8f4151.png"],
+  "fonte-de-agua-automatica-para-gatos-e-caes-pequenos": ["https://m.media-amazon.com/images/I/71IB8kWVDBL._AC_SL1500_.jpg", "https://i.pinimg.com/originals/55/a9/85/55a985c6756617bf0578013a6838c279.jpg"],
+  "mini-electric-screwdriver-170rpm": ["https://m.media-amazon.com/images/I/81uTYXwA95L.jpg", "https://m.media-amazon.com/images/I/61W3sTSx8tL.jpg", "/media-en/mini-electric-screwdriver-170rpm-3-en.jpg"],
 };
 export const CATALOG_PHOTOS_ES: Record<string, string[]> = {
-  "tapete-gelado-refrescante-para-pets": ["/media-es/tapete-gelado-refrescante-para-pets-es.jpg", "https://img1.tongtool.com/r/zxzHzGFHxBzBCwzGxHBCFHEEAzBDHEBIIBzySYP4.jpg", "https://s.alicdn.com/@sc01/kf/HTB1T9P7XxrvK1RjSszeq6yObFXaj.jpg"],
+  "tapete-gelado-refrescante-para-pets": ["/media-es/tapete-gelado-refrescante-para-pets-es.jpg", "/media-es/tapete-gelado-refrescante-para-pets-2-es.jpg", "/media-es/tapete-gelado-refrescante-para-pets-3-es.jpg"],
   "luminaria-led-sensor-movimento-recarregavel": ["/media-es/luminaria-led-sensor-movimento-recarregavel-es.jpg", "https://m.media-amazon.com/images/I/51oIPaLPirL._AC_SL1200_.jpg", "https://down-br.img.susercontent.com/file/br-11134207-820lc-msvqs6lv56o433"],
   "automatic-abdominal-massager-3-modes": ["/media-es/automatic-abdominal-massager-3-modes-es.jpg", "https://m.media-amazon.com/images/I/61y3ACA-hxL.jpg", "https://m.media-amazon.com/images/I/71fRIg4zyKL._AC_SL400_.jpg"],
   "over-knee-fuzzy-winter-socks": ["/media-es/over-knee-fuzzy-winter-socks-es.jpg", "https://cdn.shopify.com/s/files/1/0689/3109/2791/files/moon-wood-plus-size-fuzzy-thigh-high-socks-fluffy-leg-warmers-aplus-03-fluffy-texture.jpg?v=1789531069"],
-  "cordless-handheld-vacuum-cleaner-120w": ["/media-es/cordless-handheld-vacuum-cleaner-120w-es.jpg", "https://www.gifttree.co.nz/media/commerce_products/5874/3cf8e430-557e-47e4-820e-6f3bf97fa724.jpg"],
+  "cordless-handheld-vacuum-cleaner-120w": ["/media-es/cordless-handheld-vacuum-cleaner-120w-es.jpg", "/media-es/cordless-handheld-vacuum-cleaner-120w-2-es.jpg"],
   "2-in-1-car-vacuum-air-pump": ["/media-es/2-in-1-car-vacuum-air-pump-es.jpg"],
-  "7-in-1-cordless-electric-spin-scrubber": ["/media-es/7-in-1-cordless-electric-spin-scrubber-es.jpg", "https://cf.cjdropshipping.com/17056224/2401190555480326600.jpg"],
-  "adhesive-blackout-curtain-panel": ["/media-es/adhesive-blackout-curtain-panel-es.jpg", "https://cf.cjdropshipping.com/1621048746701.jpg"],
+  "7-in-1-cordless-electric-spin-scrubber": ["/media-es/7-in-1-cordless-electric-spin-scrubber-es.jpg", "/media-es/7-in-1-cordless-electric-spin-scrubber-2-es.jpg"],
+  "adhesive-blackout-curtain-panel": ["/media-es/adhesive-blackout-curtain-panel-es.jpg", "/media-es/adhesive-blackout-curtain-panel-2-es.jpg"],
   "fleece-bed-sheet-set": ["/media-es/fleece-bed-sheet-set-es.jpg", "https://oss-cf.cjdropshipping.com/product/2024/11/13/09/50c59f96-7571-4680-b1c5-83e86394c3d8_trans.jpeg"],
   "vibration-alarm-watch-waterproof": ["/media-es/vibration-alarm-watch-waterproof-es.jpg", "https://img-edg.joomcdn.net/18f7fd3a59b829856810cba99b3e376e9bb4a080_original.jpeg", "https://thediamondbox.co.za/cdn/shop/files/casio-standard-vibration-alarm-digital-resin-mens-watch-w-735h-1a2vdf-casio-2477594.webp?v=1787742117&width=700"],
   "blocos-montar-magneticos-educativos": ["https://brinquedosfmg.com.br/uploads/blocos-magneticos-infantil-de-montar-pecas.webp", "https://down-br.img.susercontent.com/file/sg-11134201-7rccb-lrx8wacsxud49b", "/media-es/blocos-montar-magneticos-educativos-es.jpg"],
@@ -30,4 +33,123 @@ export const CATALOG_PHOTOS_ES: Record<string, string[]> = {
   "christmas-glow-wall-silhouette-lights": ["https://img-va.myshopline.com/image/store/1787189877913/fe-(4).png?h=2048&q=90&w=2048"],
   "christmas-tree-string-lights": ["https://m.media-amazon.com/images/I/71OIw6FvXuL.jpg"],
   "festive-santa-tissue-holder": ["https://images.nexusapp.co/assets/dc/ec/41/133772798.jpg"],
+  "2-in-1-oil-sprayer-bottle": ["https://www.picclickimg.com/-3AAAOSwA2ZmVUWw/2-In-1-Oil-Sprayer-Bottle-BBQ-Cooking.webp", "/media-es/2-in-1-oil-sprayer-bottle-2-es.jpg", "https://4fa9d1-3.myshopify.com/cdn/shop/files/d41f71b6-691f-4715-a443-7968022ddfb4.jpg?v=1763106130&width=550"],
+  "cama-pet-redonda-e-macia": ["https://img.kwcdn.com/product/Fancyalgo/VirtualModelMatting/f98b0c2b349d88a35e774a3b3d131388.jpg", "https://cdn.spacegone.com/uploader/d0a87a9d62abe528be2dd0f3b9dac69d9a8f4151.png"],
+  "conjunto-de-depilador-eletrico-feminino-recarregavel-4-em-1": ["https://ae-pic-a1.aliexpress-media.com/kf/Sa25d36f0ecbc4017847f9562d0f5ec91a.jpg", "/media-es/conjunto-de-depilador-eletrico-feminino-recarregavel-4-em-1-2-es.jpg", "/media-es/conjunto-de-depilador-eletrico-feminino-recarregavel-4-em-1-3-es.jpg", "/media-es/conjunto-de-depilador-eletrico-feminino-recarregavel-4-em-1-4-es.jpg", "/media-es/conjunto-de-depilador-eletrico-feminino-recarregavel-4-em-1-5-es.jpg", "https://ae-pic-a1.aliexpress-media.com/kf/S1786c74012e84500aebde4f372bd78fea.jpg"],
+  "ems-neck-massager-with-heat": ["https://pisces.bbystatic.com/image2/BestBuy_US/images/products/6f324085-de7c-4a8d-81da-dc04c09631f2.jpg", "/media-es/ems-neck-massager-with-heat-2-es.jpg", "/media-es/ems-neck-massager-with-heat-3-es.jpg"],
+  "fonte-de-agua-automatica-para-gatos-e-caes-pequenos": ["https://m.media-amazon.com/images/I/71IB8kWVDBL._AC_SL1500_.jpg", "https://i.pinimg.com/originals/55/a9/85/55a985c6756617bf0578013a6838c279.jpg"],
+  "mini-electric-screwdriver-170rpm": ["https://m.media-amazon.com/images/I/81uTYXwA95L.jpg", "/media-es/mini-electric-screwdriver-170rpm-2-es.jpg", "/media-es/mini-electric-screwdriver-170rpm-3-es.jpg"],
+  "pet-cooling-mat": ["https://cdn.ownerclan.com/u0zsAdAFMLzX4Rhqm6hyEaP2C5aMrY9U8aatLj~IIdk/marketize/640/as/v1.jpg", "/media-es/pet-cooling-mat-2-es.jpg"],
+  "reusable-washable-lint-roller-ball": ["https://m.media-amazon.com/images/I/71E8CUmn9ZL.jpg", "/media-es/reusable-washable-lint-roller-ball-2-es.jpg", "https://charmingcharlie.com/cdn/shop/files/washable-reusable-lint-roller-ball-182786.jpg?v=1767716107&width=740"],
+  "sandproof-beach-blanket": ["https://assets.benable.com/rec_object_photos/32616471/full_size/0dea73c794f3eb24cf10.jpeg", "https://m.media-amazon.com/images/I/619PuQFCzJS.jpg", "/media-es/sandproof-beach-blanket-3-es.jpg"],
+  "self-cleaning-hair-brush-one-key": ["https://i5.walmartimages.com/seo/Aosijia-Self-Cleaning-Hair-Brush-for-Women-One-key-Cleaning-Hair-Comb-Anti-Static-Hairbrush-White_2cc11ae4-7440-4020-baa4-b9c86bcdc0ae.486df21ed051faa380ef5cc61a6d12ce.jpeg?odnHeight=768&odnWidth=768&odnBg=FFFFFF", "/media-es/self-cleaning-hair-brush-one-key-2-es.jpg", "https://ae01.alicdn.com/kf/Sf65e4a60d4b743e084173836469cb432l/Self-Cleaning-Hair-Brush-for-Women-One-key-Cleaning-Hair-Loss-Airbag-Massage-Scalp-Comb-Anti.jpg"],
+  "stainless-steel-pet-grooming-brush": ["https://img-va.myshopline.com/image/store/2004952292/1679367631642/steel-filament_990x.jpg?w=1140&h=1140", "https://cdn.shopify.com/s/files/1/0933/6504/3481/files/mypetmichael-gray-stainless-steel-comb-for-dog-41747863339286.jpg?v=1741701873", "/media-es/stainless-steel-pet-grooming-brush-3-es.jpg"],
+  "thermal-long-johns-set": ["https://cf.cjdropshipping.com/203007/1151312944519.jpg?x-oss-process=image/resize,l_1200/format,webp", "/media-es/thermal-long-johns-set-2-es.jpg"],
+};
+
+// Imagens de bloco de descricao por idioma (leva 2, 2026-12-22):
+// URL original -> versao EN/ES; null remove o bloco na gringa
+// (placeholder e logomarca de outra loja). Brasil nao usa.
+export const DESCRIPTION_IMAGE_REPLACEMENTS: Record<string, Record<string, { en?: string | null; es?: string | null }>> = {
+  "2-in-1-oil-sprayer-bottle": {
+    "https://cookify-india.myshopify.com/cdn/shop/files/rn-image_picker_lib_temp_36ea2f3c-3d57-46d0-aa8e-59748d0a5b46.png?v=1779764667&width=324": {
+      "es": "/media-es/2-in-1-oil-sprayer-bottle-2-es.jpg"
+    }
+  },
+  "7-in-1-cordless-electric-spin-scrubber": {
+    "https://cf.cjdropshipping.com/17056224/2401190555480326600.jpg": {
+      "es": "/media-es/7-in-1-cordless-electric-spin-scrubber-2-es.jpg"
+    }
+  },
+  "adhesive-blackout-curtain-panel": {
+    "https://cf.cjdropshipping.com/1621048746701.jpg": {
+      "es": "/media-es/adhesive-blackout-curtain-panel-2-es.jpg"
+    }
+  },
+  "cama-pet-redonda-e-macia": {
+    "https://placiddeals.com/api/img/7V6VDJ02TK4ZH4DEA2BZAK.jpg": {
+      "en": null,
+      "es": null
+    }
+  },
+  "conjunto-de-depilador-eletrico-feminino-recarregavel-4-em-1": {
+    "https://ae-pic-a1.aliexpress-media.com/kf/Sb379d1ed9dc1446f8816db279d1452d6Y.jpg": {
+      "es": "/media-es/conjunto-de-depilador-eletrico-feminino-recarregavel-4-em-1-2-es.jpg"
+    },
+    "https://ae-pic-a1.aliexpress-media.com/kf/Sa9f94ff31b1443a19bcd2af9e1013c030.jpg": {
+      "es": "/media-es/conjunto-de-depilador-eletrico-feminino-recarregavel-4-em-1-3-es.jpg"
+    },
+    "https://ae-pic-a1.aliexpress-media.com/kf/S72e95abc1f1747c38bf58a7e7e5e4134n.jpg": {
+      "es": "/media-es/conjunto-de-depilador-eletrico-feminino-recarregavel-4-em-1-4-es.jpg"
+    },
+    "https://ae-pic-a1.aliexpress-media.com/kf/S721e2c410f9b43e1a57b3359246d438dR.jpg": {
+      "es": "/media-es/conjunto-de-depilador-eletrico-feminino-recarregavel-4-em-1-5-es.jpg"
+    }
+  },
+  "cordless-handheld-vacuum-cleaner-120w": {
+    "https://www.gifttree.co.nz/media/commerce_products/5874/3cf8e430-557e-47e4-820e-6f3bf97fa724.jpg": {
+      "es": "/media-es/cordless-handheld-vacuum-cleaner-120w-2-es.jpg"
+    }
+  },
+  "ems-neck-massager-with-heat": {
+    "https://cdn11.bigcommerce.com/s-yqzpac968l/images/stencil/2560w/products/41022/578281/f6bd2788_fbb6_461c_bcab_0337cf0cae85_67e6be24123be9794ab880a6__04165.1762282691.jpg?c=1": {
+      "es": "/media-es/ems-neck-massager-with-heat-2-es.jpg"
+    },
+    "https://pisces.bbystatic.com/image2/BestBuy_US/images/products/bbe6b218-977a-4517-ae79-2df1087288d0.jpg;maxHeight=1920;maxWidth=900?format=webp": {
+      "es": "/media-es/ems-neck-massager-with-heat-3-es.jpg"
+    }
+  },
+  "fonte-de-agua-automatica-para-gatos-e-caes-pequenos": {
+    "https://m.media-amazon.com/images/I/61G6dIQN8tL.jpg": {
+      "en": null,
+      "es": null
+    }
+  },
+  "mini-electric-screwdriver-170rpm": {
+    "https://m.media-amazon.com/images/I/61W3sTSx8tL.jpg": {
+      "es": "/media-es/mini-electric-screwdriver-170rpm-2-es.jpg"
+    },
+    "https://ae01.alicdn.com/kf/H0c279515f7304edeba44ef41ce34c566f/HOTO-Precision-Screwdriver-Kit-25-In-1-Rechargeable-Power-Screwdriver-Magnetic-Bits-Electric-Screwdriver-Set-For-DIY-Repair-Tool.jpg": {
+      "es": "/media-es/mini-electric-screwdriver-170rpm-3-es.jpg",
+      "en": "/media-en/mini-electric-screwdriver-170rpm-3-en.jpg"
+    }
+  },
+  "pet-cooling-mat": {
+    "https://cdn.shopify.com/s/files/1/0651/6264/1577/products/8fd4233edcc7b40eb3f9a76800b33750.jpg?v=1710323694": {
+      "es": "/media-es/pet-cooling-mat-2-es.jpg"
+    }
+  },
+  "reusable-washable-lint-roller-ball": {
+    "https://img.ltwebstatic.com/images3_spmp/2024/08/02/bb/1722586403d1cb904ea60e503231355966f68c7e3f.jpg": {
+      "es": "/media-es/reusable-washable-lint-roller-ball-2-es.jpg"
+    }
+  },
+  "sandproof-beach-blanket": {
+    "https://m.media-amazon.com/images/I/61xzgx1fTCL.jpg": {
+      "es": "/media-es/sandproof-beach-blanket-3-es.jpg"
+    }
+  },
+  "self-cleaning-hair-brush-one-key": {
+    "https://cdn.shopify.com/s/files/1/0649/9064/2416/files/Easy_Clean_Hairbrush_1024x1024.jpg?v=1764231107": {
+      "es": "/media-es/self-cleaning-hair-brush-one-key-2-es.jpg"
+    }
+  },
+  "stainless-steel-pet-grooming-brush": {
+    "https://cc-west-usa.oss-accelerate.aliyuncs.com/16367616/1636804500054.jpg?x-oss-process=image%2Fformat%2Cwebp": {
+      "es": "/media-es/stainless-steel-pet-grooming-brush-3-es.jpg"
+    }
+  },
+  "tapete-gelado-refrescante-para-pets": {
+    "https://img1.tongtool.com/r/zxzHzGFHxBzBCwzGxHBCFHEEAzBDHEBIIBzySYP4.jpg": {
+      "es": "/media-es/tapete-gelado-refrescante-para-pets-2-es.jpg"
+    },
+    "https://s.alicdn.com/@sc01/kf/HTB1T9P7XxrvK1RjSszeq6yObFXaj.jpg": {
+      "es": "/media-es/tapete-gelado-refrescante-para-pets-3-es.jpg"
+    }
+  },
+  "thermal-long-johns-set": {
+    "https://cf.cjdropshipping.com/6c170e8c-ebba-4247-b05a-a29d956745b0_trans.jpeg?x-oss-process=image/resize,l_1200/format,webp": {
+      "es": "/media-es/thermal-long-johns-set-2-es.jpg"
+    }
+  }
 };
