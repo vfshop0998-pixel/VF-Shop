@@ -727,7 +727,7 @@ export function ProductPage({
 
             {/* Parcele suas compras nas melhores bandeiras, igual à escova */}
             <div className="mx-auto mt-6 max-w-3xl px-4">
-              <InstallmentBrands />
+              <InstallmentBrands intl={intl} />
             </div>
 
             {/* Antes e Depois em slider de arrastar, igual ao da escova.
@@ -866,7 +866,7 @@ export function ProductPage({
         )}
       </main>
 
-      <Footer settings={settings} branding={product ? { storeName: product.storeName, logoUrl: product.logoUrl } : undefined} />
+      <Footer settings={settings} market={intl ? "intl" : "br"} branding={product ? { storeName: product.storeName, logoUrl: product.logoUrl } : undefined} />
 
       {/* Suporte no WhatsApp: sobe quando a barra inferior aparece */}
       <WhatsAppSupport lifted={barVisible} genericIcon />

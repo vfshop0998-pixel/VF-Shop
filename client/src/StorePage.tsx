@@ -1372,7 +1372,7 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
 
         {/* Parcele suas compras nas melhores bandeiras (estilo da referência) */}
         <div className="mx-auto mt-6 max-w-3xl px-4">
-          <InstallmentBrands />
+          <InstallmentBrands intl={isIntl} />
         </div>
 
         {/* Gatilho da barra inferior: ao chegar aqui (Antes e Depois),
@@ -1457,7 +1457,7 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
         </section>
       </main>
 
-      <Footer settings={settings} branding={copy ? { storeName: copy.storeName, logoUrl: copy.logoUrl } : undefined} />
+      <Footer settings={settings} market={isIntl ? "intl" : "br"} branding={copy ? { storeName: copy.storeName, logoUrl: copy.logoUrl } : undefined} />
 
       {/* Suporte no WhatsApp: sobe quando a barra inferior aparece */}
       <WhatsAppSupport lifted={barVisible} genericIcon />

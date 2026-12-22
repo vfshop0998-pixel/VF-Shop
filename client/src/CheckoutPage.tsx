@@ -2324,7 +2324,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
         )}
       </main>
 
-      <Footer settings={settings} />
+      <Footer settings={settings} market={isIntl ? "intl" : "br"} />
       <WhatsAppSupport genericIcon />
     </div>
   );

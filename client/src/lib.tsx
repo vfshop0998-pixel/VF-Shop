@@ -1310,8 +1310,12 @@ function InstallmentBrandMark({ id }: { id: PaymentBrandId }) {
  * e Pix não existem: saem boleto, Aura, Elo, Hipercard e Pix e entra o
  * PayPal, e o título vira "Pague com PayPal ou cartão".
  */
-export function InstallmentBrands() {
-  const { t, isIntl } = useLocale();
+export function InstallmentBrands({ intl }: { intl?: boolean } = {}) {
+  const { t, isIntl: localeIntl } = useLocale();
+  // Mercado manda nas bandeiras: produto internacional aberto do Brasil
+  // mostra só PayPal e as bandeiras que o PayPal aceita (Visa,
+  // Mastercard, Amex, Discover) — nada de Aura/Elo/Hipercard/Pix/Diners.
+  const isIntl = intl ?? localeIntl;
   const chip =
     "flex h-11 w-[68px] shrink-0 items-center justify-center overflow-hidden rounded-lg shadow-sm ring-1 ring-black/5 sm:w-[76px]";
   return (
