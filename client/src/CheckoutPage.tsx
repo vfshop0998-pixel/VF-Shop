@@ -194,6 +194,12 @@ function CardFormFields({
   const cvvDigits = form.cvv.replace(/\D/g, "");
   const cvvError = cvvDigits.length >= 3 && !/^\d{3,4}$/.test(cvvDigits);
   const nameError = form.name.trim().length > 0 && form.name.trim().length < 3;
+  // Appmax: cada parcela precisa ser de pelo menos R$ 5,00. Numa
+  // parte pequena do dividido, 12x pode ficar abaixo disso e a
+  // cobrança é recusada — o seletor só oferece o que a Appmax aceita.
+  const effectiveMaxInstallments = appmaxForm
+    ? Math.max(1, Math.min(maxInstallments, Math.floor(chargeCents / 500) || 1))
+    : Math.min(12, Math.max(1, maxInstallments));
   const errCls = "mt-1 text-xs font-semibold text-red-600";
   const Wrapper = appmaxForm || pagarmeForm ? "form" : "div";
   const [expMonth = "", expYear = ""] = form.expiry.split("/");
@@ -328,11 +334,11 @@ function CardFormFields({
           </label>
           <select
             id={`${idPrefix}-installments`}
-            value={form.installments}
+            value={Math.min(form.installments, effectiveMaxInstallments)}
             onChange={(e) => onChange({ ...form, installments: Number(e.target.value) })}
             className={inputCls}
           >
-            {Array.from({ length: Math.min(12, Math.max(1, maxInstallments)) }, (_, i) => i + 1).map((n) => (
+            {Array.from({ length: effectiveMaxInstallments }, (_, i) => i + 1).map((n) => (
               <option key={n} value={n}>
                 {installmentLabel(money, tr, chargeCents, n)}
               </option>
@@ -1241,7 +1247,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
           }, 30000);
           formEl.requestSubmit();
         });
-        outA.push({ partIndex: job.partIndex, token, installments: Math.min(job.form.installments, settings.appmaxMaxInstallments || 12), paymentMethodId: detectCardBrand(job.form.number) ?? "visa", holderName: job.form.name.trim() });
+        outA.push({ partIndex: job.partIndex, token, installments: Math.max(1, Math.min(job.form.installments, settings.appmaxMaxInstallments || 12, Math.floor(job.charge / 500) || 1)), paymentMethodId: detectCardBrand(job.form.number) ?? "visa", holderName: job.form.name.trim() });
       }
       return outA;
     }

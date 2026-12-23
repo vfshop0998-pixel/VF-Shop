@@ -11111,6 +11111,24 @@ export const Actions = {
         );
         total = charged.reduce((a, b) => a + b, 0);
         discount += prePixTotal - total;
+        // Appmax: parcela mínima de R$ 5,00 em cada cartão do
+        // dividido. Valida antes de cobrar qualquer parte para não
+        // gerar Pix nem aprovar um cartão e só depois descobrir que
+        // o outro não podia parcelar daquele jeito.
+        if (market === "br" && s.brGateway === "appmax" && appmaxConfigured(s)) {
+          for (let i = 0; i < args.paymentParts.length; i++) {
+            const part = args.paymentParts[i];
+            if (part?.method !== "cartao") continue;
+            const card = args.cardPayments.find((c) => c.partIndex === i);
+            const amount = charged[i] ?? 0;
+            const maxInstallments = Math.max(1, Math.floor(amount / 500));
+            if (card && card.installments > maxInstallments) {
+              throw new Error(
+                `Na parte ${i + 1}, o cartão de ${formatBRL(amount / 100)} pode parcelar em até ${maxInstallments}x na Appmax, porque cada parcela precisa ser de pelo menos R$ 5,00.`,
+              );
+            }
+          }
+        }
         const results: PaymentResult[] = new Array(args.paymentParts.length);
         // O cartão é cobrado PRIMEIRO: se ele for recusado, o pedido
         // nem é criado e nenhuma cobrança de Pix chega a ser gerada —
@@ -11151,6 +11169,14 @@ export const Actions = {
             orderCurrency === "EUR" ? "EUR" : "USD",
             orderLocale,
           );
+          // Cartão recusado para o dividido na hora: não gera o Pix
+          // nem cobra o segundo cartão depois de uma recusa. Se um
+          // cartão anterior já aprovou ou entrou em análise, o pedido
+          // é criado pendente abaixo para essa cobrança não ficar
+          // órfã fora da VF Shop.
+          if (part.method === "cartao" && results[i]?.status === "recusado") {
+            break;
+          }
         }
         const parts = args.paymentParts.map((p, i) => {
           const r = results[i];
@@ -11167,26 +11193,36 @@ export const Actions = {
             info,
           };
         });
-        // Cartão recusado: o pedido NÃO é criado — o erro volta para o
-        // checkout com o motivo, e o cliente corrige os dados do cartão
-        // ou troca a forma de pagamento, sem pedido duplicado. (Erro de
-        // configuração/API, status "erro", mantém o comportamento antigo:
-        // o pedido é registrado pendente para o dono acompanhar.)
+        // Cartão recusado sem nenhuma parte aprovada/em análise: o
+        // pedido NÃO é criado — o erro volta para o checkout com o
+        // motivo, e o cliente corrige os dados do cartão ou troca a
+        // forma de pagamento, sem pedido duplicado e sem Pix gerado.
+        // Se a outra parte já aprovou ou entrou em análise (cartão +
+        // cartão), o pedido É criado pendente com as duas partes
+        // registradas: a cobrança aprovada nunca fica órfã e a parte
+        // recusada aparece na página do pedido para concluir com a
+        // loja. (Erro de configuração/API, status "erro", mantém o
+        // comportamento antigo: pedido registrado para acompanhar.)
         const refusedPart = parts.find(
           (p) => p.method === "cartao" && p.status === "recusado",
         );
-        if (refusedPart) {
+        const hasChargedPart = parts.some(
+          (p) => p.status === "aprovado" || p.status === "aguardando",
+        );
+        if (refusedPart && !hasChargedPart) {
           const note =
             typeof (refusedPart.info as Record<string, unknown>).note === "string"
               ? String((refusedPart.info as Record<string, unknown>).note)
               : "";
           throw new Error(note || "O pagamento com cartão foi recusado.");
         }
-        paymentStatus = parts.some((p) => p.status === "erro")
-          ? "erro"
-          : parts.every((p) => p.status === "aprovado")
-            ? "aprovado"
-            : "aguardando";
+        paymentStatus = parts.every((p) => p.status === "aprovado")
+          ? "aprovado"
+          : refusedPart
+            ? "aguardando"
+            : parts.some((p) => p.status === "erro")
+              ? "erro"
+              : "aguardando";
         paymentInfo = JSON.stringify({ split: true, parts });
         paymentMethodStored = "dividido";
       } else {
