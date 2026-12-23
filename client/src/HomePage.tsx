@@ -49,6 +49,7 @@ import { canInstallWithPrompt, isIOS, isStandaloneApp, promptInstall } from "./p
 import { useLocale } from "./i18n";
 import { queueCoupon } from "./WelcomePopup";
 import { readBagDraft, saveBagDraft, saveSearchDraft, savedSearch } from "./draft";
+import { trackFunnelEvent, useAllAdPixels } from "./pixels";
 
 // Loja grande da VF Shop (2026-12-15): página inicial com busca, menu
 // de categorias de nicho, banner da oferta do dia, escova em
@@ -115,7 +116,8 @@ function ProductCard({
   settings: Settings;
   variant?: "normal" | "tall" | "compact";
 }) {
-  const { t, money, locale, isIntl } = useLocale();
+  const { t, money, locale, isIntl, currency } = useLocale();
+  const allPixels = useAllAdPixels(settings.adPixels);
   const title = locale === "es" && p.titleEs ? p.titleEs : locale !== "pt" && p.titleEn ? p.titleEn : p.title;
   const includedShippingCents = p.slug === "escova" ? brushIntlIncludedCents(settings, isIntl) : 0;
   const price =
@@ -181,6 +183,15 @@ function ProductCard({
     const bag = readBagDraft(isIntl ? "intl" : "br");
     const current = bag && bag.slug === p.slug ? bag.qty : 0;
     const next = Math.min(20, current + 1);
+    trackFunnelEvent(allPixels, "AddToCart", {
+      valueCentsBRL: price,
+      currency: isIntl ? (currency === "EUR" ? "EUR" : "USD") : "BRL",
+      usdRate: settings.usdRate,
+      eurPerUsd: settings.eurPerUsd,
+      contentId: p.slug,
+      contentName: title,
+      quantity: 1,
+    });
     saveBagDraft({ slug: p.slug, qty: next, variations: [], market: isIntl ? "intl" : "br" });
     setBagQtyForCard(next);
     setJustAdded(true);

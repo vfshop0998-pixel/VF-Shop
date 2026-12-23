@@ -39,6 +39,7 @@ brushIntlIncludedCents,
 import { useLocale } from "./i18n";
 import { takeWelcomeCoupon } from "./WelcomePopup";
 import { clearBagDraft, readBagDraft } from "./draft";
+import { trackFunnelEvent, useAllAdPixels, useCookieConsentAccepted } from "./pixels";
 import {
   CARD_BRAND_LABELS,
   detectCardBrand,
@@ -454,6 +455,9 @@ function clearCheckoutDraft() {
 
 export function CheckoutPage({ settings: baseSettings }: { settings: Settings }) {
   const { t: tr, money, isIntl, locale, currency, setLocaleSession } = useLocale();
+  const allPixels = useAllAdPixels(baseSettings.adPixels);
+  const cookieAccepted = useCookieConsentAccepted();
+  const initiateCheckoutFired = useRef(false);
   // Checkout de um produto da vitrine: quando a compra veio da página
   // individual de um produto (#/produto/<slug>), TODO o checkout é
   // daquele produto — título, foto e preço dele (com o preço do
@@ -963,6 +967,26 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
   // (já com desconto por quantidade, cupom e Pix), nunca número
   // inventado. Frete grátis entra como selo, sem valor chutado.
   const productPaid = finalTotal - shipCents - bumpCents;
+  // InitiateCheckout: uma vez por abertura do checkout (e logo após
+  // o aceite de cookies, se ele acontecer já nesta página), com o
+  // total e a moeda do mercado do cliente. Produto de teste interno
+  // não entra no funil.
+  useEffect(() => {
+    if (!cookieAccepted || initiateCheckoutFired.current) return;
+    if (isAppmaxTestCheckout || isPaypalTestCheckout) return;
+    if (productSlug && !catalogProduct) return;
+    initiateCheckoutFired.current = true;
+    trackFunnelEvent(allPixels, "InitiateCheckout", {
+      valueCentsBRL: totalBeforePix,
+      currency: isIntl ? (currency === "EUR" ? "EUR" : "USD") : "BRL",
+      usdRate: baseSettings.usdRate,
+      eurPerUsd: baseSettings.eurPerUsd,
+      contentId: mainSlug,
+      contentName: settings.productTitle,
+      quantity: qty,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cookieAccepted, catalogProduct?.slug, isIntl, currency]);
   const exitSavings = Math.max(
     0,
     totalSaved,

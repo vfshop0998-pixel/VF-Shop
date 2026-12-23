@@ -6,9 +6,14 @@
 // continua funcionando normalmente — nenhum erro vaza para o cliente.
 //
 // - PageView: disparado em cada mudança de página (App.tsx).
+// - ViewContent: ao abrir a página de um produto (escova ou vitrine).
+// - AddToCart: ao adicionar à sacola ou tocar em Comprar Agora.
+// - InitiateCheckout: ao abrir o checkout (uma vez por abertura).
 // - Purchase: disparado uma vez por pedido, na página de pedido
-//   confirmado (Tracking.tsx), com valor em R$ e moeda BRL (o total do
-//   pedido é guardado em centavos de real).
+//   confirmado (Tracking.tsx), só com pagamento aprovado.
+// Todos só disparam depois do aceite de cookies. Os valores internos
+// são centavos de real; na gringa eles são convertidos para a moeda
+// que o cliente está vendo (US$ ou €), nunca misturados.
 //
 // Regras de formato dos IDs (iguais às do servidor, em
 // server/src/actions.ts > validateAdPixels):
@@ -16,6 +21,10 @@
 // - Google Ads / Google Tag: AW- + números (AW-123456789) ou G- +
 //   letras e números (G-ABC1234567).
 // - TikTok Pixel: letras e números, ex.: C1234567890123456.
+
+import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { api } from "./api";
 
 export type AdPixels = {
   metaPixelId: string;
@@ -57,6 +66,23 @@ export function setCookieConsent(v: "accepted" | "declined"): void {
   } catch {
     /* storage unavailable */
   }
+  try {
+    window.dispatchEvent(new CustomEvent("vf-cookie-consent", { detail: v }));
+  } catch {
+    /* sem window */
+  }
+}
+
+/** Aceite de cookies ao vivo: muda quando o visitante aceita/recusa
+ *  no banner, para o evento da página atual sair logo após o aceite. */
+export function useCookieConsentAccepted(): boolean {
+  const [accepted, setAccepted] = useState(() => hasCookieConsent());
+  useEffect(() => {
+    const onChange = () => setAccepted(hasCookieConsent());
+    window.addEventListener("vf-cookie-consent", onChange);
+    return () => window.removeEventListener("vf-cookie-consent", onChange);
+  }, []);
+  return accepted;
 }
 
 export function clearCookieConsent(): void {
@@ -214,6 +240,7 @@ export function initAdPixels(pixels: AdPixels | AdPixels[]): void {
 /** PageView em todos os pixels configurados (cada mudança de página). */
 export function trackPageView(pixels: AdPixels | AdPixels[]): void {
   try {
+    if (!hasCookieConsent()) return;
     initAdPixels(pixels);
     const list = asPixelList(pixels);
     if (list.some((p) => p.metaPixelId.trim())) window.fbq?.("track", "PageView");
@@ -234,6 +261,7 @@ export function trackPurchase(
   opts: { valueBRL: number; currency?: string; transactionId: string },
 ): void {
   try {
+    if (!hasCookieConsent()) return;
     initAdPixels(pixels);
     const list = asPixelList(pixels);
     const value = Math.round(opts.valueBRL * 100) / 100;
@@ -268,6 +296,7 @@ export function trackPurchase(
  *  Só dispara com aceite de cookies (initAdPixels é a trava). */
 export function trackLead(pixels: AdPixels | AdPixels[]): void {
   try {
+    if (!hasCookieConsent()) return;
     initAdPixels(pixels);
     const list = asPixelList(pixels);
     if (list.some((p) => p.metaPixelId.trim())) {
@@ -279,6 +308,112 @@ export function trackLead(pixels: AdPixels | AdPixels[]): void {
     }
     if (list.some((p) => p.tiktokPixelId.trim())) {
       window.ttq?.track("CompleteRegistration");
+    }
+  } catch {
+    /* ignorar */
+  }
+}
+
+/** Pixels da loja + pixels do afiliado do link (?ref=CÓDIGO), para os
+ *  eventos do funil irem para os dois, igual PageView e Purchase. */
+export function useAllAdPixels(storePixels: AdPixels): AdPixels[] {
+  let refCode = "";
+  try {
+    refCode = localStorage.getItem("vf-ref") ?? "";
+  } catch {
+    refCode = "";
+  }
+  const affQuery = useQuery({
+    queryKey: ["affiliate-pixels", refCode],
+    queryFn: () => api.getAffiliatePixels({ code: refCode }),
+    enabled: refCode.trim().length >= 2,
+    staleTime: 5 * 60_000,
+  });
+  return [storePixels, affQuery.data?.pixels ?? EMPTY_PIXELS];
+}
+
+export type FunnelEvent = "ViewContent" | "AddToCart" | "InitiateCheckout";
+
+/** Converte centavos internos (real) para a moeda exibida ao cliente. */
+export function funnelValue(
+  valueCentsBRL: number,
+  currency: string,
+  usdRate: number,
+  eurPerUsd = 0.92,
+): number {
+  const brl = Math.max(0, valueCentsBRL) / 100;
+  const rate = usdRate > 0 ? usdRate : 5;
+  const eur = eurPerUsd > 0 ? eurPerUsd : 0.92;
+  const v =
+    currency === "USD" ? brl / rate : currency === "EUR" ? (brl / rate) * eur : brl;
+  return Math.round(v * 100) / 100;
+}
+
+/** Evento do funil (viu produto / sacola / checkout) com valor e
+ *  moeda do mercado do cliente. Só com aceite de cookies. */
+export function trackFunnelEvent(
+  pixels: AdPixels | AdPixels[],
+  event: FunnelEvent,
+  opts: {
+    valueCentsBRL: number;
+    currency: string;
+    usdRate: number;
+    eurPerUsd?: number;
+    contentId: string;
+    contentName?: string;
+    quantity?: number;
+  },
+): void {
+  try {
+    if (!hasCookieConsent()) return;
+    initAdPixels(pixels);
+    const list = asPixelList(pixels);
+    const currency =
+      opts.currency === "USD" || opts.currency === "EUR" ? opts.currency : "BRL";
+    const value = funnelValue(
+      opts.valueCentsBRL,
+      currency,
+      opts.usdRate,
+      opts.eurPerUsd,
+    );
+    const quantity = Math.max(1, Math.round(opts.quantity ?? 1));
+    if (list.some((p) => p.metaPixelId.trim())) {
+      window.fbq?.("track", event, {
+        value,
+        currency,
+        content_ids: [opts.contentId],
+        content_type: "product",
+        ...(opts.contentName ? { content_name: opts.contentName } : {}),
+        ...(event === "InitiateCheckout" ? { num_items: quantity } : {}),
+      });
+    }
+    if (list.some((p) => p.googleAdsId.trim())) {
+      const googleEvent =
+        event === "ViewContent"
+          ? "view_item"
+          : event === "AddToCart"
+            ? "add_to_cart"
+            : "begin_checkout";
+      window.gtag?.("event", googleEvent, {
+        value,
+        currency,
+        items: [
+          {
+            item_id: opts.contentId,
+            ...(opts.contentName ? { item_name: opts.contentName } : {}),
+            quantity,
+          },
+        ],
+      });
+    }
+    if (list.some((p) => p.tiktokPixelId.trim())) {
+      window.ttq?.track(event, {
+        value,
+        currency,
+        content_id: opts.contentId,
+        content_type: "product",
+        quantity,
+      });
     }
   } catch {
     /* ignorar */

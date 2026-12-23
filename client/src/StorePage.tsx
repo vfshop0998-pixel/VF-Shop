@@ -47,6 +47,7 @@ type Settings,
 withNoTranslate, buyButtonLabel, buyButtonStyle, KitSelector, ColorSwatch, brushIntlIncludedCents, reviewTitleOf, reviewBodyOf } from "./lib";
 import { useLocale } from "./i18n";
 import { readBagDraft, readProductChoice, saveBagDraft, saveProductChoice } from "./draft";
+import { trackFunnelEvent, useAllAdPixels, useCookieConsentAccepted } from "./pixels";
 
 function go(hash: string) {
   window.location.hash = hash;
@@ -887,7 +888,10 @@ export function ReviewsSection({ reviews }: { reviews: Review[] }) {
 }
 
 export function StorePage({ settings: baseSettings, reviews: baseReviews }: { settings: Settings; reviews: Review[] }) {
-  const { t, money, locale, isIntl } = useLocale();
+  const { t, money, locale, isIntl, currency } = useLocale();
+  const allPixels = useAllAdPixels(baseSettings.adPixels);
+  const cookieAccepted = useCookieConsentAccepted();
+  const viewContentFired = useRef("");
   // Cópia do afiliado: só quando o link dele (?ref=CÓDIGO) abre a
   // escova. Sem ref na URL, é a página oficial do dono, intacta.
   const refCode = (() => {
@@ -1076,7 +1080,27 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
     saveProductChoice("escova", { qty, selectedVariation, photoIdx });
   }, [qty, selectedVariation, photoIdx]);
 
+  const funnelOpts = {
+    valueCentsBRL: qtyTotal,
+    currency: isIntl ? (currency === "EUR" ? "EUR" : "USD") : "BRL",
+    usdRate: baseSettings.usdRate,
+    eurPerUsd: baseSettings.eurPerUsd,
+    contentId: "escova",
+    contentName: settings.productTitle,
+    quantity: qty,
+  };
+  // ViewContent da escova: uma vez por abertura (e logo após o
+  // aceite de cookies, se ele acontecer já nesta página).
+  useEffect(() => {
+    if (!cookieAccepted) return;
+    const key = `escova:${funnelOpts.currency}`;
+    if (viewContentFired.current === key) return;
+    viewContentFired.current = key;
+    trackFunnelEvent(allPixels, "ViewContent", funnelOpts);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cookieAccepted, funnelOpts.currency]);
   const startCheckout = () => {
+    trackFunnelEvent(allPixels, "AddToCart", funnelOpts);
     saveBagDraft({
       slug: copy ? "escova" : "",
       qty,
@@ -1089,6 +1113,7 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
   // Adicionar à Sacola: guarda a quantidade e abre a gavetinha
   // mostrando o produto adicionado.
   const addToBag = () => {
+    trackFunnelEvent(allPixels, "AddToCart", funnelOpts);
     saveBagDraft({
       slug: copy ? "escova" : "",
       qty,

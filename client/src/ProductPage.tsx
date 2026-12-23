@@ -32,6 +32,7 @@ import {
 import { ReviewsSection, StoryBubble } from "./StorePage";
 import { useLocale } from "./i18n";
 import { readBagDraft, readProductChoice, saveBagDraft, saveProductChoice } from "./draft";
+import { trackFunnelEvent, useAllAdPixels, useCookieConsentAccepted } from "./pixels";
 
 function go(hash: string) {
   window.location.hash = hash;
@@ -70,6 +71,9 @@ export function ProductPage({
   settings: Settings;
 }) {
   const { t: tr, money, locale, currency, setLocaleSession, isIntl } = useLocale();
+  const allPixels = useAllAdPixels(settings.adPixels);
+  const cookieAccepted = useCookieConsentAccepted();
+  const viewContentFired = useRef("");
   const [savedChoice] = useState(() => readProductChoice(slug));
   const [photoIdx, setPhotoIdx] = useState(() => savedChoice?.photoIdx ?? 0);
   const isAppmaxTestProduct = slug === APPMAX_TEST_SLUG;
@@ -400,11 +404,33 @@ export function ProductPage({
         option: selectedVariation[v.name] ?? v.options[0]?.label ?? "",
       }))
       .filter((v) => v.option);
+  const funnelCurrency = intl ? (currency === "EUR" ? "EUR" : "USD") : "BRL";
+  const funnelOpts = {
+    valueCentsBRL: qtyTotal,
+    currency: funnelCurrency,
+    usdRate: settings.usdRate,
+    eurPerUsd: settings.eurPerUsd,
+    contentId: slug,
+    contentName: dispTitle,
+    quantity: qty,
+  };
+  // ViewContent: uma vez por abertura do produto (e logo após o
+  // aceite de cookies, se ele acontecer já nesta página).
+  useEffect(() => {
+    if (!product || !cookieAccepted) return;
+    const key = `${slug}:${funnelCurrency}`;
+    if (viewContentFired.current === key) return;
+    viewContentFired.current = key;
+    trackFunnelEvent(allPixels, "ViewContent", funnelOpts);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [product?.slug, cookieAccepted, funnelCurrency]);
   const startCheckout = () => {
+    trackFunnelEvent(allPixels, "AddToCart", funnelOpts);
     saveBagDraft({ slug, qty, variations: chosenVariationList(), market: intl ? "intl" : "br" });
     go("#/checkout");
   };
   const addToBag = () => {
+    trackFunnelEvent(allPixels, "AddToCart", funnelOpts);
     saveBagDraft({ slug, qty, variations: chosenVariationList(), market: intl ? "intl" : "br" });
     setInBag(true);
     setBagOpen(true);
