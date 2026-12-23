@@ -38,6 +38,8 @@ export interface OrderEmailData {
   customerName: string;
   email: string;
   productTitle: string;
+  /** Foto do produto guardada no pedido (URL, caminho da loja ou asset:). */
+  productImage?: string;
   quantity: number;
   subtotalCents: number;
   discountCents: number;
@@ -67,6 +69,18 @@ const TRACKING_URL = "https://vf-shop-zmeb.onrender.com/#/rastrear";
 const SUPPORT_WHATSAPP_DISPLAY = "(87) 99154-5250";
 const SUPPORT_WHATSAPP_URL = "https://wa.me/message/54QPUFUTYUZAE1";
 const STORE_URL = "https://vf-shop-zmeb.onrender.com";
+const EMAIL_LOGO_URL = `${STORE_URL}/email-logo.jpg`;
+const SUPPORT_EMAIL = "suporte.vfshop@gmail.com";
+
+/** Foto do pedido em endereço absoluto, para o cliente de e-mail abrir. */
+function productImageUrl(raw: string | undefined): string {
+  const v = (raw ?? "").trim();
+  if (!v) return "";
+  if (/^https?:\/\//i.test(v)) return v;
+  if (v.startsWith("/")) return `${STORE_URL}${v}`;
+  if (v === "asset:hero") return `${STORE_URL}/media-en/product-video-pt-v3-poster.jpg`;
+  return "";
+}
 
 function escHtml(v: string): string {
   return v
@@ -167,7 +181,7 @@ const STRINGS: Record<
     howToPay: "Como concluir o pagamento",
     pixTitle: "Pagar com Pix",
     pixText:
-      "Abra o aplicativo do seu banco, escolha pagar com Pix copia e cola e cole o código abaixo. O QR Code também está disponível na página de acompanhamento do pedido.",
+      "Escaneie o QR Code abaixo com o aplicativo do seu banco ou copie o código Pix copia e cola e cole no aplicativo. A confirmação é automática.",
     pixCopy: "Código Pix copia e cola",
     boletoTitle: "Pagar com boleto",
     boletoText:
@@ -207,7 +221,7 @@ const STRINGS: Record<
     howToPay: "How to complete your payment",
     pixTitle: "Pay with Pix",
     pixText:
-      "Open your bank app, choose Pix copy and paste, and paste the code below. The QR Code is also available on the order tracking page.",
+      "Scan the QR Code below with your bank app or copy the Pix code and paste it in the app. Confirmation is automatic.",
     pixCopy: "Pix copy-and-paste code",
     boletoTitle: "Pay with bank slip",
     boletoText:
@@ -247,7 +261,7 @@ const STRINGS: Record<
     howToPay: "Cómo completar el pago",
     pixTitle: "Pagar con Pix",
     pixText:
-      "Abre la app de tu banco, elige pagar con Pix copia y pega, y pega el código de abajo. El código QR también está disponible en la página de seguimiento del pedido.",
+      "Escanea el código QR de abajo con la app de tu banco o copia el código Pix y pégalo en la app. La confirmación es automática.",
     pixCopy: "Código Pix copia y pega",
     boletoTitle: "Pagar con boleto",
     boletoText:
@@ -280,15 +294,15 @@ function partInstructions(
     const text = part.copyPaste
       ? `${label} — ${amount}\n${s.pixText}\n${s.pixCopy}: ${part.copyPaste}`
       : `${label} — ${amount}\n${s.pixText}`;
-    const html = `<p><strong>${escHtml(label)} — ${escHtml(amount)}</strong></p><p>${escHtml(s.pixText)}</p>${
+    const html = `<div style="border:2px solid #16a34a;border-radius:16px;padding:18px;text-align:center;background:#f0fdf4"><p style="margin:0 0 6px;font-size:18px"><strong>${escHtml(label)} — ${escHtml(amount)}</strong></p><p style="margin:0 0 14px">${escHtml(s.pixText)}</p>${
       part.qrCodeBase64
-        ? `<p><img src="data:image/png;base64,${part.qrCodeBase64}" alt="QR Code Pix" style="max-width:220px;height:auto" /></p>`
+        ? `<p style="margin:0 0 14px"><img src="data:image/png;base64,${part.qrCodeBase64}" alt="QR Code Pix" width="240" height="240" style="width:240px;max-width:80%;height:auto;background:#fff;padding:10px;border-radius:12px" /></p>`
         : ""
     }${
       part.copyPaste
-        ? `<p>${escHtml(s.pixCopy)}:</p><p style="word-break:break-all;background:#f1f5f9;padding:10px;border-radius:8px;font-family:monospace;font-size:12px">${escHtml(part.copyPaste)}</p>`
+        ? `<p style="margin:0 0 8px;font-weight:bold">${escHtml(s.pixCopy)}:</p><p style="word-break:break-all;background:#fff;border:1px dashed #16a34a;padding:12px;border-radius:10px;font-family:monospace;font-size:12px;text-align:left;margin:0">${escHtml(part.copyPaste)}</p><p style="margin:8px 0 0;font-size:13px;color:#475569">Toque e segure no código acima para copiar.</p>`
         : ""
-    }`;
+    }</div>`;
     return { text, html };
   }
   if (part.method === "boleto") {
@@ -408,23 +422,34 @@ export function buildOrderEmail(data: OrderEmailData): {
     STORE_URL,
   ].join("\n");
 
-  const html = `<!doctype html><html><body style="font-family:Arial,sans-serif;color:#1e293b;line-height:1.5;max-width:600px;margin:0 auto;padding:16px">
-<h2 style="color:#0b7ab8">VF Shop</h2>
+  const imgUrl = productImageUrl(data.productImage);
+  const html = `<!doctype html><html><body style="margin:0;background:#f1f5f9;font-family:Arial,sans-serif;color:#1e293b;line-height:1.5">
+<div style="max-width:600px;margin:0 auto;padding:16px">
+<div style="background:#fff;border-radius:18px;padding:24px;box-shadow:0 2px 10px rgba(15,23,42,.08)">
+<p style="text-align:center;margin:0 0 18px"><a href="${STORE_URL}"><img src="${EMAIL_LOGO_URL}" alt="VF Shop" width="300" style="width:300px;max-width:85%;height:auto" /></a></p>
 <p>${escHtml(s.hello(firstName))}</p>
 <p>${escHtml(intro)}</p>
-<h3>${escHtml(s.orderTitle)} ${escHtml(data.code)}</h3>
-<table style="width:100%;border-collapse:collapse">
+<h3 style="margin:20px 0 10px">${escHtml(s.orderTitle)} ${escHtml(data.code)}</h3>
+<table role="presentation" style="width:100%;border-collapse:collapse;background:#f8fafc;border-radius:14px">
+<tr>
+${imgUrl ? `<td style="width:112px;padding:12px;vertical-align:top"><img src="${escHtml(imgUrl)}" alt="${escHtml(data.productTitle)}" width="96" height="96" style="width:96px;height:96px;object-fit:cover;border-radius:12px;display:block" /></td>` : ""}
+<td style="padding:12px;vertical-align:top"><strong>${escHtml(data.productTitle)}</strong><br/><span style="color:#475569">${escHtml(s.product)} x ${data.quantity}</span><br/><strong style="font-size:18px;color:#0b7ab8">${escHtml(s.total)}: ${escHtml(money(data.totalCents))}</strong></td>
+</tr>
+</table>
+<table style="width:100%;border-collapse:collapse;margin-top:10px">
 ${lines.map((l) => `<tr><td style="padding:6px 0;border-bottom:1px solid #e2e8f0">${escHtml(l)}</td></tr>`).join("")}
 </table>
 ${
   paySections.length > 0
-    ? `<h3>${escHtml(s.howToPay)}</h3>${paySections.map((p) => p.html).join("")}`
+    ? `<h3 style="margin:22px 0 10px">${escHtml(s.howToPay)}</h3>${paySections.map((p) => p.html).join("")}`
     : ""
 }
 <p>${escHtml(s.trackText)} <strong>${escHtml(data.code)}</strong></p>
-<p><a href="${TRACKING_URL}" style="display:inline-block;background:#16a34a;color:#fff;padding:10px 18px;border-radius:999px;text-decoration:none;font-weight:bold">${escHtml(s.trackButton)}</a></p>
-<p>${escHtml(s.support)} <a href="${SUPPORT_WHATSAPP_URL}">${escHtml(SUPPORT_WHATSAPP_DISPLAY)}</a></p>
+<p><a href="${TRACKING_URL}" style="display:inline-block;background:#16a34a;color:#fff;padding:12px 20px;border-radius:999px;text-decoration:none;font-weight:bold">${escHtml(s.trackButton)}</a></p>
+<p>${escHtml(s.support)} <a href="${SUPPORT_WHATSAPP_URL}">${escHtml(SUPPORT_WHATSAPP_DISPLAY)}</a><br/>E-mail: <a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a></p>
 <p>${escHtml(s.thanks)}<br/>VF Shop — <a href="${STORE_URL}">${STORE_URL}</a></p>
+</div>
+</div>
 </body></html>`;
 
   return { subject, text, html };

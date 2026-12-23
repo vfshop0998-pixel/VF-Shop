@@ -1975,6 +1975,7 @@ async function capturePayPalForOrder(
       customerName: row.customerName,
       email: row.email,
       productTitle: row.productTitle,
+      productImage: row.productImage,
       quantity: row.quantity,
       subtotalCents: row.subtotalCents,
       discountCents: row.discountCents,
@@ -11425,6 +11426,7 @@ export const Actions = {
           customerName: order.customerName,
           email: order.email,
           productTitle: order.productTitle,
+          productImage: order.productImage,
           quantity: order.quantity,
           subtotalCents: order.subtotalCents,
           discountCents: order.discountCents,
@@ -11850,6 +11852,7 @@ export const Actions = {
         customerName: "Cliente Teste",
         email: s.emailFrom.trim(),
         productTitle: s.productTitle,
+        productImage: s.photos[0] ?? "",
         quantity: 1,
         subtotalCents: s.priceCents,
         discountCents: 0,
@@ -17344,7 +17347,7 @@ export async function handleAppmaxWebhook(
     notifyOrderPush(ctx, "paid", toOrder(updated as OrderRow));
     void sendOrderEmail(s, {
       code: row.code, customerName: row.customerName, email: row.email,
-      productTitle: row.productTitle, quantity: row.quantity,
+      productTitle: row.productTitle, productImage: row.productImage, quantity: row.quantity,
       subtotalCents: row.subtotalCents, discountCents: row.discountCents,
       shippingCents: row.shippingCents, shippingName: row.shippingName,
       orderBumpCents: row.orderBumpCents, orderBumpTitle: row.orderBumpTitle,
@@ -17436,7 +17439,7 @@ export async function handlePagarmeWebhook(
     notifyOrderPush(ctx, "paid", toOrder(updated as OrderRow));
     void sendOrderEmail(s, {
       code: row.code, customerName: row.customerName, email: row.email,
-      productTitle: row.productTitle, quantity: row.quantity,
+      productTitle: row.productTitle, productImage: row.productImage, quantity: row.quantity,
       subtotalCents: row.subtotalCents, discountCents: row.discountCents,
       shippingCents: row.shippingCents, shippingName: row.shippingName,
       orderBumpCents: row.orderBumpCents, orderBumpTitle: row.orderBumpTitle,

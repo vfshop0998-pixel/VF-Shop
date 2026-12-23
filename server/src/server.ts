@@ -40,6 +40,7 @@ import {
   pwaIconPng,
 } from "./pwa";
 import { CASH_REGISTER_MP3_BASE64 } from "./cash-register-sound";
+import { EMAIL_LOGO_JPG_BASE64 } from "./email-logo";
 import {
   appmaxWebhookRegistrationStatus,
   ensureAppmaxWebhookRegistration,
@@ -241,6 +242,14 @@ const server = createServer(async (req, res) => {
         "Cache-Control": "no-cache, must-revalidate",
       });
       res.end(PWA_OFFLINE_HTML);
+      return;
+    }
+    if (req.method === "GET" && url.pathname === "/email-logo.jpg") {
+      res.writeHead(200, {
+        "Content-Type": "image/jpeg",
+        "Cache-Control": "public, max-age=31536000, immutable",
+      });
+      res.end(Buffer.from(EMAIL_LOGO_JPG_BASE64, "base64"));
       return;
     }
     if (req.method === "GET" && url.pathname === "/cash-register.mp3") {
