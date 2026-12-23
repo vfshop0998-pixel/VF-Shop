@@ -40,6 +40,10 @@ import {
   pwaIconPng,
 } from "./pwa";
 import { CASH_REGISTER_MP3_BASE64 } from "./cash-register-sound";
+import {
+  appmaxWebhookRegistrationStatus,
+  ensureAppmaxWebhookRegistration,
+} from "./appmax-webhook-registration";
 
 const __dirname = join(fileURLToPath(import.meta.url), "..");
 const DIST_DIR = resolve(__dirname, "..", "..", "client", "dist");
@@ -204,6 +208,12 @@ const server = createServer(async (req, res) => {
     }
     if (req.method === "GET" && url.pathname === "/healthz") {
       sendJson(res, 200, { ok: true });
+      return;
+    }
+    if (req.method === "GET" && url.pathname === "/healthz/appmax-webhook") {
+      // Diagnóstico sem segredo: nunca devolve credencial, token ou a
+      // URL completa do webhook, só o estado da última conferência.
+      sendJson(res, 200, appmaxWebhookRegistrationStatus());
       return;
     }
     // Aplicativo instalável (PWA): manifesto, service worker, tela
@@ -403,6 +413,16 @@ server.listen(PORT, "0.0.0.0", () => {
   // sem duplicar. Sem chave, a rotina não faz nada. A primeira
   // conferência espera 1 minuto para não pesar a abertura da loja;
   // depois confere a cada 6 horas (o marcador limita a 1x/dia).
+  // Webhook da Appmax: com a Appmax ligada e as credenciais salvas no
+  // Admin, o servidor confere/cadastra o webhook usando a configuração
+  // do banco ao vivo, sem expor segredo. Se a API não permitir esse
+  // cadastro, o diagnóstico fica em /healthz/appmax-webhook.
+  const appmaxWebhookTimer = setTimeout(() => {
+    void ensureAppmaxWebhookRegistration()
+      .then((result) => console.log(`[appmax webhook cadastro] ${result.state}: ${result.message}`))
+      .catch((e) => console.error("[appmax webhook cadastro]", e instanceof Error ? e.message : e));
+  }, 10_000);
+  appmaxWebhookTimer.unref?.();
   const cjTimer = setTimeout(() => {
     void runCjReviewsAutoImport(createCtx());
     const cjInterval = setInterval(
