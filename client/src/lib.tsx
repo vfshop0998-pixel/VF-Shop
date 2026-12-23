@@ -1966,40 +1966,16 @@ async function fetchJson(
 }
 
 /**
- * Detecta a cidade/UF do visitante no Brasil. Tenta a geolocalização do
- * navegador (com geocodificação reversa) e depois a localização por IP.
- * Devolve null quando não dá para detectar com confiança.
+ * Detecta a cidade/UF do visitante no Brasil só pela localização por
+ * IP, sem pedir permissão ao navegador. Devolve null quando não dá
+ * para detectar com confiança.
  */
 export async function detectDeliveryLocation(): Promise<DeliveryLocation | null> {
-  // 1. Geolocalização do navegador (pede permissão quando for o caso).
-  if (typeof navigator !== "undefined" && navigator.geolocation) {
-    try {
-      const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
-        navigator.geolocation!.getCurrentPosition(resolve, reject, {
-          enableHighAccuracy: false,
-          timeout: 6000,
-          maximumAge: 3600000,
-        });
-      });
-      const data = await fetchJson(
-        `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${pos.coords.latitude}&lon=${pos.coords.longitude}&accept-language=pt-BR`,
-        6000,
-      );
-      const addr = (data?.address ?? {}) as Record<string, unknown>;
-      const country = String(addr.country_code ?? "").toLowerCase();
-      if (country === "br") {
-        const city = cleanCityName(
-          addr.city ?? addr.town ?? addr.village ?? addr.municipality,
-        );
-        const iso = String(addr["ISO3166-2-lvl4"] ?? "");
-        const uf = cleanUf(iso.includes("-") ? iso.split("-")[1] : "");
-        if (city) return { city, uf };
-      }
-    } catch {
-      /* sem permissão, sem sinal ou sem resposta — tenta por IP */
-    }
-  }
-  // 2. Localização por IP (só vale se for no Brasil).
+  // Sem pedir permissão de localização na página de vendas: o aviso do
+  // navegador assusta cliente frio e pode cobrir preço/botão. A cidade
+  // é só um reforço do texto de frete; a detecção silenciosa por IP
+  // basta e, sem cidade confiável, o texto genérico continua correto.
+  // Localização por IP (só vale se for no Brasil).
   const ip = await fetchJson("https://ipapi.co/json/", 6000);
   if (ip && String(ip.country_code ?? "").toUpperCase() === "BR") {
     const city = cleanCityName(ip.city);

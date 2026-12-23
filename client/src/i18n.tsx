@@ -215,7 +215,7 @@ const PT: Dict = {
   "store.description": "Descrição do produto",
   "store.descImageAlt": "Imagem da descrição do produto",
   "store.trust1Title": "Pagamento seguro",
-  "store.trust1Text": "Processado via {gateway} e PayPal",
+  "store.trust1Text": "Processado via {gateway}",
   "store.trust1TextIntl": "Processado via PayPal",
   "reviews.customerFallback": "Cliente",
   "reviews.originalNote": "",

@@ -615,7 +615,7 @@ const DEFAULT_SETTINGS: StoreSettings = {
     {
       type: "text",
       content:
-        "300 RPM para limpezas delicadas e 400 RPM para sujeiras incrustadas — com modos de rotação de 280, 380 e 440 RPM/Min conforme o modelo de uso. Mais compatível com diferentes cenários e materiais.",
+        "300 RPM para limpezas delicadas e 400 RPM para sujeiras incrustadas. Mais compatível com diferentes cenários e materiais.",
     },
     { type: "image", content: "asset:speeds" },
     { type: "heading", content: "Bateria que dura a faxina inteira" },
@@ -910,7 +910,10 @@ async function loadSettings(ctx: Ctx): Promise<StoreSettings> {
     // Especificação padronizada na gringa (decisão do dono em
     // 2026-12-22): 2 velocidades 300/400 RPM e sem número de mAh nas
     // descrições EN/ES já salvas. Só as frases conhecidas são
-    // trocadas; descrição do Brasil não é tocada.
+    // trocadas. No Brasil, só a frase contraditória das três rotações
+    // sai (o título e o destaque dizem 2 velocidades, 300/400 RPM);
+    // bateria e imagens brasileiras ficam como estão até a conferência
+    // do produto/caixa/manual pelo dono.
     const fixIntlSpec = (blocks: typeof merged.descriptionBlocksEn) =>
       (blocks ?? []).map((b) => ({
         ...b,
@@ -922,6 +925,13 @@ async function loadSettings(ctx: Ctx): Promise<StoreSettings> {
       }));
     merged.descriptionBlocksEn = fixIntlSpec(merged.descriptionBlocksEn);
     merged.descriptionBlocksEs = fixIntlSpec(merged.descriptionBlocksEs);
+    merged.descriptionBlocks = (merged.descriptionBlocks ?? []).map((b) => ({
+      ...b,
+      content: b.content.replace(
+        " — com modos de rotação de 280, 380 e 440 RPM/Min conforme o modelo de uso",
+        "",
+      ),
+    }));
     merged.banners = { ...DEFAULT_BANNERS, ...(parsed.banners ?? {}), overrides: parsed.banners?.overrides ?? {} };
     merged.emailRemarketing = mergeRemarketingSettings(parsed.emailRemarketing);
     // Remetente definido pelo dono em 2026-12-16: suporte.vfshop@gmail.com.

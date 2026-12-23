@@ -265,7 +265,11 @@ export function StoryBubble({
     const withMedia = source.filter(
       (r) => photoList(r.photoUrl).length > 0 || reviewVideoOf(r.videoUrl) !== null,
     );
-    return (withMedia.length > 0 ? withMedia : source).slice(0, 10);
+    // Bolinha com as avaliações reais mais recentes primeiro (a ordem
+    // do banco é por id de importação, não pela data da avaliação).
+    return [...(withMedia.length > 0 ? withMedia : source)]
+      .sort((a, b) => Date.parse(b.createdAt || "") - Date.parse(a.createdAt || ""))
+      .slice(0, 10);
   }, [reviews, fallback]);
   const [idx, setIdx] = useState(0);
   const [userClosed, setUserClosed] = useState(false);
@@ -631,12 +635,14 @@ export function ReviewsSection({ reviews }: { reviews: Review[] }) {
   const hasMedia = (r: Review) =>
     photoList(r.photoUrl).length > 0 || reviewVideoOf(r.videoUrl) !== null;
   const mediaCount = reviews.filter(hasMedia).length;
-  // Shopee-style default order: reviews with photos/media first, then the
-  // text-only ones. Array.prototype.sort is stable, so the original
-  // (newest-first) order is preserved inside each group — nothing is
-  // removed, only reordered.
+  // Ordem honesta e útil: avaliações com foto/vídeo primeiro e, dentro
+  // de cada grupo, as mais recentes pela data real da avaliação. A
+  // ordem que vem do banco é por id de importação, então sem ordenar
+  // pela data uma avaliação antiga podia aparecer antes da mais nova.
   const sorted = [...reviews].sort(
-    (a, b) => Number(hasMedia(b)) - Number(hasMedia(a)),
+    (a, b) =>
+      Number(hasMedia(b)) - Number(hasMedia(a)) ||
+      Date.parse(b.createdAt || "") - Date.parse(a.createdAt || ""),
   );
   const filtered =
     filter === "all"
@@ -1131,7 +1137,7 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
     { icon: Sparkles, label: t("store.hl1"), sub: t("store.hl1sub") },
     { icon: Gauge, label: t("store.hl2"), sub: t("store.hl2sub") },
     { icon: BatteryCharging, label: t("store.hl3"), sub: t("store.hl3sub") },
-    { icon: Ruler, label: t("store.hl4"), sub: "51.2\" · 40.6\" · 11.4\"" },
+    { icon: Ruler, label: t("store.hl4"), sub: locale === "en" ? "51.2\" · 40.6\" · 11.4\"" : "1,30 m · 1,03 m · 29 cm" },
   ];
 
   return (

@@ -294,7 +294,7 @@ export function App() {
                 percent={store.data.settings.appCouponPercent ?? 20}
               />
             )}
-          <CookieBanner pixels={allPixels} lifted={route === "#/" || route.startsWith("#/ofertas") || route.startsWith("#/categoria/") || route.startsWith("#/busca")} />
+          <CookieBanner pixels={allPixels} lifted={route === "#/" || route.startsWith("#/ofertas") || route.startsWith("#/categoria/") || route.startsWith("#/busca") || route.startsWith("#/escova") || route.startsWith("#/produto/") || route.startsWith("#/checkout")} />
         </>
       ) : null}
     </LocaleProvider>

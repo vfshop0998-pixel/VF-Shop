@@ -457,7 +457,7 @@ export function CookieBanner({ pixels, lifted = false }: { pixels: AdPixels | Ad
     <div
       role="region"
       aria-label={t("cookie.text")}
-      className={`fixed inset-x-0 ${lifted ? "bottom-[57px]" : "bottom-0"} z-50 border-t border-[var(--border)] bg-[var(--surface)] px-4 py-3 shadow-[0_-6px_24px_rgba(0,0,0,0.16)]`}
+      className={`fixed inset-x-0 ${lifted ? "bottom-[76px]" : "bottom-0"} z-50 border-t border-[var(--border)] bg-[var(--surface)] px-4 py-3 shadow-[0_-6px_24px_rgba(0,0,0,0.16)]`}
     >
       <div className="mx-auto flex max-w-3xl flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-sm leading-snug text-[var(--dim)]">{t("cookie.text")}</p>
