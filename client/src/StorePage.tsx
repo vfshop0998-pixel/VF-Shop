@@ -37,6 +37,7 @@ Stars,
 beforeAfterPairs,
 BeforeAfterSlider,
 galleryOf,
+  withIncludedGallery,
 photoList,
 resolveMedia,
 reviewVideoOf,
@@ -973,7 +974,7 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
     void api.trackProductClick({ slug: "escova", title: settings.productTitle }).catch(() => undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const gallery = copy ? copy.photos.map((u) => resolveMediaLocale(u, locale)) : galleryOf(settings, locale);
+  const gallery = copy ? withIncludedGallery(copy.photos).map((u) => resolveMediaLocale(u, locale)) : galleryOf(settings, locale);
   // Inline carousel (owner's choice): the product video is the first media
   // and every gallery photo follows it, switchable through the thumbnail
   // strip right below the main viewer — no separate gallery page.

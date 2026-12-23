@@ -4038,7 +4038,7 @@ function mainProductToSellable(s: StoreSettings): SellableProduct {
     basePriceCents: s.priceCents,
     compareAtCents: s.compareAtCents,
     description: "",
-    photos: s.photos.length > 0 ? s.photos : ["asset:hero","asset:heads","asset:speeds","asset:battery","asset:sizes","asset:rotation","asset:uses","asset:specs"],
+    photos: s.photos.length > 0 ? (s.photos.includes("asset:heads") && !s.photos.includes("asset:included") ? [...s.photos.slice(0, Math.max(1, s.photos.indexOf("asset:hero") + 1)), "asset:included", ...s.photos.slice(Math.max(1, s.photos.indexOf("asset:hero") + 1))] : s.photos) : ["asset:hero","asset:included","asset:heads","asset:speeds","asset:battery","asset:sizes","asset:rotation","asset:uses","asset:specs"],
     supplier: "",
     rating: "",
     reviewsCount: 0,
@@ -17137,6 +17137,7 @@ export const Actions = {
         const s = await loadSettings(ctx);
         const ORIGINAL_GALLERY = [
           "asset:hero",
+          "asset:included",
           "asset:heads",
           "asset:speeds",
           "asset:battery",
@@ -17203,6 +17204,7 @@ export const Actions = {
       const s = await loadSettings(ctx);
       const ORIGINAL_GALLERY = [
         "asset:hero",
+        "asset:included",
         "asset:heads",
         "asset:speeds",
         "asset:battery",

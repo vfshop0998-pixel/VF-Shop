@@ -336,6 +336,7 @@ export type OrderT = NonNullable<ApiResponse<typeof api, "getOrder">["order"]>;
 
 export const ASSETS: Record<string, string> = {
   hero: heroImg,
+  included: "/media-en/included-pt.jpg",
   "vs-clean": vsImg,
   speeds: speedsImg,
   battery: batteryImg,
@@ -352,6 +353,7 @@ export const ASSETS: Record<string, string> = {
 /** Default gallery (owner's uploaded photos) used until Admin adds URLs. */
 export const DEFAULT_GALLERY: string[] = [
   heroImg,
+  "/media-en/included-pt.jpg",
   headsImg,
   speedsImg,
   batteryImg,
@@ -373,6 +375,7 @@ export function resolveMedia(content: string): string {
  * /media-en/; Brasil continua com as imagens/vídeo PT originais.
  * Imagem sem texto (hero) é reaproveitada. */
 const MEDIA_EN_BY_ASSET: Record<string, string> = {
+  included: "/media-en/included-en.jpg",
   heads: "/media-en/heads-en.jpg",
   speeds: "/media-en/speeds-en.jpg",
   battery: "/media-en/battery-en-v2.jpg",
@@ -385,6 +388,7 @@ const MEDIA_EN_BY_ASSET: Record<string, string> = {
  * veem as imagens com texto ES servidas em /media-es/; inglês segue
  * em /media-en/ e Brasil/Portugal nas imagens PT originais. */
 const MEDIA_ES_BY_ASSET: Record<string, string> = {
+  included: "/media-es/included-es.jpg",
   heads: "/media-es/heads-es.jpg",
   speeds: "/media-es/speeds-es.jpg",
   battery: "/media-es/battery-es.jpg",
@@ -422,6 +426,7 @@ export function photoList(photoUrl: string): string[] {
  * reordered and kept when the owner adds uploaded/linked images. */
 export const DEFAULT_GALLERY_ASSETS: string[] = [
   "asset:hero",
+  "asset:included",
   "asset:heads",
   "asset:speeds",
   "asset:battery",
@@ -431,8 +436,15 @@ export const DEFAULT_GALLERY_ASSETS: string[] = [
   "asset:specs",
 ];
 
+export function withIncludedGallery(refs: string[]): string[] {
+  if (!refs.includes("asset:heads") || refs.includes("asset:included")) return refs;
+  const heroAt = refs.indexOf("asset:hero");
+  const at = heroAt >= 0 ? heroAt + 1 : Math.min(1, refs.length);
+  return [...refs.slice(0, at), "asset:included", ...refs.slice(at)];
+}
+
 export function galleryOf(s: Settings, locale: Locale = "pt"): string[] {
-  const urls = s.photos.map((p) => p.trim()).filter(Boolean);
+  const urls = withIncludedGallery(s.photos.map((p) => p.trim()).filter(Boolean));
   if (urls.length > 0) return urls.map((u) => resolveMediaLocale(u, locale));
   return locale === "pt"
     ? DEFAULT_GALLERY
