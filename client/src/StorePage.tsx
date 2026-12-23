@@ -1469,7 +1469,7 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
         <section className="mx-auto mt-10 max-w-3xl px-4" aria-label={t("checkout.trustAria")}>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             {[
-              { icon: ShieldCheck, title: t("store.trust1Title"), text: isIntl ? t("store.trust1TextIntl") : t("store.trust1Text") },
+              { icon: ShieldCheck, title: t("store.trust1Title"), text: isIntl ? t("store.trust1TextIntl") : t("store.trust1Text", { gateway: settings.brGateway === "appmax" ? "Appmax" : settings.brGateway === "pagarme" ? "Pagar.me" : "Mercado Pago" }) },
               { icon: Timer, title: t("store.trust2Title"), text: t("store.trust2Text") },
               { icon: Truck, title: t("store.trust3Title"), text: t("store.trust3Text") },
             ].map((c) => (

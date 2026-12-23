@@ -892,7 +892,7 @@ export function ProductPage({
             <section className="mx-auto mt-10 max-w-3xl px-4" aria-label={tr("checkout.trustAria")}>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 {[
-                  { icon: ShieldCheck, title: tr("store.trust1Title"), text: isIntl ? tr("store.trust1TextIntl") : tr("store.trust1Text") },
+                  { icon: ShieldCheck, title: tr("store.trust1Title"), text: isIntl ? tr("store.trust1TextIntl") : tr("store.trust1Text", { gateway: settings.brGateway === "appmax" ? "Appmax" : settings.brGateway === "pagarme" ? "Pagar.me" : "Mercado Pago" }) },
                   { icon: Timer, title: tr("store.trust2Title"), text: tr("store.trust2Text") },
                   { icon: Truck, title: tr("store.trust3Title"), text: tr("store.trust3Text") },
                 ].map((c) => (

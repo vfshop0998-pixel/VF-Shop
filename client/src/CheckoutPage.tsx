@@ -172,6 +172,7 @@ function CardFormFields({
   idPrefix,
   appmaxForm = false,
   pagarmeForm = false,
+  gatewayName = "Mercado Pago",
   pagarmeIndex = 0,
   maxInstallments = 12,
 }: {
@@ -181,6 +182,7 @@ function CardFormFields({
   idPrefix: string;
   appmaxForm?: boolean;
   pagarmeForm?: boolean;
+  gatewayName?: string;
   pagarmeIndex?: number;
   maxInstallments?: number;
 }) {
@@ -340,7 +342,7 @@ function CardFormFields({
       </div>
       <p className="mt-3 flex items-start gap-1.5 text-xs leading-relaxed text-[var(--dim)]">
         <Lock size={13} className="mt-0.5 shrink-0 text-emerald-600" />
-        {tr("checkout.cardSecureNote")}
+        {tr("checkout.cardSecureNote", { gateway: gatewayName })}
       </p>
     </Wrapper>
   );
@@ -639,6 +641,9 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
   // chave pública. Sem chave pública o cartão fica indisponível
   // (Pix/boleto seguem normais pela chave secreta no servidor).
   const pagarmeActive = !isIntl && settings.brGateway === "pagarme" && settings.pagarmeConfigured;
+  const brGatewayName = settings.brGateway === "appmax" ? "Appmax" : settings.brGateway === "pagarme" ? "Pagar.me" : "Mercado Pago";
+  const brGatewayConfigured = settings.brGateway === "appmax" ? settings.appmaxConfigured : settings.brGateway === "pagarme" ? settings.pagarmeConfigured : settings.mpConfigured;
+  const brMaxInstallments = settings.brGateway === "appmax" ? settings.appmaxMaxInstallments || 12 : settings.brGateway === "pagarme" ? settings.pagarmeMaxInstallments || 12 : 12;
   const pagarmeCardReady = pagarmeActive && (settings.pagarmePublicKey ?? "").trim().length > 0;
   const hasCardTokenization = pagarmeActive ? pagarmeCardReady : appmaxActive ? appmaxCardReady : hasMpPublicKey;
   const [customerIp, setCustomerIp] = useState("");
@@ -1271,8 +1276,8 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
   const cardTokenErrorMessage = (e: unknown): string => {
     const msg = e instanceof Error ? e.message : "";
     if (msg === "brand") return tr("checkout.cardBrandError");
-    if (msg === "sdk") return tr("checkout.cardSdkError");
-    if (msg === "no-public-key") return tr("checkout.cardNoPublicKey");
+    if (msg === "sdk") return tr("checkout.cardSdkError", { gateway: brGatewayName });
+    if (msg === "no-public-key") return tr("checkout.cardNoPublicKey", { gateway: brGatewayName });
     return tr("checkout.cardTokenError");
   };
 
@@ -1864,8 +1869,8 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
             </h2>
             <p className="mt-1 flex items-center gap-1.5 text-sm text-[var(--dim)]">
               <ShieldCheck size={15} className="text-emerald-600" />
-              {tr("checkout.secureNote")} {isIntl ? tr("checkout.intlNote") : tr("checkout.mpNote")}
-              {!settings.mpConfigured && !settings.paypalConfigured && ` ${tr("checkout.demoNote")}`}
+              {tr("checkout.secureNote")} {isIntl ? tr("checkout.intlNote") : tr("checkout.mpNote", { gateway: brGatewayName })}
+              {!brGatewayConfigured && !settings.paypalConfigured && ` ${tr("checkout.demoNote")}`}
             </p>
             <div className="mt-4 space-y-2" role="radiogroup" aria-label={tr("checkout.methodsAria")}>
               {availableMethods.map((id) => {
@@ -1877,7 +1882,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
                       ? tr("checkout.methodPixSubDiscount", { p: settings.pixDiscountPercent })
                       : tr("checkout.methodPixSub"),
                   },
-                  cartao: { icon: CreditCard, title: tr("checkout.methodCard"), sub: tr(isIntl ? "checkout.methodCardSubIntl" : "checkout.methodCardSub") },
+                  cartao: { icon: CreditCard, title: tr("checkout.methodCard"), sub: isIntl ? tr("checkout.methodCardSubIntl") : tr("checkout.methodCardSub", { n: brMaxInstallments }) },
                   boleto: { icon: Barcode, title: tr("checkout.methodBoleto"), sub: tr("checkout.methodBoletoSub") },
                   paypal: { icon: Wallet, title: tr("checkout.methodPaypal"), sub: tr("checkout.methodPaypalSub") },
                   stripe: { icon: CreditCard, title: tr("checkout.methodStripe"), sub: tr("checkout.methodStripeSub") },
@@ -1916,6 +1921,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
                   idPrefix="card"
                   appmaxForm={appmaxActive}
                   pagarmeForm={pagarmeActive}
+                  gatewayName={brGatewayName}
                   pagarmeIndex={0}
                   maxInstallments={pagarmeActive ? settings.pagarmeMaxInstallments : appmaxActive ? settings.appmaxMaxInstallments : 12}
                 />
@@ -1924,7 +1930,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
                   role="alert"
                   className="mt-3 rounded-xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800"
                 >
-                  {tr("checkout.cardNoPublicKey")}
+                  {tr("checkout.cardNoPublicKey", { gateway: brGatewayName })}
                 </p>
               ))}
 
@@ -2063,6 +2069,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
                           idPrefix={`card-part-${part.n}`}
                           appmaxForm={appmaxActive}
                           pagarmeForm={pagarmeActive}
+                          gatewayName={brGatewayName}
                           pagarmeIndex={part.n === 1 ? 0 : 1}
                           maxInstallments={pagarmeActive ? settings.pagarmeMaxInstallments : appmaxActive ? settings.appmaxMaxInstallments : 12}
                         />
@@ -2071,7 +2078,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
                           role="alert"
                           className="mt-3 rounded-xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800"
                         >
-                          {tr("checkout.cardNoPublicKey")}
+                          {tr("checkout.cardNoPublicKey", { gateway: brGatewayName })}
                         </p>
                       ))}
                   </div>
@@ -2094,7 +2101,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
             {!split && !(effMethod === "cartao" && !isIntl) && (
             <div className="mt-4 rounded-xl bg-[var(--space-surface-alt)] p-4 text-sm leading-relaxed">
               {effMethod === "pix" && <p>{tr("checkout.guidePix")}</p>}
-              {effMethod === "cartao" && <p>{isIntl ? tr("checkout.guideCardIntl") : tr("checkout.guideCard")}</p>}
+              {effMethod === "cartao" && <p>{isIntl ? tr("checkout.guideCardIntl") : tr("checkout.guideCard", { gateway: brGatewayName, n: brMaxInstallments })}</p>}
               {effMethod === "boleto" && <p>{tr("checkout.guideBoleto")}</p>}
               {effMethod === "paypal" && <p>{tr("checkout.guidePaypal")}</p>}
               {effMethod === "stripe" && <p>{tr("checkout.guideStripe")}</p>}
@@ -2176,7 +2183,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
         {/* Trust cards */}
         <section className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2" aria-label={tr("checkout.trustAria")}>
           {[
-            { title: tr("checkout.trust1Title"), text: isIntl ? tr("checkout.trust1TextIntl") : tr("checkout.trust1Text") },
+            { title: tr("checkout.trust1Title"), text: isIntl ? tr("checkout.trust1TextIntl") : tr("checkout.trust1Text", { gateway: brGatewayName }) },
             { title: tr("checkout.trust2Title"), text: tr("checkout.trust2Text") },
             { title: tr("checkout.trust3Title"), text: tr("checkout.trust3Text") },
             { title: tr("checkout.trust4Title"), text: tr("checkout.trust4Text") },
