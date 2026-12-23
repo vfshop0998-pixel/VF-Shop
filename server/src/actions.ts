@@ -3157,8 +3157,8 @@ function pushMethodPhrase(methods: string[]): string {
  * Textos definidos pelo Flavio: pedido gerado ainda não pago diz
  * "Pedido gerado" deixando claro que não foi pago; venda aprovada
  * diz "Venda feita no Pix/cartão/PayPal aprovada", sempre com o
- * total do pedido (e a moeda, fora do Brasil). Som de caixa só na
- * venda aprovada e no teste.
+ * total do pedido (e a moeda, fora do Brasil). Som de caixa no
+ * pedido gerado, na venda aprovada e no teste.
  */
 function salePushPayload(
   kind: "created" | "paid" | "test",
@@ -3198,6 +3198,7 @@ function salePushPayload(
         body: `Total do pedido: ${total} · Aguardando pagamento`,
         url: "/#/admin",
         tag: `vf-shop-pedido-${order.code}`,
+        sound: "cash-register",
       };
 }
 
@@ -3245,6 +3246,7 @@ function affiliateSalePushPayload(
         body: `Total do pedido: ${total} · Aguardando pagamento${gain}`,
         url: "/#/afiliado",
         tag: `vf-shop-afiliado-pedido-${order.code}`,
+        sound: "cash-register",
       };
 }
 
