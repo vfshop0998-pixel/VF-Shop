@@ -15359,6 +15359,85 @@ export const Actions = {
     },
   }),
 
+
+  submitSupportMessage: defineAction({
+    description:
+      "Mensagem do chat de suporte internacional (sem PIN): cliente fora do Brasil deixa nome, e-mail, código do pedido opcional e mensagem quando o robozinho da loja não resolve. Fica registrada em support_messages para o dono responder depois por e-mail no Admin. Não é atendimento humano ao vivo.",
+    request: z.object({
+      name: z.string().trim().min(2).max(100),
+      email: z.string().trim().max(160).email(),
+      orderCode: z.string().trim().max(40).default(""),
+      message: z.string().trim().min(5).max(2000),
+      locale: z.enum(["pt", "en", "es"]).default("en"),
+      market: z.enum(["br", "intl"]).default("intl"),
+      currency: z.enum(["BRL", "USD", "EUR"]).default("USD"),
+      pageUrl: z.string().trim().max(500).default(""),
+    }),
+    response: z.object({ ok: z.literal(true), id: z.number() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const email = args.email.trim().toLowerCase();
+      // Antispam simples: no máximo 5 mensagens do mesmo e-mail por hora.
+      const recent = await db.select().from(schema.supportMessages)
+        .where(eq(schema.supportMessages.email, email));
+      const hourAgo = Date.now() - 60 * 60 * 1000;
+      if (recent.filter((m) => new Date(m.createdAt).getTime() > hourAgo).length >= 5) {
+        throw new Error("Too many messages. Please try again later.");
+      }
+      const inserted = await db.insert(schema.supportMessages).values({
+        name: args.name.trim(),
+        email,
+        orderCode: args.orderCode.trim().toUpperCase(),
+        message: args.message.trim(),
+        locale: args.locale,
+        market: args.market,
+        currency: args.currency,
+        pageUrl: args.pageUrl.trim(),
+      }).returning({ id: schema.supportMessages.id });
+      ctx.invalidateQueries();
+      return { ok: true as const, id: inserted[0]?.id ?? 0 };
+    },
+  }),
+
+  listSupportMessages: defineAction({
+    description:
+      "Mensagens do chat de suporte internacional para o dono responder por e-mail (PIN required): mais recentes primeiro, com nome, e-mail, código do pedido, idioma e texto.",
+    request: z.object({ pin: z.string().min(1).max(40) }),
+    response: z.object({
+      messages: z.array(z.object({
+        id: z.number(),
+        name: z.string(),
+        email: z.string(),
+        orderCode: z.string(),
+        message: z.string(),
+        locale: z.string(),
+        currency: z.string(),
+        status: z.string(),
+        createdAt: z.string(),
+      })),
+    }),
+    async handler(ctx, args) {
+      const s = await loadSettings(ctx);
+      assertAdmin(s, args.pin);
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.supportMessages)
+        .orderBy(desc(schema.supportMessages.id)).limit(100);
+      return {
+        messages: rows.map((m) => ({
+          id: m.id,
+          name: m.name,
+          email: m.email,
+          orderCode: m.orderCode,
+          message: m.message,
+          locale: m.locale,
+          currency: m.currency,
+          status: m.status,
+          createdAt: new Date(m.createdAt).toISOString(),
+        })),
+      };
+    },
+  }),
+
   setAffiliateCommission: defineAction({
     description:
       "Troca a comissão geral dos afiliados (PIN required): salva a porcentagem como padrão da loja e, com applyToAll, aplica a mesma porcentagem a todos os afiliados já cadastrados, para o cálculo das próximas vendas e o painel de cada afiliado mostrarem o valor novo. Comissão própria definida num produto continua vencendo a geral naquele produto.",

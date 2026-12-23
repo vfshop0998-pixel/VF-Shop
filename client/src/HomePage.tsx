@@ -19,6 +19,7 @@ import {
   MapPin,
   Menu,
   MessageCircle,
+  MessageSquare,
   PackageSearch,
   PiggyBank,
   Coins,
@@ -532,7 +533,7 @@ function MoreSheet({
   onClose: () => void;
   openSheet: (s: Sheet) => void;
 }) {
-  const { t } = useLocale();
+  const { t, isIntl } = useLocale();
   const item =
     "flex min-h-14 w-full items-center gap-3 rounded-2xl bg-[var(--space-surface-alt)] px-4 text-left text-[15px] font-bold active:scale-[0.99]";
   const iconWrap =
@@ -563,17 +564,24 @@ function MoreSheet({
             <span className={iconWrap}><Download size={20} /></span> {t("app.install")}
           </button>
         )}
-        <a
-          className={item}
-          href="https://wa.me/message/54QPUFUTYUZAE1"
-          target="_blank"
-          rel="noreferrer"
-        >
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-600">
-            <MessageCircle size={20} />
-          </span>
-          {t("common.whatsappSupport")}
-        </a>
+        {isIntl ? (
+          <button type="button" className={item} onClick={() => { onClose(); window.dispatchEvent(new Event("vf-open-support-chat")); }}>
+            <span className={iconWrap}><MessageSquare size={20} /></span>
+            {t("common.support")}
+          </button>
+        ) : (
+          <a
+            className={item}
+            href="https://wa.me/message/54QPUFUTYUZAE1"
+            target="_blank"
+            rel="noreferrer"
+          >
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-600">
+              <MessageCircle size={20} />
+            </span>
+            {t("common.whatsappSupport")}
+          </a>
+        )}
         <button type="button" className={item} onClick={() => { onClose(); go("#/afiliado/cadastro"); }}>
           <span className={iconWrap}><Users size={20} /></span> {t("common.affiliates")}
         </button>

@@ -93,7 +93,7 @@ export const PWA_OFFLINE_HTML = `<!doctype html>
 // da rede (/api/ nunca entra em cache), então nada velho é vendido
 // como se fosse atual.
 export const PWA_SERVICE_WORKER = `
-const CACHE = "vf-shop-shell-v23";
+const CACHE = "vf-shop-shell-v24";
 const SHELL = [
   "/",
   "/index.html",

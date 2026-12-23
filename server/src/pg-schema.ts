@@ -416,6 +416,19 @@ CREATE TABLE IF NOT EXISTS email_unsubscribes (
   email text PRIMARY KEY,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+CREATE TABLE IF NOT EXISTS support_messages (
+  id serial PRIMARY KEY,
+  name text NOT NULL,
+  email text NOT NULL,
+  order_code text NOT NULL DEFAULT '',
+  message text NOT NULL,
+  locale text NOT NULL DEFAULT 'en',
+  market text NOT NULL DEFAULT 'intl',
+  currency text NOT NULL DEFAULT 'USD',
+  page_url text NOT NULL DEFAULT '',
+  status text NOT NULL DEFAULT 'nova',
+  created_at timestamptz NOT NULL DEFAULT now()
+);
 CREATE TABLE IF NOT EXISTS assisted_checkout_links (
   id serial PRIMARY KEY,
   token_hash text NOT NULL UNIQUE,
@@ -447,5 +460,6 @@ export const PG_TABLES = [
   "assisted_checkout_links",
   "email_remarketing_log",
   "email_unsubscribes",
+  "support_messages",
 ] as const;
 

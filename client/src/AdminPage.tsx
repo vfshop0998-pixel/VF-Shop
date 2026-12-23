@@ -3410,6 +3410,10 @@ function WhatsAppPanel({ pin, settings }: { pin: string; settings: AdminSettings
     queryKey: ["admin-catalog", pin],
     queryFn: () => api.listCatalogAdmin({ pin }),
   });
+  const supportQuery = useQuery({
+    queryKey: ["admin-support-messages", pin],
+    queryFn: () => api.listSupportMessages({ pin }),
+  });
   const [selectedOrderId, setSelectedOrderId] = useState("");
   const [selectedProductSlug, setSelectedProductSlug] = useState("escova");
   const affiliateLink = `${origin}/#/afiliado/cadastro`;
@@ -3590,6 +3594,38 @@ function WhatsAppPanel({ pin, settings }: { pin: string; settings: AdminSettings
             {copiedId === "afiliado" ? <Check size={16} /> : <Copy size={16} />} Copiar link de cadastro de afiliado
           </button>
         </div>
+      </section>
+
+
+      <section className={sectionCls}>
+        <h2 className={h2Cls}>Chat internacional — mensagens deixadas na loja</h2>
+        <p className="mt-1 text-sm text-[var(--dim)]">
+          Fora do Brasil o cliente não vê WhatsApp: fala com o robozinho dentro da loja e, quando ele não resolve, deixa nome, e-mail e mensagem aqui para você responder depois por e-mail. Não é atendimento humano ao vivo.
+        </p>
+        {(supportQuery.data?.messages ?? []).length === 0 ? (
+          <p className="mt-3 rounded-xl bg-[var(--space-surface-alt)] px-4 py-3 text-sm text-[var(--dim)]">
+            Nenhuma mensagem internacional ainda.
+          </p>
+        ) : (
+          <div className="mt-3 space-y-2.5">
+            {(supportQuery.data?.messages ?? []).map((m) => (
+              <article key={m.id} className="rounded-xl bg-[var(--space-surface-alt)] px-4 py-3">
+                <p className="text-sm font-extrabold">
+                  {m.name} · {m.email}
+                  {m.orderCode ? ` · Pedido ${m.orderCode}` : ""} · {m.locale.toUpperCase()}/{m.currency}
+                </p>
+                <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed">{m.message}</p>
+                <p className="mt-1.5 text-xs text-[var(--dim)]">
+                  {new Date(m.createdAt).toLocaleString("pt-BR")}
+                </p>
+                <a href={`mailto:${m.email}?subject=${encodeURIComponent("VF Shop support")}`}
+                  className="font-display mt-2 inline-flex min-h-10 items-center rounded-full bg-[var(--accent)] px-4 text-sm font-extrabold text-white">
+                  Responder por e-mail
+                </a>
+              </article>
+            ))}
+          </div>
+        )}
       </section>
 
       <section className={sectionCls}>

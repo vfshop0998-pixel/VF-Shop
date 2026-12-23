@@ -2546,6 +2546,51 @@ export const FIELDS = {
       "name": "currency"
     }
   },
+  "submitSupportMessage": {
+    "name": {
+      "name": "name",
+      "minLength": 2,
+      "required": true,
+      "maxLength": 100
+    },
+    "email": {
+      "name": "email",
+      "maxLength": 160,
+      "type": "email",
+      "required": true
+    },
+    "orderCode": {
+      "name": "orderCode",
+      "maxLength": 40
+    },
+    "message": {
+      "name": "message",
+      "minLength": 5,
+      "required": true,
+      "maxLength": 2000
+    },
+    "locale": {
+      "name": "locale"
+    },
+    "market": {
+      "name": "market"
+    },
+    "currency": {
+      "name": "currency"
+    },
+    "pageUrl": {
+      "name": "pageUrl",
+      "maxLength": 500
+    }
+  },
+  "listSupportMessages": {
+    "pin": {
+      "name": "pin",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 40
+    }
+  },
   "setAffiliateCommission": {
     "pin": {
       "name": "pin",

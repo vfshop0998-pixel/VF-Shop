@@ -553,6 +553,27 @@ export const affiliateCustomerAccessLog = pgTable("affiliate_customer_access_log
   createdAt: timestamp("created_at", { mode: "date", withTimezone: true }).notNull().defaultNow(),
 });
 
+// Mensagens do chat de suporte internacional (2026-12-22): fora do
+// Brasil o cliente fala com o robozinho da loja e, quando ele não
+// resolve, deixa nome/e-mail/mensagem registrados aqui para o dono
+// responder depois por e-mail (Admin > WhatsApp / Atendimento).
+// Não é atendimento humano ao vivo.
+export const supportMessages = pgTable("support_messages", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull(),
+  email: text("email").notNull(),
+  orderCode: text("order_code").notNull().default(""),
+  message: text("message").notNull(),
+  locale: text("locale").notNull().default("en"),
+  market: text("market").notNull().default("intl"),
+  currency: text("currency").notNull().default("USD"),
+  pageUrl: text("page_url").notNull().default(""),
+  status: text("status").notNull().default("nova"),
+  createdAt: timestamp("created_at", { mode: "date", withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
 // Link de checkout assistido: token aleatório guardado só como hash,
 // expira em 72h e não carrega dado pessoal na URL. O cliente conclui
 // e paga ele mesmo no checkout oficial.

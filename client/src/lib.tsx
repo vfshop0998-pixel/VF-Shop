@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ShieldCheck, Lock, BadgeCheck, Star, ChevronLeft, Truck, X, RotateCcw, Award, Zap, MoveHorizontal, Flame, Download, Check } from "lucide-react";
+import { ShieldCheck, Lock, BadgeCheck, Star, ChevronLeft, Truck, X, RotateCcw, Award, Zap, MoveHorizontal, Flame, Download, Check, MessageSquare, Bot, Send } from "lucide-react";
 import { translate, useLocale, type Locale } from "./i18n";
 import {
   canInstallWithPrompt,
@@ -1466,8 +1466,284 @@ export function TrustSeals({ settings, intl }: { settings?: Settings; intl?: boo
   );
 }
 
+
+// ---------------------------------------------------------------------------
+// Suporte internacional dentro da própria loja (2026-12-22): fora do
+// Brasil NÃO aparece WhatsApp. O cliente vê um ícone quadradinho de
+// chat e fala com um robozinho de respostas prontas no idioma do
+// mercado (inglês, espanhol ou português de Portugal). Não é
+// atendimento humano ao vivo: quando o robozinho não resolve, o
+// cliente deixa nome, e-mail e mensagem, que ficam registrados na
+// loja (Admin > WhatsApp / Atendimento) para resposta posterior.
+// ---------------------------------------------------------------------------
+
+type SupportTopic = "product" | "delivery" | "payment" | "tracking" | "returns" | "message";
+
+const SUPPORT_COPY = {
+  en: {
+    title: "VF Shop support",
+    subtitle: "Automated assistant · replies here in the store",
+    hello: "Hi! I can help with product questions, delivery, PayPal/card payment, tracking and returns. Choose a topic or type your question.",
+    placeholder: "Type your question…",
+    send: "Send",
+    leave: "Leave a message",
+    topics: { product: "Product", delivery: "Delivery", payment: "Payment", tracking: "Track my order", returns: "Returns", message: "Leave a message" },
+    answers: {
+      product: "Product details, options, photos and customer reviews are on each product page. Check the selected option before checkout. If you still need help, leave a message with the product name and we will reply by email.",
+      delivery: "International delivery usually takes 5 to 15 business days. The delivery estimate and any shipping cost for your country are shown at checkout before you pay, so there are no surprise charges after payment.",
+      payment: "International orders are paid with PayPal or by card on PayPal's secure page, in the currency shown at checkout. If you cancel or the payment is not completed, nothing is charged and the order stays pending. Never send card details in this chat.",
+      tracking: "Use the tracking page with your order code to see the latest status. You can open it here: #/rastrear. If your order code is not working, leave a message with the code and the email used at checkout.",
+      returns: "If an item arrives damaged, defective or different from your order, leave a message with your order code and a short description. Our team will review the case and reply by email with the exchange or refund steps.",
+      fallback: "I could not answer that automatically. Please leave your name, email and message below and our team will reply by email. This is not live human chat.",
+    },
+    formTitle: "Leave a message for our team",
+    formNote: "We reply by email. This is not live human chat.",
+    name: "Your name",
+    email: "Your email",
+    order: "Order code (optional)",
+    message: "How can we help?",
+    submit: "Send message",
+    sending: "Sending…",
+    sent: "Message received. Our team will reply to your email.",
+    error: "We could not send it now. Please check your email and try again.",
+    open: "Open store support chat",
+    close: "Close support chat",
+    reopen: "Pull to show support chat again",
+  },
+  es: {
+    title: "Soporte de VF Shop",
+    subtitle: "Asistente automático · responde aquí en la tienda",
+    hello: "¡Hola! Puedo ayudarte con productos, entrega, pago con PayPal/tarjeta, rastreo y devoluciones. Elige un tema o escribe tu pregunta.",
+    placeholder: "Escribe tu pregunta…",
+    send: "Enviar",
+    leave: "Dejar un mensaje",
+    topics: { product: "Producto", delivery: "Entrega", payment: "Pago", tracking: "Rastrear mi pedido", returns: "Devoluciones", message: "Dejar un mensaje" },
+    answers: {
+      product: "Los detalles, opciones, fotos y opiniones de clientes están en la página de cada producto. Revisa la opción elegida antes de pagar. Si aún necesitas ayuda, deja un mensaje con el nombre del producto y te responderemos por correo.",
+      delivery: "La entrega internacional suele tardar de 5 a 15 días hábiles. El plazo estimado y cualquier costo de envío para tu país se muestran en el pago antes de confirmar, sin cargos sorpresa después.",
+      payment: "Los pedidos internacionales se pagan con PayPal o con tarjeta en la página segura de PayPal, en la moneda mostrada al pagar. Si cancelas o el pago no se completa, no se cobra nada y el pedido queda pendiente. Nunca envíes datos de tu tarjeta en este chat.",
+      tracking: "Usa la página de rastreo con tu código de pedido para ver el estado más reciente. Puedes abrirla aquí: #/rastrear. Si el código no funciona, deja un mensaje con el código y el correo usado en la compra.",
+      returns: "Si un producto llega dañado, defectuoso o diferente de tu pedido, deja un mensaje con tu código de pedido y una descripción breve. Nuestro equipo revisará el caso y te responderá por correo con los pasos de cambio o reembolso.",
+      fallback: "No pude responder eso automáticamente. Deja tu nombre, correo y mensaje abajo y nuestro equipo te responderá por correo. Este no es un chat humano en vivo.",
+    },
+    formTitle: "Deja un mensaje para nuestro equipo",
+    formNote: "Respondemos por correo. Este no es un chat humano en vivo.",
+    name: "Tu nombre",
+    email: "Tu correo",
+    order: "Código de pedido (opcional)",
+    message: "¿Cómo podemos ayudarte?",
+    submit: "Enviar mensaje",
+    sending: "Enviando…",
+    sent: "Mensaje recibido. Nuestro equipo responderá a tu correo.",
+    error: "No pudimos enviarlo ahora. Revisa tu correo e inténtalo de nuevo.",
+    open: "Abrir chat de soporte de la tienda",
+    close: "Cerrar chat de soporte",
+    reopen: "Toca para ver de nuevo el chat de soporte",
+  },
+  pt: {
+    title: "Suporte VF Shop",
+    subtitle: "Assistente automático · responde aqui na loja",
+    hello: "Olá! Posso ajudar com produtos, entrega, pagamento PayPal/cartão, rastreio e trocas. Escolha um tema ou escreva a sua pergunta.",
+    placeholder: "Escreva a sua pergunta…",
+    send: "Enviar",
+    leave: "Deixar mensagem",
+    topics: { product: "Produto", delivery: "Entrega", payment: "Pagamento", tracking: "Rastrear pedido", returns: "Trocas", message: "Deixar mensagem" },
+    answers: {
+      product: "Os detalhes, opções, fotos e avaliações estão na página de cada produto. Confira a opção escolhida antes de finalizar. Se ainda precisar de ajuda, deixe uma mensagem com o nome do produto e responderemos por e-mail.",
+      delivery: "A entrega internacional costuma levar de 5 a 15 dias úteis. O prazo estimado e qualquer custo de envio para o seu país aparecem no checkout antes do pagamento, sem surpresa depois.",
+      payment: "Pedidos internacionais são pagos com PayPal ou cartão na página segura do PayPal, na moeda mostrada no checkout. Se cancelar ou o pagamento não concluir, nada é cobrado e o pedido fica pendente. Nunca envie dados do cartão neste chat.",
+      tracking: "Use a página de rastreio com o código do pedido para ver o estado mais recente. Pode abrir aqui: #/rastrear. Se o código não funcionar, deixe uma mensagem com o código e o e-mail usado na compra.",
+      returns: "Se o produto chegar danificado, com defeito ou diferente do pedido, deixe uma mensagem com o código do pedido e uma descrição curta. A nossa equipa analisa o caso e responde por e-mail com os passos de troca ou reembolso.",
+      fallback: "Não consegui responder automaticamente. Deixe nome, e-mail e mensagem abaixo e a nossa equipa responderá por e-mail. Isto não é atendimento humano ao vivo.",
+    },
+    formTitle: "Deixe uma mensagem para a nossa equipa",
+    formNote: "Respondemos por e-mail. Isto não é atendimento humano ao vivo.",
+    name: "O seu nome",
+    email: "O seu e-mail",
+    order: "Código do pedido (opcional)",
+    message: "Como podemos ajudar?",
+    submit: "Enviar mensagem",
+    sending: "A enviar…",
+    sent: "Mensagem recebida. A nossa equipa responderá para o seu e-mail.",
+    error: "Não foi possível enviar agora. Confira o e-mail e tente outra vez.",
+    open: "Abrir chat de suporte da loja",
+    close: "Fechar chat de suporte",
+    reopen: "Puxar para rever o chat de suporte",
+  },
+} as const;
+
+function supportTopicOf(text: string): Exclude<SupportTopic, "message"> | null {
+  const q = text.toLowerCase();
+  if (/(track|tracking|order status|where is|rastrea|rastre|seguimiento|estado del pedido|onde está|onde esta)/.test(q)) return "tracking";
+  if (/(paypal|card|payment|pay|charged|tarjeta|pago|pagar|cartão|cartao|pagamento|cobrado)/.test(q)) return "payment";
+  if (/(deliver|shipping|ship|arrive|entrega|envío|envio|llega|prazo|chega)/.test(q)) return "delivery";
+  if (/(return|refund|exchange|damaged|defect|devol|reembolso|cambio|dañado|troca|devolução|defeito|danificado)/.test(q)) return "returns";
+  if (/(product|size|color|colour|option|producto|tamaño|color|produto|tamanho|cor|opção)/.test(q)) return "product";
+  return null;
+}
+
+function IntlSupportChat({ lifted = false }: { lifted?: boolean }) {
+  const { t, locale, currency } = useLocale();
+  const copy = SUPPORT_COPY[locale];
+  const [open, setOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
+  const [showForm, setShowForm] = useState(false);
+  const [question, setQuestion] = useState("");
+  const [messages, setMessages] = useState<Array<{ from: "bot" | "user"; text: string }>>([]);
+  const [form, setForm] = useState({ name: "", email: "", orderCode: "", message: "" });
+  const [formState, setFormState] = useState<"idle" | "sending" | "sent" | "error">("idle");
+  const tabDragX = useRef<number | null>(null);
+  const bottomClass = lifted ? "bottom-[92px]" : "bottom-4";
+
+  useEffect(() => {
+    const onOpen = () => { setCollapsed(false); setOpen(true); };
+    window.addEventListener("vf-open-support-chat", onOpen);
+    return () => window.removeEventListener("vf-open-support-chat", onOpen);
+  }, []);
+
+  const answer = (topic: SupportTopic, label?: string) => {
+    if (topic === "message") {
+      setShowForm(true);
+      setMessages((m) => [...m, { from: "user", text: label ?? copy.leave }, { from: "bot", text: copy.formNote }]);
+      return;
+    }
+    setMessages((m) => [...m, { from: "user", text: label ?? copy.topics[topic] }, { from: "bot", text: copy.answers[topic] }]);
+  };
+
+  const ask = () => {
+    const text = question.trim();
+    if (!text) return;
+    setQuestion("");
+    const topic = supportTopicOf(text);
+    if (topic) {
+      setMessages((m) => [...m, { from: "user", text }, { from: "bot", text: copy.answers[topic] }]);
+    } else {
+      setShowForm(true);
+      setForm((f) => ({ ...f, message: f.message || text }));
+      setMessages((m) => [...m, { from: "user", text }, { from: "bot", text: copy.answers.fallback }]);
+    }
+  };
+
+  const submit = async () => {
+    if (formState === "sending") return;
+    setFormState("sending");
+    try {
+      await api.submitSupportMessage({
+        name: form.name.trim(),
+        email: form.email.trim(),
+        orderCode: form.orderCode.trim(),
+        message: form.message.trim(),
+        locale,
+        market: "intl",
+        currency,
+        pageUrl: window.location.href.slice(0, 500),
+      });
+      setFormState("sent");
+      setMessages((m) => [...m, { from: "bot", text: copy.sent }]);
+    } catch {
+      setFormState("error");
+    }
+  };
+
+  if (collapsed && !open) {
+    return (
+      <button type="button" aria-label={copy.reopen} title={copy.reopen}
+        onClick={() => setCollapsed(false)}
+        onPointerDown={(e) => { tabDragX.current = e.clientX; }}
+        onPointerMove={(e) => { if (tabDragX.current !== null && tabDragX.current - e.clientX > 36) { tabDragX.current = null; setCollapsed(false); } }}
+        onPointerUp={() => { tabDragX.current = null; }}
+        className={`fixed right-0 z-40 flex h-11 w-[20px] touch-none items-center justify-center rounded-l-lg bg-[#07507e] shadow-md ring-1 ring-black/10 transition-all duration-300 ${bottomClass}`}>
+        <ChevronLeft size={14} className="shrink-0 text-white" />
+      </button>
+    );
+  }
+
+  return (
+    <div className={`fixed right-3 z-50 flex flex-col items-end transition-all duration-300 ${bottomClass}`}>
+      {open && (
+        <section aria-label={copy.title} className="mb-3 flex max-h-[76dvh] w-[min(92vw,380px)] flex-col overflow-hidden rounded-2xl bg-white shadow-[0_18px_50px_rgba(0,0,0,0.32)] ring-1 ring-black/10">
+          <header className="flex items-center gap-3 bg-[#07507e] px-4 py-3 text-white">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/15"><Bot size={22} /></span>
+            <span className="min-w-0 flex-1">
+              <span className="block font-display text-[15px] font-extrabold leading-tight">{copy.title}</span>
+              <span className="block text-xs leading-tight text-white/85">{copy.subtitle}</span>
+            </span>
+            <button type="button" onClick={() => setOpen(false)} aria-label={copy.close} title={copy.close}
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/15 text-white">
+              <X size={17} />
+            </button>
+          </header>
+          <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto bg-[#f4f7fa] px-3.5 py-3.5">
+            <p className="max-w-[88%] rounded-2xl rounded-bl-md bg-white px-3.5 py-2.5 text-sm leading-relaxed text-[#0e1b2c] shadow-sm">{copy.hello}</p>
+            {messages.map((m, i) => (
+              <p key={i} className={m.from === "user"
+                ? "ml-auto max-w-[88%] rounded-2xl rounded-br-md bg-[#07507e] px-3.5 py-2.5 text-sm leading-relaxed text-white shadow-sm"
+                : "max-w-[88%] rounded-2xl rounded-bl-md bg-white px-3.5 py-2.5 text-sm leading-relaxed text-[#0e1b2c] shadow-sm"}>
+                {m.text}
+              </p>
+            ))}
+            <div className="flex flex-wrap gap-1.5 pt-1">
+              {(Object.keys(copy.topics) as SupportTopic[]).map((topic) => (
+                <button key={topic} type="button" onClick={() => answer(topic)}
+                  className="min-h-9 rounded-full bg-white px-3 text-[13px] font-bold text-[#07507e] shadow-sm ring-1 ring-[#07507e]/20 active:scale-[0.98]">
+                  {copy.topics[topic]}
+                </button>
+              ))}
+            </div>
+            {showForm && formState !== "sent" && (
+              <div className="space-y-2 rounded-2xl bg-white p-3.5 shadow-sm">
+                <p className="font-display text-sm font-extrabold text-[#0e1b2c]">{copy.formTitle}</p>
+                <p className="text-xs leading-relaxed text-[#5b6b7f]">{copy.formNote}</p>
+                <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder={copy.name} autoComplete="name" maxLength={100}
+                  className="min-h-11 w-full rounded-xl border border-[#dde5ee] px-3 text-sm outline-none focus:border-[#07507e]" />
+                <input value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder={copy.email} autoComplete="email" inputMode="email" maxLength={160}
+                  className="min-h-11 w-full rounded-xl border border-[#dde5ee] px-3 text-sm outline-none focus:border-[#07507e]" />
+                <input value={form.orderCode} onChange={(e) => setForm({ ...form, orderCode: e.target.value })} placeholder={copy.order} maxLength={40}
+                  className="min-h-11 w-full rounded-xl border border-[#dde5ee] px-3 text-sm outline-none focus:border-[#07507e]" />
+                <textarea value={form.message} onChange={(e) => setForm({ ...form, message: e.target.value })} placeholder={copy.message} rows={3} maxLength={2000}
+                  className="w-full rounded-xl border border-[#dde5ee] px-3 py-2.5 text-sm outline-none focus:border-[#07507e]" />
+                {formState === "error" && <p className="text-xs font-semibold text-red-700">{copy.error}</p>}
+                <button type="button" disabled={formState === "sending" || form.name.trim().length < 2 || !form.email.includes("@") || form.message.trim().length < 5}
+                  onClick={() => void submit()}
+                  className="flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-[#07507e] px-4 text-sm font-extrabold text-white disabled:opacity-50">
+                  <Send size={15} /> {formState === "sending" ? copy.sending : copy.submit}
+                </button>
+              </div>
+            )}
+          </div>
+          <div className="flex items-center gap-2 border-t border-[#dde5ee] bg-white px-3 py-2.5">
+            <input value={question} onChange={(e) => setQuestion(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") ask(); }}
+              placeholder={copy.placeholder} maxLength={500}
+              className="min-h-11 min-w-0 flex-1 rounded-full border border-[#dde5ee] px-3.5 text-sm outline-none focus:border-[#07507e]" />
+            <button type="button" onClick={ask} aria-label={copy.send} title={copy.send}
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#07507e] text-white">
+              <Send size={17} />
+            </button>
+          </div>
+        </section>
+      )}
+      <span className="mb-0.5 rounded-full bg-white/95 px-1.5 py-[1px] text-[8px] font-bold uppercase leading-tight tracking-wide text-[#07507e] shadow-sm ring-1 ring-black/5">
+        {t("common.support")}
+      </span>
+      <div className="relative">
+        <button type="button" onClick={() => setOpen((v) => !v)} aria-label={copy.open} title={copy.open}
+          className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#07507e] text-white shadow-[0_6px_20px_rgba(0,0,0,0.28)]">
+          <MessageSquare size={24} />
+        </button>
+        {!open && (
+          <button type="button" onClick={() => setCollapsed(true)} aria-label={t("welcome.close")} title={copy.close}
+            className="absolute -right-1 -top-1 flex h-[18px] w-[18px] items-center justify-center rounded-full bg-white text-gray-600 shadow-md ring-1 ring-black/10">
+            <X size={11} />
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /**
- * Botão flutuante de WhatsApp para suporte: abre o link oficial do
+ * Botão flutuante de WhatsApp para suporte (só Brasil): abre o link oficial do
  * WhatsApp do dono (https://wa.me/message/54QPUFUTYUZAE1, número
  * (87) 99154-5250, exibido no botão) com a mensagem pronta
  * "Olá! Preciso de ajuda com minha compra na VF Shop.".
@@ -1475,7 +1751,9 @@ export function TrustSeals({ settings, intl }: { settings?: Settings; intl?: boo
  * atrás da barra inferior de compra da página de vendas.
  */
 export function WhatsAppSupport({ lifted = false }: { lifted?: boolean; genericIcon?: boolean }) {
-  const { t, locale } = useLocale();
+  const { t, locale, isIntl } = useLocale();
+  // Fora do Brasil: chat interno com robozinho, sem WhatsApp.
+  if (isIntl) return <IntlSupportChat lifted={lifted} />;
   const [collapsed, setCollapsed] = useState(false);
   const tabDragX = useRef<number | null>(null);
   // Mensagem que já abre preenchida no WhatsApp do cliente: editável
