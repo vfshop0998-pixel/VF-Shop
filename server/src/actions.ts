@@ -3104,12 +3104,22 @@ function pushOrderMethods(
     for (const part of parts) {
       const p = (part ?? {}) as Record<string, unknown>;
       const partInfo = (p.info ?? {}) as Record<string, unknown>;
-      const rawMode =
-        typeof partInfo.mode === "string" && partInfo.mode
-          ? partInfo.mode
+      const partMode =
+        typeof partInfo.mode === "string" ? partInfo.mode : "";
+      const partMethod =
+        typeof partInfo.method === "string" && partInfo.method
+          ? partInfo.method
           : typeof p.method === "string"
             ? p.method
             : "";
+      // Gateways brasileiros gravam mode com o nome do gateway
+      // (appmax/mercadopago/pagarme) e method com Pix/cartão. Para
+      // a notificação vale o método; PayPal continua PayPal mesmo
+      // quando o pedido guarda paymentMethod "cartao".
+      const rawMode =
+        partMode === "paypal"
+          ? "paypal"
+          : partMethod || partMode;
       const raw =
         approved && rawMode === "paypal" && partInfo.paypalFunding === "card"
           ? "paypal_card"
@@ -3120,7 +3130,11 @@ function pushOrderMethods(
     return names.length > 0 ? names : ["pagamento dividido"];
   }
   const mode = typeof info.mode === "string" ? info.mode : "";
-  const raw = mode || order.paymentMethod || "";
+  const infoMethod = typeof info.method === "string" ? info.method : "";
+  const raw =
+    mode === "paypal"
+      ? "paypal"
+      : infoMethod || order.paymentMethod || mode;
   const name = pushMethodName(
     approved && raw === "paypal" && info.paypalFunding === "card"
       ? "paypal_card"
