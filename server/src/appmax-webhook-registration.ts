@@ -69,6 +69,7 @@ function sanitize(message: string, secrets: string[]): string {
   clean = clean
     .replace(/https:\/\/[^\s"']+\/webhooks\/appmax\/[^\s"']+/gi, "[url do webhook oculta]")
     .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [oculto]")
+    .replace(/\(hashed with SHA-256 and encoded with Base64\):\s*'[^']*'/gi, "(hash oculto)")
     .slice(0, 500);
   return clean || "sem mensagem da Appmax";
 }
