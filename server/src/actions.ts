@@ -872,6 +872,12 @@ async function loadSettings(ctx: Ctx): Promise<StoreSettings> {
       ...DEFAULT_AD_PIXELS,
       ...(parsed.adPixels ?? {}),
     };
+    // Pixel escolhido pelo dono em 2026-12-22: o "Pixel Joelheira" que
+    // ele já usa para tudo entra na loja quando o campo ainda está
+    // vazio. Se ele trocar o ID no Admin, a edição dele é preservada.
+    if (!merged.adPixels.metaPixelId?.trim()) {
+      merged.adPixels.metaPixelId = "1406074531319398";
+    }
     merged.orderBump = {
       ...DEFAULT_ORDER_BUMP,
       ...(parsed.orderBump ?? {}),
