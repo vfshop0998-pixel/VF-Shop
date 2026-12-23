@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, type TouchEvent as ReactTouchEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ShieldCheck, Lock, BadgeCheck, Star, ChevronLeft, Truck, X, RotateCcw, Award, Zap, MoveHorizontal, Flame, Download, Check, MessageSquare, Bot, Send } from "lucide-react";
 import { translate, useLocale, type Locale } from "./i18n";
@@ -966,6 +966,85 @@ export function OfferRedStrip({ settings, className = "mx-3 mb-3" }: { settings:
   );
 }
 
+
+/**
+ * Cronômetro grande HH:MM:SS da mesma Oferta do Dia, para repetir a
+ * contagem no meio da página (acima do Antes e Depois, pedido do dono
+ * em 2026-12-23). Usa exatamente a mesma regra do Admin e o mesmo
+ * interruptor da faixinha vermelha (showOfferBar); não religa o
+ * ledzinho/cronômetro do topo (topBarEnabled continua separado).
+ */
+export function OfferCountdownClock({ settings, className = "mb-4" }: { settings: Settings; className?: string }) {
+  const { t, locale } = useLocale();
+  const [label, setLabel] = useState("00:00:00");
+  const mode = settings.offer?.countdownMode ?? "minutes";
+  const endsAt = settings.offer?.countdownEndsAt ?? "";
+  const minutes = settings.countdownMinutes;
+  useEffect(() => {
+    const tick = () => {
+      const now = Date.now();
+      const totalSec = Math.max(0, Math.floor((offerDeadlineMs(settings, now) - now) / 1000));
+      const h = Math.floor(totalSec / 3600);
+      const m = Math.floor((totalSec % 3600) / 60);
+      const sec = totalSec % 60;
+      setLabel(`${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}`);
+    };
+    tick();
+    const id = setInterval(tick, 1000);
+    return () => clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, endsAt, minutes]);
+  if (settings.offer?.showOfferBar === false) return null;
+  return (
+    <div className={`${className} flex flex-col items-center gap-1`} role="timer" aria-label={t("store.offerTimeAria", { v: label })}>
+      <p translate="no" className="notranslate font-display flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wide text-[#b91c1c]">
+        <Flame size={14} className="vf-pulse" />
+        {offerName(settings, locale)} · {t("store.offerExpiresIn")}
+      </p>
+      <span className="font-display rounded-xl bg-[#0e1b2c] px-4 py-1.5 text-3xl font-black tabular-nums tracking-wider text-white shadow-sm" aria-hidden="true">
+        {label}
+      </span>
+    </div>
+  );
+}
+
+/**
+ * Deslizar o dedo na galeria do produto (swipe horizontal), além das
+ * setinhas. Só troca de mídia quando o gesto é claramente horizontal
+ * (≥45px e mais horizontal que vertical), então a rolagem vertical da
+ * página continua normal (touch-pan-y no contêiner) e toque/clique,
+ * miniaturas e controles do vídeo não são quebrados: gesto começando
+ * num botão ou na faixa de controles do vídeo (parte de baixo) é
+ * ignorado.
+ */
+export function useGallerySwipe(onPrev: () => void, onNext: () => void) {
+  const startRef = useRef<{ x: number; y: number; ignore: boolean } | null>(null);
+  const onTouchStart = (e: ReactTouchEvent<HTMLElement>) => {
+    const touch = e.touches[0];
+    if (!touch) return;
+    const target = e.target as HTMLElement;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const onVideoControls =
+      target.tagName === "VIDEO" && touch.clientY > rect.bottom - 64;
+    startRef.current = {
+      x: touch.clientX,
+      y: touch.clientY,
+      ignore: !!target.closest("button") || onVideoControls,
+    };
+  };
+  const onTouchEnd = (e: ReactTouchEvent<HTMLElement>) => {
+    const start = startRef.current;
+    startRef.current = null;
+    const touch = e.changedTouches[0];
+    if (!start || start.ignore || !touch) return;
+    const dx = touch.clientX - start.x;
+    const dy = touch.clientY - start.y;
+    if (Math.abs(dx) < 45 || Math.abs(dx) <= Math.abs(dy) * 1.4) return;
+    if (dx < 0) onNext();
+    else onPrev();
+  };
+  return { onTouchStart, onTouchEnd };
+}
 
 export const BANNER_THEMES = ["coupon", "app", "signup", "shipping", "week", "category", "featured"] as const;
 export type BannerTheme = (typeof BANNER_THEMES)[number];

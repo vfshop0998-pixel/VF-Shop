@@ -22,6 +22,8 @@ import {
   InstallmentBrands,
   OfferTopBar,
   OfferRedStrip,
+  OfferCountdownClock,
+  useGallerySwipe,
   Stars,
   WhatsAppSupport,
   resolveMedia,
@@ -219,6 +221,10 @@ export function ProductPage({
     ...(product?.videoUrl ? [{ type: "video" as const, src: product.videoUrl }] : []),
     ...photos.map((src) => ({ type: "photo" as const, src })),
   ];
+  const gallerySwipe = useGallerySwipe(
+    () => media.length > 1 && setPhotoIdx((i) => (i - 1 + media.length) % media.length),
+    () => media.length > 1 && setPhotoIdx((i) => (i + 1) % media.length),
+  );
   // Conteúdo exibido (loja toda EN/ES, 2026-12-22): espanhol vê o
   // conteúdo ES do produto, inglês vê o EN, e a reserva de quem está
   // fora é sempre o outro idioma internacional — nunca português.
@@ -475,11 +481,12 @@ export function ProductPage({
               <div className="min-w-0 bg-[var(--surface)] md:rounded-2xl md:shadow-sm">
                 {/* Galeria num quadradinho menor e centralizado (máx.
                     540 px, 1:1), vídeo primeiro e miniaturas abaixo. */}
-                <div className="relative mx-auto w-full max-w-[540px]">
+                <div className="relative mx-auto w-full max-w-[540px] touch-pan-y select-none" {...gallerySwipe}>
                   {variationPhoto ? (
                     <img
                       src={resolveMedia(variationPhoto)}
                       alt={dispTitle}
+                      draggable={false}
                       className="aspect-square w-full object-cover md:rounded-t-2xl"
                     />
                   ) : media.length > 0 ? (
@@ -496,6 +503,7 @@ export function ProductPage({
                       <img
                         src={resolveMedia(media[Math.min(photoIdx, media.length - 1)]?.src ?? "")}
                         alt={dispTitle}
+                        draggable={false}
                         className="aspect-square w-full object-cover md:rounded-t-2xl"
                       />
                     )
@@ -802,6 +810,9 @@ export function ProductPage({
                 Sem antes/depois, a descrição vira o gatilho da barra
                 inferior. */}
             <div ref={beforeAfterRef} className="mt-8">
+              {/* Cronômetro HH:MM:SS da mesma Oferta do Dia, logo acima
+                  do Antes e Depois, igual à escova. */}
+              <OfferCountdownClock settings={settings} />
               {hasBeforeAfter && (
                 <section aria-label={tr("store.beforeAfterTitle")} className="mx-auto max-w-3xl px-4">
                   <h2 className="font-display text-center text-xl font-extrabold text-[var(--text)]">

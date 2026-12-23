@@ -43,6 +43,8 @@ reviewVideoOf,
 tierPercentFor,
 OfferTopBar,
 OfferRedStrip,
+OfferCountdownClock,
+useGallerySwipe,
 type Review,
 type Settings,
 withNoTranslate, buyButtonLabel, buyButtonStyle, KitSelector, ColorSwatch, brushIntlIncludedCents, reviewTitleOf, reviewBodyOf } from "./lib";
@@ -977,6 +979,10 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
   // strip right below the main viewer — no separate gallery page.
   const mediaCount = gallery.length + (copyVideoSrc ? 1 : 0);
   const [photoIdx, setPhotoIdx] = useState(() => savedChoice?.photoIdx ?? 0);
+  const gallerySwipe = useGallerySwipe(
+    () => setPhotoIdx((i) => (i - 1 + mediaCount) % mediaCount),
+    () => setPhotoIdx((i) => (i + 1) % mediaCount),
+  );
   const [qty, setQty] = useState(() => savedChoice?.qty ?? 1);
   const [reachedBA, setReachedBA] = useState(false);
   const [ioReachedBA, setIoReachedBA] = useState(false);
@@ -1154,7 +1160,7 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
             {/* Galeria num quadradinho menor e centralizado (máx. 540 px,
                 1:1): vídeo primeiro e miniaturas abaixo, trocando a mídia
                 no local, como antes — só o tamanho mudou. */}
-            <div className="relative mx-auto w-full max-w-[540px]">
+            <div className="relative mx-auto w-full max-w-[540px] touch-pan-y select-none" {...gallerySwipe}>
               {copyVideoSrc && photoIdx === 0 ? (
                 <video
                   src={copyVideoSrc}
@@ -1169,6 +1175,7 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
                 <img
                   src={gallery[copyVideoSrc ? photoIdx - 1 : photoIdx] ?? gallery[0]}
                   alt={settings.productTitle}
+                  draggable={false}
                   className="aspect-square w-full object-cover md:rounded-t-2xl"
                 />
               )}
@@ -1447,6 +1454,9 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
         {/* Gatilho da barra inferior: ao chegar aqui (Antes e Depois),
             o Comprar Agora + sacolinha aparecem no rodapé. */}
         <div ref={beforeAfterRef} className="mt-8">
+          {/* Cronômetro HH:MM:SS da mesma Oferta do Dia, logo acima do
+              Antes e Depois (área circulada pelo dono em 2026-12-23). */}
+          <OfferCountdownClock settings={settings} />
           {copy?.clearedFields.includes("beforeAfter") ? null : <BeforeAfter settings={settings} />}
         </div>
 
