@@ -1989,24 +1989,9 @@ function SettingsForm({ pin, initial }: { pin: string; initial: AdminSettings })
               <label htmlFor="s-footercnpj" className={labelCls}>{t("admin.footerCnpj")}</label>
               <input {...FIELDS.updateSettings.settings.footerCnpj} id="s-footercnpj" value={s.footerCnpj} onChange={(e) => set("footerCnpj", e.target.value)} placeholder="00.000.000/0000-00" className={inputCls} />
             </div>
-            <div>
-              <label htmlFor="s-footeraddress" className={labelCls}>{t("admin.footerAddress")}</label>
-              <input {...FIELDS.updateSettings.settings.footerAddress} id="s-footeraddress" value={s.footerAddress} onChange={(e) => set("footerAddress", e.target.value)} placeholder="Ex.: Endereço: Curitiba - PR" className={inputCls} />
-            </div>
           </div>
+          <p className="text-xs leading-relaxed text-[var(--dim)]">Rodapé brasileiro fixo: VF Shop — Loja online, CNPJ acima (se preenchido), Petrolina/PE e atendimento pelo WhatsApp e e-mail. Sem endereço residencial. Selos genéricos de terceiros foram removidos por não terem comprovação.</p>
           <div className="space-y-1">
-            <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm font-semibold">
-              <input type="checkbox" checked={s.footerShowReclameAqui} onChange={(e) => set("footerShowReclameAqui", e.target.checked)} className="h-5 w-5 accent-[#0b7ab8]" />
-              {t("admin.footerReclame")}
-            </label>
-            <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm font-semibold">
-              <input type="checkbox" checked={s.footerShowGoogleSafe} onChange={(e) => set("footerShowGoogleSafe", e.target.checked)} className="h-5 w-5 accent-[#0b7ab8]" />
-              {t("admin.footerGoogle")}
-            </label>
-            <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm font-semibold">
-              <input type="checkbox" checked={s.footerShowNorton} onChange={(e) => set("footerShowNorton", e.target.checked)} className="h-5 w-5 accent-[#0b7ab8]" />
-              {t("admin.footerNorton")}
-            </label>
             <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm font-semibold">
               <input type="checkbox" checked={s.showStoryBubble} onChange={(e) => set("showStoryBubble", e.target.checked)} className="h-5 w-5 accent-[#0b7ab8]" />
               {t("admin.storyToggle")}

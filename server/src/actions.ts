@@ -447,9 +447,9 @@ const settingsSchema = z.object({
   // Rodapé azul + selos de confiança (editáveis no Admin) e bolinha Stories.
   footerCnpj: z.string().max(30).default(""),
   footerAddress: z.string().max(160).default(""),
-  footerShowReclameAqui: z.boolean().default(true),
-  footerShowGoogleSafe: z.boolean().default(true),
-  footerShowNorton: z.boolean().default(true),
+  footerShowReclameAqui: z.boolean().default(false),
+  footerShowGoogleSafe: z.boolean().default(false),
+  footerShowNorton: z.boolean().default(false),
   showStoryBubble: z.boolean().default(true),
   // Popup de boas-vindas com cupom (Admin > Configurações, seção Rodapé):
   // desligado por padrão a pedido do dono — o card "Cadastre-se e ganhe
@@ -730,9 +730,9 @@ const DEFAULT_SETTINGS: StoreSettings = {
   defaultLocale: "pt",
   footerCnpj: "",
   footerAddress: "",
-  footerShowReclameAqui: true,
-  footerShowGoogleSafe: true,
-  footerShowNorton: true,
+  footerShowReclameAqui: false,
+  footerShowGoogleSafe: false,
+  footerShowNorton: false,
   showStoryBubble: true,
   showWelcomePopup: true,
   signupCouponPercent: 15,
@@ -933,6 +933,12 @@ async function loadSettings(ctx: Ctx): Promise<StoreSettings> {
       ),
     }));
     merged.banners = { ...DEFAULT_BANNERS, ...(parsed.banners ?? {}), overrides: parsed.banners?.overrides ?? {} };
+    // Selos genéricos de terceiros sem comprovação foram removidos do
+    // rodapé em 2026-12-23. Configuração antiga salva ligada não pode
+    // reativá-los; o cliente não os renderiza e o Admin não os oferece.
+    merged.footerShowReclameAqui = false;
+    merged.footerShowGoogleSafe = false;
+    merged.footerShowNorton = false;
     merged.emailRemarketing = mergeRemarketingSettings(parsed.emailRemarketing);
     // Remetente definido pelo dono em 2026-12-16: suporte.vfshop@gmail.com.
     // Configuração antiga ainda no padrão anterior migra; edição dele fica.

@@ -1415,57 +1415,12 @@ export function InstallmentBrands({ intl }: { intl?: boolean } = {}) {
   );
 }
 /**
- * Selos de confiança do rodapé, no mesmo estilo da referência: Norton
- * Secured, Reclame Aqui e Google Site Seguro — brancos sobre o azul da
- * marca. Cada selo pode ser ligado/desligado no Admin. São selos
- * brasileiros: só aparecem no mercado Brasil (português/R$). No mercado
- * internacional (inglês/espanhol/US$) não aparecem, mesmo ligados no
- * Admin — lá eles não fazem sentido.
+ * Selos genéricos de terceiros (Reclame Aqui, Google Site Seguro e
+ * Norton) foram removidos do rodapé em 2026-12-23: eram apenas textos
+ * desenhados na página, sem link nem comprovação de certificação.
+ * Permanecem as bandeiras reais de pagamento e os avisos de compra
+ * protegida/SSL do próprio checkout.
  */
-export function TrustSeals({ settings, intl }: { settings?: Settings; intl?: boolean }) {
-  const { t, isIntl: localeIntl } = useLocale();
-  const isIntl = intl ?? localeIntl;
-  if (isIntl) return null;
-  const showReclame = settings?.footerShowReclameAqui ?? true;
-  const showGoogle = settings?.footerShowGoogleSafe ?? true;
-  const showNorton = settings?.footerShowNorton ?? true;
-  if (!showReclame && !showGoogle && !showNorton) return null;
-  return (
-    <div aria-label={t("footer.sealsTitle")} className="mx-auto mt-8 flex max-w-lg flex-wrap items-center justify-center gap-x-8 gap-y-5">
-      {showNorton && (
-        <span role="img" aria-label={t("footer.norton")} title={t("footer.norton")} className="flex items-center gap-2 text-white">
-          <span className="flex h-10 w-10 items-center justify-center rounded-full border-[3px] border-white">
-            <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="white" strokeWidth="3.2" aria-hidden="true">
-              <path d="M4 12.5 9.5 18 20 6.5" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          </span>
-          <span className="text-left leading-none">
-            <span className="block font-display text-lg font-black">Norton</span>
-            <span className="block text-[10px] font-bold uppercase tracking-[0.22em]">Secured</span>
-          </span>
-        </span>
-      )}
-      {showReclame && (
-        <span role="img" aria-label={t("footer.reclameAqui")} title={t("footer.reclameAqui")} className="font-display text-[26px] font-black italic leading-none tracking-tight text-white">
-          Reclame<span className="not-italic">AQUI</span>
-        </span>
-      )}
-      {showGoogle && (
-        <span role="img" aria-label={t("footer.googleSafe")} title={t("footer.googleSafe")} className="flex items-center gap-2 text-white">
-          <svg viewBox="0 0 24 28" className="h-9 w-8" aria-hidden="true">
-            <path d="M12 0 22 3.5v8c0 7.2-4.2 12.4-10 16.5C6.2 23.9 2 18.7 2 11.5v-8Z" fill="white" />
-            <path d="M7.5 12.2 10.8 15.5 16.8 8.8" fill="none" stroke="#0b5a8a" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-          <span className="text-left leading-tight">
-            <span className="block font-display text-lg font-bold">Google</span>
-            <span className="block text-xs text-white/85">Site Seguro</span>
-          </span>
-        </span>
-      )}
-    </div>
-  );
-}
-
 
 // ---------------------------------------------------------------------------
 // Suporte internacional dentro da própria loja (2026-12-22): fora do
@@ -2218,7 +2173,7 @@ export function Footer({ settings, branding, market, localeOverride }: { setting
   // Brasil mostra bandeiras da gringa, sem boleto/Pix/Elo nem selos BR.
   const intl = market ? market === "intl" : localeIntl;
   const cnpj = settings?.footerCnpj?.trim() ?? "";
-  const address = settings?.footerAddress?.trim() ?? "";
+  const officialBranding = !branding || branding.storeName === "VF Shop";
   return (
     <footer
       className="mt-10 px-4 pb-10 pt-8 text-center text-white"
@@ -2227,21 +2182,30 @@ export function Footer({ settings, branding, market, localeOverride }: { setting
       {branding && (branding.logoUrl || branding.storeName !== "VF Shop") ? (
         <div className="mb-4 flex justify-center rounded-2xl bg-white px-4 py-3"><Logo height={44} src={branding.logoUrl} name={branding.storeName} /></div>
       ) : null}
-      <p className="mx-auto max-w-xl text-sm leading-relaxed text-white/92">
+      {!intl && officialBranding ? (
+        <div className="mx-auto max-w-xl text-sm leading-relaxed text-white/92">
+          <p className="font-display text-base font-bold text-white">VF Shop — Loja online</p>
+          {cnpj ? <p>CNPJ: {cnpj}</p> : null}
+          <p>Petrolina/PE</p>
+          <p>
+            Atendimento pelo{" "}
+            <a href="https://wa.me/message/54QPUFUTYUZAE1" target="_blank" rel="noreferrer" className="font-semibold text-white underline underline-offset-2">
+              WhatsApp
+            </a>{" "}
+            e{" "}
+            <a href="mailto:suporte.vfshop@gmail.com" className="font-semibold text-white underline underline-offset-2">
+              e-mail
+            </a>
+          </p>
+        </div>
+      ) : null}
+      <p className="mx-auto mt-3 max-w-xl text-sm leading-relaxed text-white/92">
         © {branding && branding.storeName !== "VF Shop" ? branding.storeName : t("footer.institutional")} | 2026 - {t("footer.rights").replace(/^© 2026 VF Shop\.?\s*/i, "")}
-        {!intl && cnpj ? <> | CNPJ: {cnpj}</> : null}
-        {!intl && address ? (
-          <>
-            <br />
-            {address}
-          </>
-        ) : null}
       </p>
       <p className="mb-3 mt-7 font-display text-lg font-bold text-white">
         {t("footer.paymentMethods")}
       </p>
       <PaymentBadges intl={intl} />
-      <TrustSeals settings={settings} intl={intl} />
       <div className="mx-auto mt-7 flex max-w-md flex-col items-center gap-3">
         <div className="flex w-full flex-wrap items-stretch justify-center gap-3">
           <span className="flex min-w-[150px] flex-1 items-center justify-center gap-2 rounded-lg border border-white/30 bg-white/10 px-3 py-2.5 text-xs font-semibold text-white/90">
