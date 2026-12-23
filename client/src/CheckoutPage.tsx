@@ -52,6 +52,11 @@ import {
 
 const FIELDS = actionFields<typeof Actions>();
 
+// Produto oculto de teste interno da Appmax: checkout travado em
+// 1 unidade, Pix, frete padrão grátis, sem cupom e sem order bump,
+// para o total fechar exatamente R$ 5,00.
+const APPMAX_TEST_SLUG = "produto-de-teste-interno-appmax-pix-5";
+
 function go(hash: string) {
   window.location.hash = hash;
 }
@@ -460,6 +465,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
   // dados pessoais/endereço do rascunho são reaproveitados.
   const sameDraftProduct = !sessionProductSlug || sessionProductSlug === (draft?.productSlug ?? "");
   const productSlug = sessionProductSlug || (draft?.productSlug ?? "") || (bag?.slug ?? "");
+  const isAppmaxTestCheckout = productSlug === APPMAX_TEST_SLUG;
   const refCode = (() => {
     try {
       return localStorage.getItem("vf-ref") ?? "";
@@ -476,7 +482,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
   const bumpCatalogQuery = useQuery({
     queryKey: ["checkout-bumps", isIntl ? "intl" : "br", refCode],
     queryFn: () => api.getPublicCatalog({ market: isIntl ? "intl" : "br", refCode }),
-    enabled: baseSettings.orderBump.carouselEnabled !== false,
+    enabled: !isAppmaxTestCheckout && baseSettings.orderBump.carouselEnabled !== false,
     staleTime: 60_000,
   });
   // Variações escolhidas na página do produto (cor, voltagem, modelo,
@@ -572,10 +578,11 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
   // volta para corrigir, sem perder nada digitado).
   const [reviewFor, setReviewFor] = useState<1 | 2 | 3 | null>(null);
   const [summaryOpen, setSummaryOpen] = useState(true);
-  const [qty, setQty] = useState(() => {
+  const [qtyChoice, setQty] = useState(() => {
     const fromSession = Number(sessionStorage.getItem("vf-qty") ?? 0) || 0;
     return Math.min(20, Math.max(1, fromSession || (sameDraftProduct ? (draft?.qty ?? bag?.qty ?? 1) : (bag?.qty ?? 1))));
   });
+  const qty = isAppmaxTestCheckout ? 1 : qtyChoice;
 
   // Step 1
   const [name, setName] = useState(() => draft?.name ?? "");
@@ -593,18 +600,18 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
   const [uf, setUf] = useState(() => draft?.uf ?? "");
   const [cepMsg, setCepMsg] = useState("");
   const [cepLoading, setCepLoading] = useState(false);
-  const [shippingId, setShippingId] = useState(() => draft?.shippingId || settings.shippingOptions[0]?.id || "padrao");
+  const [shippingId, setShippingId] = useState(() => (isAppmaxTestCheckout ? "padrao" : draft?.shippingId || settings.shippingOptions[0]?.id || "padrao"));
   // Coupon + payment
-  const [couponInput, setCouponInput] = useState(() => (sameDraftProduct ? (draft?.couponInput ?? "") : ""));
-  const [coupon, setCoupon] = useState<{ code: string; percent: number } | null>(() => (sameDraftProduct ? (draft?.coupon ?? null) : null));
+  const [couponInput, setCouponInput] = useState(() => (!isAppmaxTestCheckout && sameDraftProduct ? (draft?.couponInput ?? "") : ""));
+  const [coupon, setCoupon] = useState<{ code: string; percent: number } | null>(() => (!isAppmaxTestCheckout && sameDraftProduct ? (draft?.coupon ?? null) : null));
   const [couponMsg, setCouponMsg] = useState("");
   // Order bump (Admin > Order bump): produto extra opcional, marcado
   // por padrão quando está ligado no Admin; o cliente pode desmarcar.
-  const [bumpChecked, setBumpChecked] = useState(() => draft?.bumpChecked ?? true);
-  const [selectedBumpSlugs, setSelectedBumpSlugs] = useState<string[]>(() => (sameDraftProduct ? (draft?.selectedBumpSlugs ?? []) : []));
-  const [method, setMethod] = useState<Method>(() => draft?.method ?? "pix");
+  const [bumpChecked, setBumpChecked] = useState(() => (!isAppmaxTestCheckout && (draft?.bumpChecked ?? true)));
+  const [selectedBumpSlugs, setSelectedBumpSlugs] = useState<string[]>(() => (!isAppmaxTestCheckout && sameDraftProduct ? (draft?.selectedBumpSlugs ?? []) : []));
+  const [method, setMethod] = useState<Method>(() => (isAppmaxTestCheckout ? "pix" : draft?.method ?? "pix"));
   // Split payment: one order paid in two parts (two cards, Pix + card, …).
-  const [split, setSplit] = useState(() => draft?.split ?? false);
+  const [split, setSplit] = useState(() => (!isAppmaxTestCheckout && (draft?.split ?? false)));
   const [part1Method, setPart1Method] = useState<Method>(() => draft?.part1Method ?? "pix");
   const [part2Method, setPart2Method] = useState<Method>(() => draft?.part2Method ?? "cartao");
   const [part1Cents, setPart1Cents] = useState<number | null>(null);
@@ -718,9 +725,11 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
   // pays with Pix and credit card (boleto desativado pelo dono); the
   // international market (EN/ES, USD) pays with PayPal or credit card
   // charged on PayPal's secure page. The two never mix.
-  const availableMethods: Method[] = isIntl
-    ? (settings.stripeConfigured ? ["stripe", "paypal"] : ["paypal", "cartao"])
-    : ["pix", "cartao"];
+  const availableMethods: Method[] = isAppmaxTestCheckout
+    ? ["pix"]
+    : isIntl
+      ? (settings.stripeConfigured ? ["stripe", "paypal"] : ["paypal", "cartao"])
+      : ["pix", "cartao"];
   // Split payment: only Pix and credit card (Pix + card, Pix + Pix,
   // or card + card). Boleto está desativado também no pagamento único.
   const splitMethods: Method[] = isIntl ? availableMethods : ["pix", "cartao"];
@@ -742,20 +751,37 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
     productSlug === "international-test-product-us-0-11-checkout";
   // International shipping is a single option, priced in the Admin
   // (Mercado Internacional) and charged in USD via PayPal.
-  const shippingOptions = isIntl
+  const shippingOptions = isAppmaxTestCheckout
     ? [
         {
-          id: "internacional",
-          name: tr("checkout.intlShipping"),
-          priceCents:
-            includedShippingCents > 0 || isPaypalTestCheckout
-              ? 0
-              : settings.intlShippingCents,
-          eta: tr("checkout.intlShippingEta"),
+          id: "padrao",
+          name:
+            settings.shippingOptions.find((o) => o.id === "padrao")?.name ??
+            "Entrega Padrão",
+          priceCents: 0,
+          eta:
+            settings.shippingOptions.find((o) => o.id === "padrao")?.eta ??
+            "3 a 8 dias úteis",
         },
       ]
-    : settings.shippingOptions;
-  const effShippingId = isIntl ? "internacional" : shippingId;
+    : isIntl
+      ? [
+          {
+            id: "internacional",
+            name: tr("checkout.intlShipping"),
+            priceCents:
+              includedShippingCents > 0 || isPaypalTestCheckout
+                ? 0
+                : settings.intlShippingCents,
+            eta: tr("checkout.intlShippingEta"),
+          },
+        ]
+      : settings.shippingOptions;
+  const effShippingId = isAppmaxTestCheckout
+    ? "padrao"
+    : isIntl
+      ? "internacional"
+      : shippingId;
   const effMethod: Method = availableMethods.includes(method)
     ? method
     : (availableMethods[0] ?? "cartao");
@@ -815,7 +841,10 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
   // already-discounted subtotal so both stack cleanly (server recomputes).
   const tierPct = tierPercentFor(effTiers, qty);
   const tierDiscount = Math.round((subtotal * tierPct) / 100);
-  const discount = coupon ? Math.round(((subtotal - tierDiscount) * coupon.percent) / 100) : 0;
+  const discount =
+    !isAppmaxTestCheckout && coupon
+      ? Math.round(((subtotal - tierDiscount) * coupon.percent) / 100)
+      : 0;
   const shipCents = ship?.priceCents ?? 0;
   // Order bump: valor fechado, somado depois de quantidade/cupom/frete.
   // Cupom e desconto por quantidade valem só para o produto principal.
@@ -836,7 +865,10 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
           : bumpRaw.description,
   };
   const bumpActive =
-    bump.enabled && bump.priceCents > 0 && bump.title.trim().length > 0;
+    !isAppmaxTestCheckout &&
+    bump.enabled &&
+    bump.priceCents > 0 &&
+    bump.title.trim().length > 0;
   // Carrossel de order bumps: produtos reais da vitrine do mesmo
   // mercado, relacionados ao produto principal. Admin pode fixar os
   // slugs; vazio = automático por nicho/palavras (limpeza puxa
@@ -851,6 +883,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
   const mainText = norm(`${settings.productTitle} ${catalogProduct?.category ?? "casa-e-decoracao"}`);
   const cleaningMain = /escova|limpeza|clean|scrub|banheiro|cozinha|pano|microfibra/.test(mainText);
   const relatedBumps = (() => {
+    if (isAppmaxTestCheckout) return [];
     const all = (bumpCatalogQuery.data?.products ?? []).filter(
       (p) => p.slug !== mainSlug && p.inStock && !p.hasVariations && bumpPriceOf(p) > 0,
     );
@@ -987,7 +1020,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
   // guardado (localStorage `vf-coupon-apply`), ele é aplicado sozinho.
   const couponFromPopup = useRef(false);
   useEffect(() => {
-    if (couponFromPopup.current) return;
+    if (isAppmaxTestCheckout || couponFromPopup.current) return;
     const code = takeWelcomeCoupon();
     if (!code) return;
     couponFromPopup.current = true;
@@ -1021,28 +1054,32 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
         uf: isIntl ? uf.trim() : uf.trim().toUpperCase(),
         quantity: qty,
         shippingId: effShippingId,
-        couponCode: coupon?.code ?? "",
-        orderBump: bumpActive && bumpChecked,
-        orderBumpSlugs: selectedBumps.map((p) => p.slug),
+        couponCode: isAppmaxTestCheckout ? "" : coupon?.code ?? "",
+        orderBump: !isAppmaxTestCheckout && bumpActive && bumpChecked,
+        orderBumpSlugs: isAppmaxTestCheckout
+          ? []
+          : selectedBumps.map((p) => p.slug),
         paymentMethod: effMethod,
-        paymentParts: split
+        paymentParts: !isAppmaxTestCheckout && split
           ? [
               { method: effPart1Method, amountCents: effPart1 },
               { method: effPart2Method, amountCents: effPart2 },
             ]
           : [],
-        affiliateCode: (() => {
-          try {
-            return localStorage.getItem("vf-ref") ?? "";
-          } catch {
-            return "";
-          }
-        })(),
+        affiliateCode: isAppmaxTestCheckout
+          ? ""
+          : (() => {
+              try {
+                return localStorage.getItem("vf-ref") ?? "";
+              } catch {
+                return "";
+              }
+            })(),
         productSlug: catalogProduct ? productSlug : "",
-        variations: chosenVariations,
+        variations: isAppmaxTestCheckout ? [] : chosenVariations,
         // Mercado deste checkout: "br" ou "intl" — decide meios de
         // pagamento, moeda e validação no servidor.
-        market: isIntl ? "intl" : "br",
+        market: isAppmaxTestCheckout ? "br" : isIntl ? "intl" : "br",
         // Idioma/moeda que o cliente viu: o pedido guarda os dois e o
         // PayPal cobra em US$ ou € conforme o país dele.
         locale,
@@ -1401,12 +1438,14 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
         )}
         {/* Banner do cupom em HTML: o texto acompanha o idioma do
             cliente (a imagem antiga tinha português embutido). */}
-        <div className="mb-4 flex items-center gap-3 rounded-2xl bg-gradient-to-r from-sky-50 to-cyan-50 px-4 py-3.5 shadow-sm ring-1 ring-black/5">
-          <BadgePercent size={26} className="shrink-0 text-[var(--accent)]" aria-hidden="true" />
-          <p className="text-[15px] leading-snug">
-            {withNoTranslate(tr("checkout.couponBannerAlt"), "VFSHOP10")}
-          </p>
-        </div>
+        {!isAppmaxTestCheckout && (
+          <div className="mb-4 flex items-center gap-3 rounded-2xl bg-gradient-to-r from-sky-50 to-cyan-50 px-4 py-3.5 shadow-sm ring-1 ring-black/5">
+            <BadgePercent size={26} className="shrink-0 text-[var(--accent)]" aria-hidden="true" />
+            <p className="text-[15px] leading-snug">
+              {withNoTranslate(tr("checkout.couponBannerAlt"), "VFSHOP10")}
+            </p>
+          </div>
+        )}
         {/* RESUMO */}
         <section className="overflow-hidden rounded-2xl bg-[var(--surface)] shadow-sm" aria-label={tr("checkout.summaryAria")}>
           <button
@@ -1443,6 +1482,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
                   )}
                   <p className="mt-0.5 text-sm text-[var(--dim)]">{tr("checkout.perUnitShort", { v: money(includedShippingCents > 0 ? Math.round((subtotal - tierDiscount + includedShippingCents) / qty) : unitPrice) })}</p>
                 </div>
+                {!isAppmaxTestCheckout && (
                 <div className="flex shrink-0 items-center self-start rounded-full border border-[var(--border)]">
                   <button
                     type="button"
@@ -1462,11 +1502,16 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
                     <Plus size={16} />
                   </button>
                 </div>
+                )}
               </div>
 
               {/* Kits em quadradinhos estilo Velo, componente único. */}
-              <KitSelector tiers={tiers} unitPriceCents={unitPrice} activeMinQty={activeTier.minQty} onSelect={setQty} money={money} locale={locale} includedShippingCents={includedShippingCents} />
+              {!isAppmaxTestCheckout && (
+                <KitSelector tiers={tiers} unitPriceCents={unitPrice} activeMinQty={activeTier.minQty} onSelect={setQty} money={money} locale={locale} includedShippingCents={includedShippingCents} />
+              )}
 
+              {!isAppmaxTestCheckout && (
+              <>
               <div className="mt-4 flex gap-2">
                 <label htmlFor="coupon" className="sr-only">{tr("checkout.couponLabel")}</label>
                 <input {...FIELDS.applyCoupon.code}
@@ -1495,6 +1540,8 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
                 <p className={`mt-1.5 text-sm ${coupon ? "font-semibold text-emerald-600" : "text-red-600"}`}>
                   {couponMsg}
                 </p>
+              )}
+              </>
               )}
 
               {/* Order bump: produto extra opcional, marcado por padrão */}
@@ -1883,7 +1930,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
 
             {/* One payment or split in two: só no Brasil (Pix + cartão).
                 Fora do Brasil o pagamento é um só, via PayPal. */}
-            {!isIntl && (
+            {!isIntl && !isAppmaxTestCheckout && (
             <>
             <div className="mt-4 grid grid-cols-2 gap-2" role="group" aria-label={tr("checkout.howToPayAria")}>
               <button

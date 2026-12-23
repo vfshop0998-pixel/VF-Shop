@@ -3721,12 +3721,117 @@ const MAIN_PRODUCT_SLUG = "escova";
 // da vitrine de afiliados. Só o de checkout continua acessível por link
 // direto, para o teste pequeno do dono; os outros foram despublicados.
 const PAYPAL_TEST_SLUG = "international-test-product-us-0-11-checkout";
+// Produto de teste interno da Appmax (Brasil): fora da vitrine pública
+// e da vitrine de afiliados, acessível só por link direto. O preço de
+// R$ 5,26 fecha R$ 5,00 no Pix com o desconto de 5% da loja
+// (526 × 0,95 = 499,7 → 500 centavos), com frete padrão grátis.
+const APPMAX_TEST_SLUG = "produto-de-teste-interno-appmax-pix-5";
 const RETIRED_TEST_SLUGS = new Set([
   "produto-de-teste-internacional-us-0-11",
   "produto-de-teste-internacional-us-0-11-8gx1",
   "international-test-product-us-0-11",
 ]);
-const HIDDEN_TEST_SLUGS = new Set([PAYPAL_TEST_SLUG, ...RETIRED_TEST_SLUGS]);
+const HIDDEN_TEST_SLUGS = new Set([
+  PAYPAL_TEST_SLUG,
+  APPMAX_TEST_SLUG,
+  ...RETIRED_TEST_SLUGS,
+]);
+
+let appmaxTestSeeding: Promise<void> | null = null;
+
+/**
+ * Garante o produto oculto de teste da Appmax no catálogo, com os
+ * campos exatos do teste: Brasil, ativo só por link direto, R$ 5,26,
+ * frete grátis, sem variações, sem desconto por quantidade, sem
+ * avaliações e sem comissão. Idempotente: insere se não existe e
+ * corrige os campos do teste se a linha já existir divergente.
+ */
+async function ensureAppmaxTestProduct(ctx: Ctx): Promise<void> {
+  if (appmaxTestSeeding) {
+    await appmaxTestSeeding;
+    return;
+  }
+  appmaxTestSeeding = (async () => {
+    const db = ctx.db<typeof schema>();
+    const s = await loadSettings(ctx);
+    const pixDiscountPercent = Math.min(90, Math.max(0, s.pixDiscountPercent || 0));
+    // Com o desconto Pix vigente (5% hoje), o preço fecha R$ 5,00:
+    // 500 / 0,95 = 526,31 → R$ 5,26; 526 × 0,95 = 499,7 → R$ 5,00.
+    const priceCents = Math.round(500 / (1 - pixDiscountPercent / 100));
+    const values = {
+      slug: APPMAX_TEST_SLUG,
+      supplier: "",
+      sourceUrl: "",
+      title: "Produto de teste interno — Appmax Pix R$ 5,00",
+      subtitle:
+        "Teste interno da VF Shop para conferir o Pix da Appmax. Não é produto para venda ao público.",
+      priceCents,
+      compareAtCents: 0,
+      costCents: 0,
+      description:
+        "Produto interno de teste da VF Shop. Use somente para conferir o pagamento Pix da Appmax: o total no Pix é R$ 5,00, com frete padrão grátis, sem cupom e sem produto extra.",
+      photos: JSON.stringify(["/icons/icon-512-vf5.png"]),
+      rating: "",
+      reviewsCount: 0,
+      active: 1,
+      specs: JSON.stringify([
+        { label: "Uso", value: "Teste interno" },
+        { label: "Pagamento", value: "Pix via Appmax" },
+        { label: "Total no Pix", value: "R$ 5,00" },
+      ]),
+      descriptionImage: "",
+      beforeAfter: "",
+      importedReviews: "[]",
+      market: "br",
+      language: "auto",
+      sortOrder: 999999,
+      badges: JSON.stringify(["Teste interno"]),
+      category: "",
+      variations: "[]",
+      quantityTiers: JSON.stringify([{ minQty: 1, percent: 0 }]),
+      freeShipping: 1,
+      videoUrl: "",
+      descriptionBlocks: JSON.stringify([
+        { type: "heading", content: "Teste interno da Appmax" },
+        {
+          type: "text",
+          content:
+            "Este produto existe só para o teste pequeno do Pix da Appmax. Confira o nome do recebedor no aplicativo do banco antes de confirmar o pagamento.",
+        },
+      ]),
+      commissionType: "percent",
+      commissionValue: 0,
+      titleEn: "",
+      subtitleEn: "",
+      descriptionEn: "",
+      specsEn: "[]",
+      variationsEn: "[]",
+      descriptionBlocksEn: "[]",
+      priceUsdCents: 0,
+      compareAtUsdCents: 0,
+    };
+    const existing = await db
+      .select({ id: schema.catalogProducts.id })
+      .from(schema.catalogProducts)
+      .where(eq(schema.catalogProducts.slug, APPMAX_TEST_SLUG))
+      .limit(1);
+    if (existing[0]) {
+      await db
+        .update(schema.catalogProducts)
+        .set(values)
+        .where(eq(schema.catalogProducts.id, existing[0].id));
+    } else {
+      await db.insert(schema.catalogProducts).values(values);
+    }
+  })();
+  try {
+    await appmaxTestSeeding;
+  } catch {
+    // A semeadura do teste nunca pode derrubar a loja: na próxima
+    // leitura ela tenta de novo.
+    appmaxTestSeeding = null;
+  }
+}
 
 function slugifyTitle(title: string): string {
   const base = title
@@ -10319,6 +10424,13 @@ export const Actions = {
       message: z.string(),
     }),
     async handler(ctx, args) {
+      if (args.productSlug.trim() === APPMAX_TEST_SLUG) {
+        return {
+          valid: false,
+          percent: 0,
+          message: "Cupom não vale para o produto de teste interno.",
+        };
+      }
       const s = await loadSettings(ctx);
       const found = s.coupons.find(
         (c) => c.code.toUpperCase() === args.code.trim().toUpperCase(),
@@ -10457,6 +10569,24 @@ export const Actions = {
     async handler(ctx, args) {
       const s = await loadSettings(ctx);
       const market = args.market;
+      const isAppmaxTestOrder = args.productSlug.trim() === APPMAX_TEST_SLUG;
+      if (isAppmaxTestOrder) {
+        await ensureAppmaxTestProduct(ctx);
+        if (
+          market !== "br" ||
+          args.quantity !== 1 ||
+          args.shippingId !== "padrao" ||
+          args.couponCode.trim() ||
+          args.orderBump ||
+          args.orderBumpSlugs.length > 0 ||
+          args.paymentMethod !== "pix" ||
+          args.paymentParts.length > 0
+        ) {
+          throw new Error(
+            "Produto de teste interno: compre 1 unidade no Pix, com frete padrão, sem cupom e sem produto extra.",
+          );
+        }
+      }
       const orderCurrency =
         market === "br" ? "BRL" : args.currency === "EUR" ? "EUR" : "USD";
       const orderLocale = market === "br" ? "pt" : args.locale;
@@ -10521,7 +10651,7 @@ export const Actions = {
       // this product (set in HIS panel) applies to his sales.
       let affiliateUsed = "";
       let affiliateCommissionPercent = s.defaultCommissionPercent;
-      if (args.affiliateCode.trim()) {
+      if (!isAppmaxTestOrder && args.affiliateCode.trim()) {
         const aff = await db
           .select({
             code: schema.affiliates.code,
@@ -10732,6 +10862,11 @@ export const Actions = {
                 : "Free international shipping",
           priceCents: 0,
         };
+      }
+      // Produto de teste da Appmax: frete padrão sempre grátis, mesmo
+      // se o Admin mudar o preço da entrega padrão depois.
+      if (isAppmaxTestOrder) {
+        ship = { ...ship, id: "padrao", name: "Entrega Padrão", priceCents: 0 };
       }
       // Checkout internacional com preço próprio em dólar: o preço
       // unitário passa a ser esse US$ (em R$ pela taxa do Admin, para
@@ -13606,6 +13741,7 @@ export const Actions = {
     async handler(ctx, args) {
       await ensureBulkProductsSeeded(ctx);
       await ensureCjProductsSeeded(ctx);
+      await ensureAppmaxTestProduct(ctx);
       const s = await loadSettings(ctx);
       const db = ctx.db<typeof schema>();
       const rows = await db
@@ -16127,12 +16263,14 @@ export const Actions = {
         .nullable(),
     }),
     async handler(ctx, args) {
+      await ensureAppmaxTestProduct(ctx);
       const s = await loadSettings(ctx);
       const db = ctx.db<typeof schema>();
       let affiliateCode = "";
       let commissionPercent = s.defaultCommissionPercent;
       let branding = { storeName: "VF Shop", logoUrl: "" };
-      if (args.refCode.trim()) {
+      // Teste interno nunca usa cópia/preço de afiliado.
+      if (args.slug.trim() !== APPMAX_TEST_SLUG && args.refCode.trim()) {
         const aff = await db
           .select()
           .from(schema.affiliates)
@@ -16357,6 +16495,7 @@ export const Actions = {
     async handler(ctx, args) {
       await ensureBulkProductsSeeded(ctx);
       await ensureCjProductsSeeded(ctx);
+      await ensureAppmaxTestProduct(ctx);
       const s = await loadSettings(ctx);
       const db = ctx.db<typeof schema>();
       const categories = [...(s.storeCategories ?? DEFAULT_CATEGORIES)]
@@ -16473,6 +16612,7 @@ export const Actions = {
     async handler(ctx, args) {
       await ensureBulkProductsSeeded(ctx);
       await ensureCjProductsSeeded(ctx);
+      await ensureAppmaxTestProduct(ctx);
       const s = await loadSettings(ctx);
       const db = ctx.db<typeof schema>();
       const code = args.accessCode.trim();
@@ -16580,6 +16720,7 @@ export const Actions = {
     async handler(ctx, args) {
       await ensureBulkProductsSeeded(ctx);
       await ensureCjProductsSeeded(ctx);
+      await ensureAppmaxTestProduct(ctx);
       const s = await loadSettings(ctx);
       assertAdmin(s, args.pin);
       const db = ctx.db<typeof schema>();

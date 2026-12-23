@@ -37,6 +37,8 @@ function go(hash: string) {
   window.location.hash = hash;
 }
 
+const APPMAX_TEST_SLUG = "produto-de-teste-interno-appmax-pix-5";
+
 /**
  * Página de venda INDIVIDUAL de um produto da vitrine (#/produto/<slug>),
  * no MESMO molde da página da escova (StorePage): ledzinho rolante,
@@ -70,7 +72,9 @@ export function ProductPage({
   const { t: tr, money, locale, currency, setLocaleSession, isIntl } = useLocale();
   const [savedChoice] = useState(() => readProductChoice(slug));
   const [photoIdx, setPhotoIdx] = useState(() => savedChoice?.photoIdx ?? 0);
-  const [qty, setQty] = useState(() => savedChoice?.qty ?? 1);
+  const isAppmaxTestProduct = slug === APPMAX_TEST_SLUG;
+  const [qtyChoice, setQty] = useState(() => savedChoice?.qty ?? 1);
+  const qty = isAppmaxTestProduct ? 1 : qtyChoice;
   const [bagOpen, setBagOpen] = useState(false);
   const [inBag, setInBag] = useState(() => readBagDraft()?.slug === slug);
   const [reachedBA, setReachedBA] = useState(false);
@@ -85,13 +89,15 @@ export function ProductPage({
     if (slug === "escova") go("#/escova");
   }, [slug]);
 
-  const refCode = (() => {
-    try {
-      return localStorage.getItem("vf-ref") ?? "";
-    } catch {
-      return "";
-    }
-  })();
+  const refCode = isAppmaxTestProduct
+    ? ""
+    : (() => {
+        try {
+          return localStorage.getItem("vf-ref") ?? "";
+        } catch {
+          return "";
+        }
+      })();
 
   const query = useQuery({
     queryKey: ["catalog-product", slug, refCode],
@@ -686,7 +692,9 @@ export function ProductPage({
                 )}
 
                 {/* Kits em quadradinhos estilo Velo, componente único. */}
-                <KitSelector tiers={tiers} unitPriceCents={unitPrice} activeMinQty={activeTier.minQty} onSelect={setQty} money={money} locale={locale} />
+                {!isAppmaxTestProduct && (
+                  <>
+                    <KitSelector tiers={tiers} unitPriceCents={unitPrice} activeMinQty={activeTier.minQty} onSelect={setQty} money={money} locale={locale} />
 
                 <div className="mt-4 flex items-center gap-3">
                   <span className="text-sm font-semibold">{tr("store.quantity")}</span>
@@ -710,6 +718,8 @@ export function ProductPage({
                     </button>
                   </div>
                 </div>
+                  </>
+                )}
 
                 {unitPrice > 0 ? (
                   <>
