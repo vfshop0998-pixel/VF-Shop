@@ -44,7 +44,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { api } from "./api";
-import { Footer, InstallAppButton, Logo, OfferTopBar, brushIntlIncludedCents, offerName, offerSubtitle, resolveMedia, useCountdown, type Settings } from "./lib";
+import { Footer, InstallAppButton, Logo, OfferTopBar, WhatsAppSupport, brushIntlIncludedCents, offerName, offerSubtitle, resolveMedia, useCountdown, type Settings } from "./lib";
 import { canInstallWithPrompt, isIOS, isStandaloneApp, promptInstall } from "./pwa";
 import { useLocale } from "./i18n";
 import { queueCoupon } from "./WelcomePopup";
@@ -1339,7 +1339,7 @@ function FlashRow({ p, settings }: { p: CatalogProduct; settings: Settings }) {
 }
 
 export function HomePage({ settings }: { settings: Settings }) {
-  const { t, locale } = useLocale();
+  const { t, locale, isIntl } = useLocale();
   const [sheet, setSheet] = useState<Sheet>(null);
   const countdown = useCountdown(settings);
   const isOffersRoute =
@@ -1505,6 +1505,7 @@ export function HomePage({ settings }: { settings: Settings }) {
       </main>
       <Footer settings={settings} />
       <PrizeWheelFloating settings={settings} />
+      {isIntl && <WhatsAppSupport lifted />}
       <BottomNav active={isOffersRoute ? "offers" : "home"} openSheet={setSheet} />
       <Sheets sheet={sheet} setSheet={setSheet} settings={settings} categories={categories} />
     </div>
@@ -1520,7 +1521,7 @@ export function CategoryPage({
   slug?: string;
   query?: string;
 }) {
-  const { t, locale } = useLocale();
+  const { t, locale, isIntl } = useLocale();
   const catalog = useCatalog();
   const [sheet, setSheet] = useState<Sheet>(null);
   const [sort, setSort] = useState<"relevance" | "low" | "high">("relevance");
@@ -1598,6 +1599,7 @@ export function CategoryPage({
       </main>
       <Footer settings={settings} />
       <PrizeWheelFloating settings={settings} />
+      {isIntl && <WhatsAppSupport lifted />}
       <BottomNav active="other" openSheet={setSheet} />
       <Sheets sheet={sheet} setSheet={setSheet} settings={settings} categories={categories} />
     </div>
