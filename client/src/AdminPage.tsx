@@ -1045,6 +1045,27 @@ function SettingsForm({ pin, initial }: { pin: string; initial: AdminSettings })
           </div>
           <p className="-mt-2 text-sm text-[var(--dim)]">Depois de ligar ou desligar, toque em salvar as configurações.</p>
 
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-[var(--border)] p-4">
+            <div className="min-w-0">
+              <p className="font-display text-base font-black">Faixa vermelha + cronômetro na página</p>
+              <p className="mt-1 text-sm text-[var(--dim)]">
+                {s.offer.showOfferBar !== false ? "Ativado: faixa abaixo da galeria e cronômetro acima do Antes e Depois." : "Desativado: sem faixa vermelha e sem cronômetro na página do produto."}
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={s.offer.showOfferBar !== false}
+              aria-label="Ativar ou desativar faixa vermelha e cronômetro na página"
+              onClick={() => set("offer", { ...s.offer, showOfferBar: s.offer.showOfferBar === false })}
+              className={`relative h-12 w-24 shrink-0 rounded-full font-display text-sm font-black text-white transition ${s.offer.showOfferBar !== false ? "bg-emerald-600" : "bg-slate-400"}`}
+            >
+              <span className={`absolute top-1 h-10 w-10 rounded-full bg-white shadow transition-all ${s.offer.showOfferBar !== false ? "left-[52px]" : "left-1"}`} />
+              <span className={s.offer.showOfferBar !== false ? "pr-9" : "pl-9"}>{s.offer.showOfferBar !== false ? "Ligado" : "Desligado"}</span>
+            </button>
+          </div>
+          <p className="-mt-2 text-sm text-[var(--dim)]">Depois de ligar ou desligar, toque em salvar as configurações. Isso não mexe no ledzinho do topo.</p>
+
           <div>
             <span className={labelCls}>Nome da oferta</span>
             <div className="grid gap-2 sm:grid-cols-3">
