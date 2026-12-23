@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "./api";
 import {
 BadgeCheck,
+BadgePercent,
 BatteryCharging,
 CheckCircle2,
 ChevronLeft,
@@ -1293,6 +1294,17 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
                       })}
                 </p>
               )}
+              {(() => {
+                const coupon = (settings.coupons ?? []).find(
+                  (c) => c.code.toUpperCase() === "VFSHOP10" && c.active !== false,
+                );
+                return coupon ? (
+                  <p className="mt-2.5 inline-flex max-w-full items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1.5 text-[13px] font-bold leading-snug text-emerald-700 ring-1 ring-emerald-200">
+                    <BadgePercent size={16} className="shrink-0" />
+                    <span>{withNoTranslate(t("store.couponChip", { code: coupon.code, p: coupon.percent }), coupon.code)}</span>
+                  </p>
+                ) : null;
+              })()}
               {isIntl && includedShippingCents > 0 && (
                 <p className="mt-1 text-sm font-bold text-[#00a650]">
                   {t("store.intlFreeShippingLine")}
