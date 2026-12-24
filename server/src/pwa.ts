@@ -93,7 +93,7 @@ export const PWA_OFFLINE_HTML = `<!doctype html>
 // da rede (/api/ nunca entra em cache), então nada velho é vendido
 // como se fosse atual.
 export const PWA_SERVICE_WORKER = `
-const CACHE = "vf-shop-shell-v25";
+const CACHE = "vf-shop-shell-v26";
 const SHELL = [
   "/",
   "/index.html",
@@ -173,6 +173,13 @@ self.addEventListener("push", (event) => {
         // anterior em silêncio (sem banner, som nem vibração) — o
         // teste repetido parecia "não chegar".
         renotify: true,
+        // Fixa: não some sozinha da tela; fica até o Flavio tocar
+        // nela ou dispensar. Onde o Android ignora requireInteraction,
+        // ela continua na gaveta de notificações até ser dispensada —
+        // o sistema não deixa site criar notificação impossível de
+        // apagar, e tocar nela abre o Admin.
+        requireInteraction: true,
+        timestamp: Date.now(),
         silent: false,
         vibrate: data.sound === "cash-register" ? [90, 45, 90] : undefined,
         data: { url: data.url || "/#/admin" },
@@ -201,19 +208,29 @@ self.addEventListener("pushsubscriptionchange", (event) => {
           }));
         const json = sub && sub.toJSON ? sub.toJSON() : null;
         if (!oldSub || !json || !json.endpoint || !json.keys) return;
-        await fetch("/api/actions", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            action: "renewPushSubscription",
-            args: {
-              oldEndpoint: oldSub.endpoint,
-              endpoint: json.endpoint,
-              p256dh: json.keys.p256dh,
-              auth: json.keys.auth,
-            },
-          }),
-        });
+        // A loja pode estar acordando (Render grátis dorme): tenta de
+        // novo algumas vezes antes de desistir, senão a inscrição nova
+        // nunca chega ao servidor e a notificação "some" até o Admin
+        // ser aberto de novo.
+        for (let attempt = 0; attempt < 4; attempt++) {
+          try {
+            const res = await fetch("/api/actions", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                action: "renewPushSubscription",
+                args: {
+                  oldEndpoint: oldSub.endpoint,
+                  endpoint: json.endpoint,
+                  p256dh: json.keys.p256dh,
+                  auth: json.keys.auth,
+                },
+              }),
+            });
+            if (res.ok) return;
+          } catch (e) {}
+          await new Promise((r) => setTimeout(r, 3000 * (attempt + 1)));
+        }
       } catch (e) {
         // Se a renovação falhar, o painel regrava sozinho ao abrir.
       }

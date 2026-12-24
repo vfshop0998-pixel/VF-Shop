@@ -55,6 +55,8 @@ import {
 import {
   generateVapidKeys,
   sendWebPush,
+  vapidPublicFromPrivate,
+  vapidPublicMatches,
   type PushPayload,
   type VapidKeys,
 } from "./push";
@@ -3007,10 +3009,28 @@ async function ensureVapidKeys(ctx: Ctx): Promise<VapidKeys> {
     .limit(1);
   const row = rows[0];
   if (row) {
-    return {
+    const keys: VapidKeys = {
       publicKey: row.publicKey,
       privateJwk: JSON.parse(row.privateJwk) as VapidKeys["privateJwk"],
     };
+    // Se a pública guardada não combina com a privada, o navegador
+    // inscreve com uma chave e o servidor assina com outra: o serviço
+    // de push recusa tudo e o aparelho parece "desativado" para sempre.
+    // Corrige a pública a partir da privada (sem trocar o par, para as
+    // inscrições boas continuarem valendo) e grava a correção.
+    if (!vapidPublicMatches(keys)) {
+      try {
+        keys.publicKey = vapidPublicFromPrivate(keys.privateJwk);
+        await db
+          .update(schema.pushConfig)
+          .set({ publicKey: keys.publicKey })
+          .where(eq(schema.pushConfig.id, 1));
+        console.error("[push] chave pública VAPID corrigida a partir da privada");
+      } catch (e) {
+        console.error("[push] falha ao corrigir VAPID:", e instanceof Error ? e.message : e);
+      }
+    }
+    return keys;
   }
   const keys = generateVapidKeys();
   await db
@@ -3065,9 +3085,17 @@ async function notifySalePush(
         failed++;
         console.error("[push] envio recusado, status", result.status);
         if (result.gone) {
+          // Só apaga se a linha ainda é o MESMO endereço recusado: se o
+          // aparelho renovou a inscrição nesse meio-tempo, a linha já
+          // aponta para o endereço novo e não pode ser apagada.
           await db
             .delete(schema.pushSubscriptions)
-            .where(eq(schema.pushSubscriptions.id, sub.id));
+            .where(
+              and(
+                eq(schema.pushSubscriptions.id, sub.id),
+                eq(schema.pushSubscriptions.endpoint, sub.endpoint),
+              ),
+            );
         }
       }
     }

@@ -66,8 +66,8 @@ import {
 import { validateAdPixels } from "./pixels";
 import { AssistantBox } from "./AssistantBox";
 import {
+  autoRepairPushSubscription,
   currentPushSubscription,
-  ensurePushSubscription,
   isIOS,
   isStandaloneApp,
   notificationPermission,
@@ -76,7 +76,6 @@ import {
   pushSupported,
   setPushPreference,
   subscribeToPush,
-  unsubscribeFromPush,
 } from "./pwa";
 
 const FIELDS = actionFields<typeof Actions>();
@@ -2870,55 +2869,67 @@ function PushNotificationsPanel({ pin }: { pin: string }) {
   const [thisDevice, setThisDevice] = useState<boolean | null>(null);
   const [deviceEndpoint, setDeviceEndpoint] = useState("");
   const [pref, setPref] = useState(() => pushPreference("admin"));
-  const autoTried = useRef(false);
   const status = useQuery({
     queryKey: ["admin-push-status", pin, deviceEndpoint],
     queryFn: () => api.getPushStatus({ pin, endpoint: deviceEndpoint }),
   });
   // Automático: preferência ligada (padrão) + permissão já concedida
-  // = reinscreve e regrava no servidor sem nenhum toque, mesmo que a
-  // loja/service worker tenha atualizado ou o navegador tenha trocado
-  // a inscrição. Sem a primeira permissão, espera o toque em Ativar.
-  useEffect(() => {
-    if (autoTried.current) return;
-    autoTried.current = true;
-    let alive = true;
-    (async () => {
-      try {
-        if (pushPreference("admin") === "off") {
-          if (alive) setThisDevice(false);
-          return;
-        }
-        if (notificationPermission() !== "granted") {
-          const sub = await currentPushSubscription().catch(() => null);
-          if (!alive) return;
-          setDeviceEndpoint(sub?.endpoint ?? "");
-          if (!sub) setThisDevice(false);
-          return;
-        }
-        const { publicKey } = await api.getPushStatus({ pin, endpoint: "" });
-        const sub = await ensurePushSubscription(publicKey);
-        if (!sub) {
-          if (alive) setThisDevice(false);
-          return;
-        }
+  // = reinscreve e regrava no servidor sem nenhum toque, com novas
+  // tentativas se a loja estiver acordando. Também confere de novo ao
+  // voltar para a tela ou recuperar a rede — antes, uma falha na
+  // abertura fazia o painel dizer "não está recebendo" e o Flavio
+  // tinha que reativar toda vez. Erro temporário não marca desligado.
+  const repair = async (): Promise<boolean> => {
+    if (pushPreference("admin") === "off") {
+      setThisDevice(false);
+      return false;
+    }
+    if (notificationPermission() !== "granted") {
+      const sub = await currentPushSubscription().catch(() => null);
+      setDeviceEndpoint(sub?.endpoint ?? "");
+      if (!sub) setThisDevice(false);
+      return false;
+    }
+    const sub = await autoRepairPushSubscription({
+      scope: "admin",
+      getPublicKey: async () =>
+        (await api.getPushStatus({ pin, endpoint: "" })).publicKey,
+      save: async (saved) => {
         await api.subscribePush({
           pin,
-          endpoint: sub.endpoint,
-          p256dh: sub.p256dh,
-          auth: sub.auth,
+          endpoint: saved.endpoint,
+          p256dh: saved.p256dh,
+          auth: saved.auth,
           userAgent: navigator.userAgent,
         });
-        if (!alive) return;
-        setDeviceEndpoint(sub.endpoint);
-        setThisDevice(true);
-        queryClient.invalidateQueries({ queryKey: ["admin-push-status", pin] });
-      } catch {
-        if (alive) setThisDevice((v) => v ?? false);
+      },
+    });
+    if (!sub) return false;
+    setDeviceEndpoint(sub.endpoint);
+    setThisDevice(true);
+    queryClient.invalidateQueries({ queryKey: ["admin-push-status", pin] });
+    return true;
+  };
+  useEffect(() => {
+    let alive = true;
+    void repair().then((ok) => {
+      // Só afirma "não recebendo" sem permissão/preferência; falha de
+      // rede mantém "conferindo" e as conferências abaixo recuperam.
+      if (alive && !ok && notificationPermission() !== "granted") {
+        setThisDevice((v) => v ?? false);
       }
-    })();
+    });
+    const recheck = () => {
+      if (document.visibilityState === "visible") void repair();
+    };
+    document.addEventListener("visibilitychange", recheck);
+    window.addEventListener("focus", recheck);
+    window.addEventListener("online", recheck);
     return () => {
       alive = false;
+      document.removeEventListener("visibilitychange", recheck);
+      window.removeEventListener("focus", recheck);
+      window.removeEventListener("online", recheck);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pin]);
@@ -2963,7 +2974,10 @@ function PushNotificationsPanel({ pin }: { pin: string }) {
     setPushPreference("admin", "off");
     setPref("off");
     try {
-      const endpoint = await unsubscribeFromPush();
+      // Só remove do servidor: cancelar a inscrição do navegador
+      // derrubaria também o outro painel (Admin/afiliado) neste
+      // aparelho. A preferência "off" impede o auto-reparo de religar.
+      const endpoint = (await currentPushSubscription().catch(() => null))?.endpoint;
       if (endpoint) await api.unsubscribePush({ pin, endpoint });
       setDeviceEndpoint("");
       setThisDevice(false);
@@ -2992,12 +3006,13 @@ function PushNotificationsPanel({ pin }: { pin: string }) {
       // Toca direto no toque do botão, antes da ida e volta do push:
       // fora do gesto do usuário o Android pode manter o áudio mudo.
       const heard = await playCashRegisterSound({ force: true, suppressPushMs: 10000 });
+      await repair().catch(() => false);
       const r = await api.sendTestPush({ pin });
       setMsg(
         r.sent > 0
           ? `Teste enviado para ${r.sent} aparelho(s). ${heard ? "Som da caixa tocado neste aparelho." : "Notificação enviada, mas o som foi bloqueado neste aparelho: toque em Ouvir som da caixa."}`
           : r.failed > 0
-            ? "O envio foi recusado para os aparelhos inscritos. Feche e abra o Admin para a inscrição ser refeita automaticamente e mande outro teste."
+            ? "O envio foi recusado para os aparelhos inscritos. A inscrição deste aparelho já foi refeita; mande outro teste."
             : "Nenhum aparelho recebeu. Ative as notificações neste aparelho primeiro.",
       );
     } catch (e) {
@@ -3019,7 +3034,8 @@ function PushNotificationsPanel({ pin }: { pin: string }) {
         desliga se você tocar em Desativar aqui. No pedido pago, com o
         aplicativo aberto e o som liberado por um toque na tela, toca a
         caixa registradora. Com o aplicativo fechado, o Android usa o som
-        padrão da notificação. Tocando nela, abre o Admin.
+        padrão da notificação. A notificação fica fixa na tela até você
+        tocar nela ou dispensar; tocando, abre o Admin.
       </p>
       {isIOS() && !isStandaloneApp() && (
         <p className="mt-3 rounded-xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800">

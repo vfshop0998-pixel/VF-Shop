@@ -170,6 +170,13 @@ export async function sendWebPush(
   }
 }
 
+/** Chave pública que combina com a privada guardada. */
+export function vapidPublicFromPrivate(privateJwk: EcJwk): string {
+  const pub = createPublicKey({ key: privateJwk as never, format: "jwk" });
+  const jwk = pub.export({ format: "jwk" }) as EcJwk;
+  return b64url(publicKeyRaw(jwk));
+}
+
 /** Confere se a chave pública guardada combina com a privada (sanidade). */
 export function vapidPublicMatches(keys: VapidKeys): boolean {
   try {

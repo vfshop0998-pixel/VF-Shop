@@ -331,11 +331,15 @@ export async function ensurePushSubscription(
     const currentKey = existing.options?.applicationServerKey
       ? new Uint8Array(existing.options.applicationServerKey as ArrayBuffer)
       : null;
-    const sameKey =
+    // Chave ilegível (currentKey null) NÃO é prova de chave trocada:
+    // cancelar a inscrição nesse caso derrubava um aparelho que estava
+    // recebendo e, se a reinscrição falhasse, ele ficava sem nada.
+    // Só cancela quando a chave lida é comprovadamente outra.
+    const differentKey =
       currentKey !== null &&
-      currentKey.length === wantedKey.length &&
-      currentKey.every((byte, i) => byte === wantedKey[i]);
-    if (!sameKey) {
+      (currentKey.length !== wantedKey.length ||
+        !currentKey.every((byte, i) => byte === wantedKey[i]));
+    if (differentKey) {
       await existing.unsubscribe().catch(() => false);
       existing = null;
     }
@@ -384,4 +388,39 @@ export async function unsubscribeFromPush(): Promise<string | null> {
   const endpoint = sub.endpoint;
   await sub.unsubscribe().catch(() => false);
   return endpoint;
+}
+
+/**
+ * Auto-reparo da inscrição com novas tentativas: a loja acorda devagar
+ * (Render grátis dorme) e uma única tentativa na abertura do painel
+ * falhava em silêncio, fazendo o painel mostrar "não está recebendo"
+ * e o Flavio reativar toda vez. Aqui tenta por até ~1 minuto; o
+ * painel também chama de novo ao voltar para a tela / recuperar rede.
+ * Só age com preferência ligada e permissão já concedida.
+ */
+export async function autoRepairPushSubscription(options: {
+  scope: string;
+  getPublicKey: () => Promise<string>;
+  save: (sub: PushSubscriptionJson) => Promise<void>;
+}): Promise<PushSubscriptionJson | null> {
+  if (!pushSupported()) return null;
+  if (pushPreference(options.scope) === "off") return null;
+  if (Notification.permission !== "granted") return null;
+  const delaysMs = [0, 4000, 12000, 30000];
+  for (const delay of delaysMs) {
+    if (delay > 0) {
+      await new Promise((resolve) => window.setTimeout(resolve, delay));
+      if (pushPreference(options.scope) === "off") return null;
+    }
+    try {
+      const publicKey = await options.getPublicKey();
+      const sub = await ensurePushSubscription(publicKey);
+      if (!sub) return null;
+      await options.save(sub);
+      return sub;
+    } catch {
+      // Erro temporário (loja acordando, rede): tenta de novo.
+    }
+  }
+  return null;
 }

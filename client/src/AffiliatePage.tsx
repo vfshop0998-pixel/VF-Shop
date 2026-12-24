@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
@@ -44,8 +44,8 @@ import type { Actions } from "../../server/src/actions";
 import { InstallAppButton, Logo, fmtBRL, resolveMedia } from "./lib";
 import { useLocale } from "./i18n";
 import {
+  autoRepairPushSubscription,
   currentPushSubscription,
-  ensurePushSubscription,
   isIOS,
   isStandaloneApp,
   notificationPermission,
@@ -54,7 +54,6 @@ import {
   pushSupported,
   setPushPreference,
   subscribeToPush,
-  unsubscribeFromPush,
 } from "./pwa";
 import { validateAdPixels, type AdPixels } from "./pixels";
 import {
@@ -1785,53 +1784,56 @@ function AffiliatePushPanel({ code }: { code: string }) {
   const [deviceEndpoint, setDeviceEndpoint] = useState("");
   const scope = `affiliate-${code}`;
   const [pref, setPref] = useState(() => pushPreference(scope));
-  const autoTried = useRef(false);
   const status = useQuery({
     queryKey: ["affiliate-push-status", code, deviceEndpoint],
     queryFn: () => api.getAffiliatePushStatus({ code, endpoint: deviceEndpoint }),
   });
   // Automático depois da primeira permissão, igual ao Admin: reinscreve
-  // e regrava sozinho a cada abertura/atualização, salvo se desativou.
-  useEffect(() => {
-    if (autoTried.current) return;
-    autoTried.current = true;
-    let alive = true;
-    (async () => {
-      try {
-        if (pushPreference(scope) === "off") {
-          if (alive) setThisDevice(false);
-          return;
-        }
-        if (notificationPermission() !== "granted") {
-          const sub = await currentPushSubscription().catch(() => null);
-          if (!alive) return;
-          setDeviceEndpoint(sub?.endpoint ?? "");
-          if (!sub) setThisDevice(false);
-          return;
-        }
-        const { publicKey } = await api.getAffiliatePushStatus({ code, endpoint: "" });
-        const sub = await ensurePushSubscription(publicKey);
-        if (!sub) {
-          if (alive) setThisDevice(false);
-          return;
-        }
+  // e regrava sozinho, com novas tentativas se a loja estiver
+  // acordando, e confere de novo ao voltar para a tela/recuperar rede.
+  const repair = async (): Promise<boolean> => {
+    if (pushPreference(scope) === "off") {
+      setThisDevice(false);
+      return false;
+    }
+    if (notificationPermission() !== "granted") {
+      const sub = await currentPushSubscription().catch(() => null);
+      setDeviceEndpoint(sub?.endpoint ?? "");
+      if (!sub) setThisDevice(false);
+      return false;
+    }
+    const sub = await autoRepairPushSubscription({
+      scope,
+      getPublicKey: async () =>
+        (await api.getAffiliatePushStatus({ code, endpoint: "" })).publicKey,
+      save: async (saved) => {
         await api.subscribeAffiliatePush({
           code,
-          endpoint: sub.endpoint,
-          p256dh: sub.p256dh,
-          auth: sub.auth,
+          endpoint: saved.endpoint,
+          p256dh: saved.p256dh,
+          auth: saved.auth,
           userAgent: navigator.userAgent,
         });
-        if (!alive) return;
-        setDeviceEndpoint(sub.endpoint);
-        setThisDevice(true);
-        queryClient.invalidateQueries({ queryKey: ["affiliate-push-status", code] });
-      } catch {
-        if (alive) setThisDevice((v) => v ?? false);
-      }
-    })();
+      },
+    });
+    if (!sub) return false;
+    setDeviceEndpoint(sub.endpoint);
+    setThisDevice(true);
+    queryClient.invalidateQueries({ queryKey: ["affiliate-push-status", code] });
+    return true;
+  };
+  useEffect(() => {
+    void repair();
+    const recheck = () => {
+      if (document.visibilityState === "visible") void repair();
+    };
+    document.addEventListener("visibilitychange", recheck);
+    window.addEventListener("focus", recheck);
+    window.addEventListener("online", recheck);
     return () => {
-      alive = false;
+      document.removeEventListener("visibilitychange", recheck);
+      window.removeEventListener("focus", recheck);
+      window.removeEventListener("online", recheck);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [code]);
@@ -1867,7 +1869,7 @@ function AffiliatePushPanel({ code }: { code: string }) {
     setPushPreference(scope, "off");
     setPref("off");
     try {
-      const endpoint = await unsubscribeFromPush();
+      const endpoint = (await currentPushSubscription().catch(() => null))?.endpoint;
       if (endpoint) await api.unsubscribeAffiliatePush({ code, endpoint });
       setDeviceEndpoint("");
       setThisDevice(false);
@@ -1888,6 +1890,7 @@ function AffiliatePushPanel({ code }: { code: string }) {
     setBusy(true); setMsg(""); setError("");
     try {
       const heard = await playCashRegisterSound({ force: true, suppressPushMs: 10000 });
+      await repair().catch(() => false);
       const r = await api.sendAffiliateTestPush({ code });
       setMsg(r.sent > 0
         ? `Teste enviado para ${r.sent} aparelho(s). ${heard ? "Som da caixa tocado neste aparelho." : "Notificação enviada, mas o som foi bloqueado neste aparelho: toque em Ouvir som da caixa."}`
