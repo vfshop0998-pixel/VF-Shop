@@ -15438,6 +15438,18 @@ export const Actions = {
       locale: z.enum(["pt", "en", "es"]).default("pt"),
       market: z.enum(["br", "intl"]).default("br"),
       currency: z.enum(["BRL", "USD", "EUR"]).default("BRL"),
+      // Origem da sessão (UTM/campanha) capturada na visita, para o
+      // Dashboard mostrar de onde saiu o cadastro antes do checkout.
+      attribution: z.object({
+        utmSource: z.string().max(200).default(""),
+        utmMedium: z.string().max(200).default(""),
+        utmCampaign: z.string().max(200).default(""),
+        utmContent: z.string().max(200).default(""),
+        utmTerm: z.string().max(200).default(""),
+        referrer: z.string().max(500).default(""),
+        landingPage: z.string().max(300).default(""),
+        clickId: z.string().max(200).default(""),
+      }).default({ utmSource: "", utmMedium: "", utmCampaign: "", utmContent: "", utmTerm: "", referrer: "", landingPage: "", clickId: "" }),
     }),
     response: z.object({
       ok: z.literal(true),
@@ -15473,10 +15485,18 @@ export const Actions = {
       const found = existing.find(
         (l) => l.email.trim().toLowerCase() === email,
       );
+      const attr = args.attribution;
+      const origin = {
+        couponCode: SIGNUP_COUPON_CODE,
+        utmSource: attr.utmSource.trim(), utmMedium: attr.utmMedium.trim(),
+        utmCampaign: attr.utmCampaign.trim(), utmContent: attr.utmContent.trim(),
+        utmTerm: attr.utmTerm.trim(), referrer: attr.referrer.trim(),
+        landingPage: attr.landingPage.trim(), clickId: attr.clickId.trim(),
+      };
       if (found) {
         await db
           .update(schema.couponLeads)
-          .set({ name: args.name.trim(), whatsapp: digits || found.whatsapp, affiliateCode: leadAffiliate || found.affiliateCode, contactConsent: args.contactConsent ? 1 : found.contactConsent, locale: args.locale, market: args.market, currency: args.currency })
+          .set({ name: args.name.trim(), whatsapp: digits || found.whatsapp, affiliateCode: leadAffiliate || found.affiliateCode, contactConsent: args.contactConsent ? 1 : found.contactConsent, locale: args.locale, market: args.market, currency: args.currency, ...origin, updatedAt: new Date() })
           .where(eq(schema.couponLeads.id, found.id));
       } else {
         await db.insert(schema.couponLeads).values({
@@ -15486,6 +15506,7 @@ export const Actions = {
           affiliateCode: leadAffiliate,
           contactConsent: args.contactConsent ? 1 : 0,
           locale: args.locale, market: args.market, currency: args.currency,
+          ...origin,
         });
       }
       ctx.invalidateQueries();
@@ -15838,6 +15859,13 @@ export const Actions = {
         couponDiscountCents: z.number(),
         leadsPeriod: z.number(),
         leadsTotal: z.number(),
+        signupSessions: z.array(z.object({
+          id: z.number(), name: z.string(), email: z.string(), whatsapp: z.string(),
+          contactConsent: z.boolean(), couponCode: z.string(), affiliateCode: z.string(),
+          market: z.string(), locale: z.string(), currency: z.string(),
+          sourceLabel: z.string(), sourceDetail: z.string(), landingPage: z.string(),
+          createdAt: z.string(), updatedAt: z.string(), hasOrder: z.boolean(), hasPaidOrder: z.boolean(),
+        })),
         pushDevices: z.number(),
         topProducts: z.array(z.object({ slug: z.string(), title: z.string(), quantity: z.number(), ordersCount: z.number(), revenueCents: z.number() })),
         topClicked: z.array(z.object({ slug: z.string(), title: z.string(), clicks: z.number() })),
@@ -15975,12 +16003,14 @@ export const Actions = {
         catMap.set(slug, cur);
       }
       const leadRows = await db.select().from(schema.couponLeads);
-      const leadsPeriod = leadRows.filter((l) => {
-        const day = dayKeySP(l.createdAt);
+      const leadWhen = (l: (typeof leadRows)[number]) => l.updatedAt ?? l.createdAt;
+      const leadsInRange = leadRows.filter((l) => {
+        const day = dayKeySP(leadWhen(l));
         if (from && day < from) return false;
         if (to && day > to) return false;
         return true;
-      }).length;
+      });
+      const leadsPeriod = leadsInRange.length;
       const pushRows = await db.select().from(schema.pushSubscriptions);
       const clickRows = await db.select().from(schema.productClicks);
       const commissionPending = rows
@@ -16071,6 +16101,28 @@ export const Actions = {
           couponDiscountCents: inRange.reduce((a, o) => a + o.discountCents, 0),
           leadsPeriod,
           leadsTotal: leadRows.length,
+          signupSessions: [...leadsInRange]
+            .sort((a, b) => new Date(leadWhen(b)).getTime() - new Date(leadWhen(a)).getTime())
+            .slice(0, 100)
+            .map((l) => {
+              const mine = rows.filter((o) => o.email.trim().toLowerCase() === l.email.trim().toLowerCase());
+              let sourceLabel = "Direto / sem origem registrada";
+              let sourceDetail = "";
+              if (l.affiliateCode) { sourceLabel = `Afiliado ${affByCode.get(l.affiliateCode)?.name ?? l.affiliateCode}`; sourceDetail = l.affiliateCode; }
+              else if (l.utmSource || l.utmCampaign) { sourceLabel = l.utmSource || "Campanha"; sourceDetail = [l.utmMedium, l.utmCampaign, l.utmContent].filter(Boolean).join(" · "); }
+              else if (l.clickId) { sourceLabel = "Anúncio (clique registrado)"; sourceDetail = "Sem UTM no link"; }
+              else if (l.referrer) { try { sourceLabel = new URL(l.referrer).hostname.replace(/^www\./, ""); sourceDetail = "Site de origem"; } catch { sourceLabel = "Site de origem"; } }
+              return {
+                id: l.id, name: l.name, email: l.email, whatsapp: l.whatsapp,
+                contactConsent: l.contactConsent === 1, couponCode: l.couponCode || SIGNUP_COUPON_CODE,
+                affiliateCode: l.affiliateCode, market: l.market, locale: l.locale, currency: l.currency,
+                sourceLabel, sourceDetail, landingPage: l.landingPage,
+                createdAt: new Date(l.createdAt).toISOString(),
+                updatedAt: new Date(leadWhen(l)).toISOString(),
+                hasOrder: mine.length > 0,
+                hasPaidOrder: mine.some((o) => o.paymentStatus === "aprovado"),
+              };
+            }),
           pushDevices: pushRows.length,
           topProducts: [...prodMap.values()].sort((a, b) => b.quantity - a.quantity || b.revenueCents - a.revenueCents).slice(0, 10),
           topClicked: clickRows

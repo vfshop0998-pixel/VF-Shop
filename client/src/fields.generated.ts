@@ -2578,6 +2578,40 @@ export const FIELDS = {
     },
     "currency": {
       "name": "currency"
+    },
+    "attribution": {
+      "utmSource": {
+        "name": "utmSource",
+        "maxLength": 200
+      },
+      "utmMedium": {
+        "name": "utmMedium",
+        "maxLength": 200
+      },
+      "utmCampaign": {
+        "name": "utmCampaign",
+        "maxLength": 200
+      },
+      "utmContent": {
+        "name": "utmContent",
+        "maxLength": 200
+      },
+      "utmTerm": {
+        "name": "utmTerm",
+        "maxLength": 200
+      },
+      "referrer": {
+        "name": "referrer",
+        "maxLength": 500
+      },
+      "landingPage": {
+        "name": "landingPage",
+        "maxLength": 300
+      },
+      "clickId": {
+        "name": "clickId",
+        "maxLength": 200
+      }
     }
   },
   "submitSupportMessage": {

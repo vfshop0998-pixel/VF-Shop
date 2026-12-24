@@ -457,6 +457,17 @@ CREATE TABLE IF NOT EXISTS store_visits (
   landing_page text NOT NULL DEFAULT '',
   created_at timestamptz NOT NULL DEFAULT now()
 );
+-- Sessões de pré-cadastro/cupom antes do checkout (2026-12-24)
+ALTER TABLE coupon_leads ADD COLUMN IF NOT EXISTS coupon_code text NOT NULL DEFAULT 'VF15';
+ALTER TABLE coupon_leads ADD COLUMN IF NOT EXISTS utm_source text NOT NULL DEFAULT '';
+ALTER TABLE coupon_leads ADD COLUMN IF NOT EXISTS utm_medium text NOT NULL DEFAULT '';
+ALTER TABLE coupon_leads ADD COLUMN IF NOT EXISTS utm_campaign text NOT NULL DEFAULT '';
+ALTER TABLE coupon_leads ADD COLUMN IF NOT EXISTS utm_content text NOT NULL DEFAULT '';
+ALTER TABLE coupon_leads ADD COLUMN IF NOT EXISTS utm_term text NOT NULL DEFAULT '';
+ALTER TABLE coupon_leads ADD COLUMN IF NOT EXISTS referrer text NOT NULL DEFAULT '';
+ALTER TABLE coupon_leads ADD COLUMN IF NOT EXISTS landing_page text NOT NULL DEFAULT '';
+ALTER TABLE coupon_leads ADD COLUMN IF NOT EXISTS click_id text NOT NULL DEFAULT '';
+ALTER TABLE coupon_leads ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now();
 `;
 
 export const PG_TABLES = [

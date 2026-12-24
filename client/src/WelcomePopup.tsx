@@ -4,6 +4,7 @@ import { Check, Copy, Gift, X } from "lucide-react";
 import { api } from "./api";
 import { translate, useLocale, type Locale } from "./i18n";
 import { isStandaloneApp } from "./pwa";
+import { readAttribution } from "./attribution";
 import {
   clearCookieConsent,
   getCookieConsent,
@@ -285,6 +286,7 @@ export function WelcomePopup({
         name: name.trim(), email: email.trim(), whatsapp: isIntl ? "" : whatsapp.trim(),
         affiliateCode: (() => { try { return localStorage.getItem("vf-ref") ?? ""; } catch { return ""; } })(),
         contactConsent, locale, market, currency,
+        attribution: readAttribution(),
       }),
     onSuccess: (r) => {
       trackLead(pixels);

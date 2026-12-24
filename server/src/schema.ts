@@ -415,7 +415,22 @@ export const couponLeads = pgTable("coupon_leads", {
   locale: text("locale").notNull().default("pt"),
   market: text("market").notNull().default("br"),
   currency: text("currency").notNull().default("BRL"),
+  // Sessão de pré-cadastro/cupom antes do checkout (2026-12-24):
+  // cupom entregue e origem da visita, para o dono ver no Dashboard
+  // quem se cadastrou e de onde veio, antes de qualquer pedido.
+  couponCode: text("coupon_code").notNull().default("VF15"),
+  utmSource: text("utm_source").notNull().default(""),
+  utmMedium: text("utm_medium").notNull().default(""),
+  utmCampaign: text("utm_campaign").notNull().default(""),
+  utmContent: text("utm_content").notNull().default(""),
+  utmTerm: text("utm_term").notNull().default(""),
+  referrer: text("referrer").notNull().default(""),
+  landingPage: text("landing_page").notNull().default(""),
+  clickId: text("click_id").notNull().default(""),
   createdAt: timestamp("created_at", { mode: "date", withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  updatedAt: timestamp("updated_at", { mode: "date", withTimezone: true })
     .notNull()
     .defaultNow(),
 });

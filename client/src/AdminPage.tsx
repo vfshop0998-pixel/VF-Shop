@@ -3273,6 +3273,41 @@ function DashboardPanel({ pin, onNavigate }: { pin: string; onNavigate: (tab: Ad
       )}
 
       {m && (
+        <section className={sectionCls}>
+          <h2 className={h2Cls}>Cadastros e cupons antes do checkout</h2>
+          <p className="mt-1 text-sm text-[var(--dim)]">
+            Quem se cadastrou no pré-cadastro e pegou o cupom, mesmo sem comprar. Dados só aqui no Admin, atrás do PIN. Só chame no WhatsApp/e-mail para oferta quem marcou consentimento de contato.
+          </p>
+          {m.signupSessions.length === 0 ? (
+            <p className="mt-3 rounded-xl bg-[var(--space-surface-alt)] px-4 py-3 text-sm text-[var(--dim)]">Nenhum cadastro com cupom neste período ainda. Assim que alguém se cadastrar, nome, contato, cupom, origem e horário aparecem aqui antes do checkout.</p>
+          ) : (
+            <ul className="mt-3 divide-y divide-[var(--border)]">
+              {m.signupSessions.map((l) => (
+                <li key={l.id} className="py-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-display font-black">{l.name}</span>
+                    <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-800">Cupom {l.couponCode}</span>
+                    <span className="rounded-full bg-[var(--space-surface-alt)] px-2.5 py-1 text-xs font-bold">{l.hasPaidOrder ? "Já comprou" : l.hasOrder ? "Gerou pedido" : "Ainda não comprou"}</span>
+                    <span className="ml-auto text-xs text-[var(--dim)]">{fmtDateTime(l.updatedAt)}</span>
+                  </div>
+                  <p className="mt-1 break-all text-sm font-semibold">{l.email}{l.whatsapp ? ` · WhatsApp ${l.whatsapp}` : ""}</p>
+                  <p className="mt-0.5 text-xs text-[var(--dim)]">
+                    Origem: {l.sourceLabel}{l.sourceDetail ? ` · ${l.sourceDetail}` : ""}
+                    {l.landingPage ? ` · Entrou em ${l.landingPage}` : ""}
+                    {" · "}{l.market === "intl" ? "Fora do Brasil" : "Brasil"}
+                    {" · "}{l.contactConsent ? "Consentiu contato" : "Sem consentimento de contato"}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
+          {m.leadsPeriod > m.signupSessions.length && (
+            <p className="mt-2 text-xs text-[var(--dim)]">Mostrando os {m.signupSessions.length} cadastros mais recentes de {m.leadsPeriod} no período.</p>
+          )}
+        </section>
+      )}
+
+      {m && (
         <div className="grid gap-4 lg:grid-cols-2">
           <section className={sectionCls}>
             <h2 className={h2Cls}>De onde estão saindo os pedidos</h2>
