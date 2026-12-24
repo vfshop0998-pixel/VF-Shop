@@ -37,6 +37,7 @@ KitSelector,
 brushIntlIncludedCents,
 } from "./lib";
 import { useLocale } from "./i18n";
+import { readAttribution } from "./attribution";
 import { takeWelcomeCoupon } from "./WelcomePopup";
 import { clearBagDraft, readBagDraft } from "./draft";
 import { trackFunnelEvent, useAllAdPixels, useCookieConsentAccepted } from "./pixels";
@@ -1124,6 +1125,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
         cardPayments,
         customerIp,
         contactConsent,
+        attribution: readAttribution(),
       }),
     onSuccess: (r) => {
       draftClearedRef.current = true;

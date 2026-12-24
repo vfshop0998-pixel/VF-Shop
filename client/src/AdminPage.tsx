@@ -3191,7 +3191,7 @@ function DashboardPanel({ pin, onNavigate }: { pin: string; onNavigate: (tab: Ad
     <div className="space-y-4">
       <section className={sectionCls}>
         <h2 className={`${h2Cls} flex items-center gap-2`}>
-          <BarChart3 size={20} className="text-[var(--accent)]" /> Painel de controle da VF Shop
+          <BarChart3 size={20} className="text-[var(--accent)]" /> Dashboard da VF Shop
         </h2>
         <p className="mt-1 text-sm text-[var(--dim)]">
           Todas as métricas da loja num lugar só, com número real do banco. Receita confirmada é só pagamento aprovado; pedido aguardando pagamento aparece separado.
@@ -3237,6 +3237,8 @@ function DashboardPanel({ pin, onNavigate }: { pin: string; onNavigate: (tab: Ad
               { icon: PiggyBank, label: "Comissão já paga", value: fmtBRL(m.commissionPaidCents) },
               { icon: MousePointerClick, label: "Cliques em links de afiliado", value: String(m.affiliateClicks) },
               { icon: PackageCheck, label: "Produtos publicados / afiliados", value: `${m.productsPublished} / ${m.affiliatesTotal}` },
+              { icon: PackagePlus, label: "Pedidos no período (todos)", value: String(m.ordersTotal) },
+              { icon: Users, label: "Sessões / visitas na loja", value: String(m.sessions), subvalue: m.sessions ? `Conversão ${String(m.conversionPercent).replace(".", ",")}%` : "Contando a partir de agora" },
             ].map((c) => (
               <div key={c.label} className="rounded-xl bg-[var(--space-surface-alt)] p-4 text-center">
                 <c.icon size={22} className="mx-auto text-[var(--accent)]" />
@@ -3253,6 +3255,92 @@ function DashboardPanel({ pin, onNavigate }: { pin: string; onNavigate: (tab: Ad
           </p>
         )}
       </section>
+
+      {m && (
+        <section className={sectionCls}>
+          <h2 className={h2Cls}>Resumo rápido</h2>
+          <div className="mt-3 grid grid-cols-3 gap-2">
+            {m.summary.map((x) => (
+              <div key={x.label} className="rounded-xl bg-[var(--space-surface-alt)] p-3 text-center">
+                <p className="text-xs font-bold text-[var(--dim)]">{x.label}</p>
+                <p className="font-display mt-1 text-base font-black leading-tight sm:text-lg">{fmtBRL(x.revenueCents)}</p>
+                <p className="mt-1 text-xs text-[var(--dim)]">{x.confirmedCount} venda(s) paga(s) · {x.ordersCount} pedido(s)</p>
+              </div>
+            ))}
+          </div>
+          <p className="mt-2 text-xs text-[var(--dim)]">Receita só de pagamento aprovado. Sessões e conversão começaram a contar nesta versão; pedido antigo sem UTM aparece como sem origem registrada.</p>
+        </section>
+      )}
+
+      {m && (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <section className={sectionCls}>
+            <h2 className={h2Cls}>De onde estão saindo os pedidos</h2>
+            {m.sources.length === 0 ? <p className="mt-2 text-sm text-[var(--dim)]">Nenhum pedido no período.</p> : (
+              <ul className="mt-3 divide-y divide-[var(--border)]">
+                {m.sources.map((x) => (
+                  <li key={`${x.label}-${x.detail}`} className="py-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="min-w-0 truncate font-semibold">{x.label}</span>
+                      <span className="shrink-0 font-display font-black">{x.ordersCount} pedido(s)</span>
+                    </div>
+                    <p className="mt-0.5 text-xs text-[var(--dim)]">{x.detail ? `${x.detail} · ` : ""}{x.confirmedCount} pago(s) · {fmtBRL(x.revenueCents)}</p>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <h3 className="font-display mt-5 font-extrabold">Sessões por origem</h3>
+            {m.visitSources.length === 0 ? <p className="mt-2 text-sm text-[var(--dim)]">Nenhuma sessão contada ainda nesta versão.</p> : (
+              <ul className="mt-2 divide-y divide-[var(--border)]">
+                {m.visitSources.map((x) => (
+                  <li key={x.label} className="flex items-center justify-between gap-2 py-2.5">
+                    <span className="min-w-0 truncate font-semibold">{x.label}</span>
+                    <span className="shrink-0 font-display font-black">{x.sessions}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+          <section className={sectionCls}>
+            <h2 className={h2Cls}>Pedidos por cidade/estado</h2>
+            {m.cities.length === 0 ? <p className="mt-2 text-sm text-[var(--dim)]">Nenhum pedido no período.</p> : (
+              <ul className="mt-3 divide-y divide-[var(--border)]">
+                {m.cities.map((x) => (
+                  <li key={x.label} className="flex items-center justify-between gap-2 py-2.5">
+                    <span className="min-w-0 truncate font-semibold">{x.label}</span>
+                    <span className="shrink-0 text-sm text-[var(--dim)]">{x.confirmedCount} pago(s)</span>
+                    <span className="shrink-0 font-display font-black">{x.ordersCount}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </div>
+      )}
+
+      {dash.data && dash.data.orders.length > 0 && (
+        <section className={sectionCls}>
+          <h2 className={h2Cls}>Pedidos recentes</h2>
+          <ul className="mt-3 divide-y divide-[var(--border)]">
+            {dash.data.orders.slice(0, 10).map((o) => (
+              <li key={o.id} className="py-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-display font-black">{o.code}</span>
+                  <span className="rounded-full bg-[var(--space-surface-alt)] px-2.5 py-1 text-xs font-bold">{STATUS_LABELS[o.status] ?? o.status}</span>
+                  <span className="text-xs text-[var(--dim)]">{fmtDateTime(o.createdAt)}</span>
+                  <span className="ml-auto font-display font-black">{fmtBRL(o.totalCents)}</span>
+                </div>
+                <p className="mt-1 truncate text-sm font-semibold">{o.productTitle} × {o.quantity}</p>
+                <p className="mt-0.5 text-xs text-[var(--dim)]">
+                  {o.city}/{o.uf} · {PAY_LABELS[o.paymentMethod] ?? o.paymentMethod} · {o.paymentStatus === "aprovado" ? "Pago" : "Aguardando pagamento"}
+                  {" · "}{o.affiliateCode ? `Afiliado ${o.affiliateCode}` : o.utmSource || o.utmCampaign ? [o.utmSource, o.utmMedium, o.utmCampaign].filter(Boolean).join(" · ") : o.referrer ? o.referrer : "Sem origem registrada"}
+                </p>
+              </li>
+            ))}
+          </ul>
+          <button type="button" onClick={() => onNavigate("orders")} className="mt-3 min-h-11 rounded-full bg-[var(--accent)] px-5 font-display text-sm font-extrabold text-white">Ver todos os pedidos</button>
+        </section>
+      )}
 
       {warnings.length > 0 && (
         <section className={sectionCls}>
@@ -6008,7 +6096,7 @@ export function AdminPage() {
         <nav className="mx-auto flex max-w-5xl flex-wrap items-center gap-1.5 px-4 pb-3" aria-label={t("admin.navAria")}>
           {(
             [
-              { id: "dashboard", label: "Painel de controle" },
+              { id: "dashboard", label: "Dashboard" },
               { id: "whatsapp", label: "WhatsApp" },
               { id: "assistant", label: "Assistente" },
               { id: "pages", label: "Páginas editáveis" },

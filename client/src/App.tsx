@@ -14,6 +14,7 @@ import { ProductPage } from "./ProductPage";
 import { LocaleProvider, translateAuto } from "./i18n";
 import { trackPageView, type AdPixels } from "./pixels";
 import { AppInstallCoupon, CookieBanner, WelcomePopup } from "./WelcomePopup";
+import { captureAttribution } from "./attribution";
 import { hydrateBagSession, isPublicDraftRoute, resumeRoute, saveNavDraft, savedScroll } from "./draft";
 
 /**
@@ -144,6 +145,23 @@ export function App() {
   const route = useHashRoute();
   useEffect(() => {
     captureAffiliateRef(route);
+    const attr = captureAttribution();
+    // Sessão da loja para o Dashboard: uma por sessão do navegador,
+    // nunca no Admin/afiliado. Só origem, sem dado pessoal.
+    if (!route.startsWith("#/admin") && !route.startsWith("#/afiliado")) {
+      try {
+        if (!sessionStorage.getItem("vf-visit-counted")) {
+          sessionStorage.setItem("vf-visit-counted", "1");
+          void api.trackVisit({
+            utmSource: attr.utmSource,
+            utmMedium: attr.utmMedium,
+            utmCampaign: attr.utmCampaign,
+            referrer: attr.referrer,
+            landingPage: attr.landingPage,
+          }).catch(() => undefined);
+        }
+      } catch { /* best-effort */ }
+    }
   }, [route]);
   const store = useQuery({
     queryKey: ["store"],

@@ -440,6 +440,23 @@ CREATE TABLE IF NOT EXISTS assisted_checkout_links (
   expires_at timestamptz NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS utm_source text NOT NULL DEFAULT '';
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS utm_medium text NOT NULL DEFAULT '';
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS utm_campaign text NOT NULL DEFAULT '';
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS utm_content text NOT NULL DEFAULT '';
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS utm_term text NOT NULL DEFAULT '';
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS referrer text NOT NULL DEFAULT '';
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS landing_page text NOT NULL DEFAULT '';
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS click_id text NOT NULL DEFAULT '';
+CREATE TABLE IF NOT EXISTS store_visits (
+  id serial PRIMARY KEY,
+  utm_source text NOT NULL DEFAULT '',
+  utm_medium text NOT NULL DEFAULT '',
+  utm_campaign text NOT NULL DEFAULT '',
+  referrer text NOT NULL DEFAULT '',
+  landing_page text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now()
+);
 `;
 
 export const PG_TABLES = [
@@ -461,5 +478,6 @@ export const PG_TABLES = [
   "email_remarketing_log",
   "email_unsubscribes",
   "support_messages",
+  "store_visits",
 ] as const;
 

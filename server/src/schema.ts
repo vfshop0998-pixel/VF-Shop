@@ -495,6 +495,17 @@ export const orders = pgTable("orders", {
   locale: text("locale").notNull().default("pt"),
   currency: text("currency").notNull().default("BRL"),
   paymentInfo: text("payment_info").notNull().default(""),
+  // Origem do pedido (Dashboard): UTMs/referrer/clique capturados na
+  // visita e enviados no checkout. Vazio = sem origem registrada
+  // (pedidos antigos ou acesso direto) — nunca inventado.
+  utmSource: text("utm_source").notNull().default(""),
+  utmMedium: text("utm_medium").notNull().default(""),
+  utmCampaign: text("utm_campaign").notNull().default(""),
+  utmContent: text("utm_content").notNull().default(""),
+  utmTerm: text("utm_term").notNull().default(""),
+  referrer: text("referrer").notNull().default(""),
+  landingPage: text("landing_page").notNull().default(""),
+  clickId: text("click_id").notNull().default(""),
   status: text("status").notNull().default("confirmado"),
   trackingCode: text("tracking_code").notNull().default(""),
   stageTimestamps: text("stage_timestamps").notNull().default("{}"),
@@ -586,5 +597,18 @@ export const assistedCheckoutLinks = pgTable("assisted_checkout_links", {
   quantity: integer("quantity").notNull().default(1),
   couponCode: text("coupon_code").notNull().default(""),
   expiresAt: timestamp("expires_at", { mode: "date", withTimezone: true }).notNull(),
+  createdAt: timestamp("created_at", { mode: "date", withTimezone: true }).notNull().defaultNow(),
+});
+
+// Sessões/visitas da loja (Dashboard): uma linha por sessão do
+// navegador, só origem e página de entrada — sem dado pessoal, sem
+// IP, sem fingerprint. Começa a contar da publicação desta versão.
+export const storeVisits = pgTable("store_visits", {
+  id: serial("id").primaryKey(),
+  utmSource: text("utm_source").notNull().default(""),
+  utmMedium: text("utm_medium").notNull().default(""),
+  utmCampaign: text("utm_campaign").notNull().default(""),
+  referrer: text("referrer").notNull().default(""),
+  landingPage: text("landing_page").notNull().default(""),
   createdAt: timestamp("created_at", { mode: "date", withTimezone: true }).notNull().defaultNow(),
 });

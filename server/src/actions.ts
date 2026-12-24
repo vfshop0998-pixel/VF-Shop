@@ -2901,6 +2901,12 @@ const orderShape = z.object({
   paymentMethod: z.string(),
   paymentStatus: z.string(),
   paymentInfo: z.string(),
+  utmSource: z.string(),
+  utmMedium: z.string(),
+  utmCampaign: z.string(),
+  utmContent: z.string(),
+  referrer: z.string(),
+  landingPage: z.string(),
   affiliateCode: z.string(),
   market: z.string(),
   locale: z.string(),
@@ -2955,6 +2961,12 @@ function toOrder(row: OrderRow): z.infer<typeof orderShape> {
     paymentMethod: row.paymentMethod,
     paymentStatus: row.paymentStatus,
     paymentInfo: row.paymentInfo,
+    utmSource: row.utmSource ?? "",
+    utmMedium: row.utmMedium ?? "",
+    utmCampaign: row.utmCampaign ?? "",
+    utmContent: row.utmContent ?? "",
+    referrer: row.referrer ?? "",
+    landingPage: row.landingPage ?? "",
     affiliateCode: row.affiliateCode,
     market: row.market ?? "br",
     locale: row.locale ?? "pt",
@@ -10631,6 +10643,19 @@ export const Actions = {
       // Consentimento opcional de contato comercial (loja/afiliado)
       // sobre pedido/oferta. Não trava a compra se desmarcado.
       contactConsent: z.boolean().default(false),
+      // Origem do tráfego capturada na visita (Dashboard). Opcional:
+      // checkout antigo/sem captura manda vazio e o pedido fica
+      // "sem origem registrada".
+      attribution: z.object({
+        utmSource: z.string().max(200).default(""),
+        utmMedium: z.string().max(200).default(""),
+        utmCampaign: z.string().max(200).default(""),
+        utmContent: z.string().max(200).default(""),
+        utmTerm: z.string().max(200).default(""),
+        referrer: z.string().max(500).default(""),
+        landingPage: z.string().max(300).default(""),
+        clickId: z.string().max(200).default(""),
+      }).optional(),
     }),
     response: z.object({ order: orderShape }),
     async handler(ctx, args) {
@@ -11409,6 +11434,14 @@ export const Actions = {
           paymentInfo,
           affiliateCode: affiliateUsed,
           contactConsent: args.contactConsent ? 1 : 0,
+          utmSource: args.attribution?.utmSource.trim() ?? "",
+          utmMedium: args.attribution?.utmMedium.trim() ?? "",
+          utmCampaign: args.attribution?.utmCampaign.trim() ?? "",
+          utmContent: args.attribution?.utmContent.trim() ?? "",
+          utmTerm: args.attribution?.utmTerm.trim() ?? "",
+          referrer: args.attribution?.referrer.trim() ?? "",
+          landingPage: args.attribution?.landingPage.trim() ?? "",
+          clickId: args.attribution?.clickId.trim() ?? "",
           market,
           locale: orderLocale,
           currency: orderCurrency,
@@ -15727,6 +15760,30 @@ export const Actions = {
     },
   }),
 
+  trackVisit: defineAction({
+    description:
+      "Counts one store session for the Admin dashboard (origin + landing page only, no personal data). Called once per browser session.",
+    request: z.object({
+      utmSource: z.string().max(200).default(""),
+      utmMedium: z.string().max(200).default(""),
+      utmCampaign: z.string().max(200).default(""),
+      referrer: z.string().max(500).default(""),
+      landingPage: z.string().max(300).default(""),
+    }),
+    response: z.object({ ok: z.literal(true) }),
+    handler: async (ctx, args): Promise<{ ok: true }> => {
+      const db = ctx.db<typeof schema>();
+      await db.insert(schema.storeVisits).values({
+        utmSource: args.utmSource.trim(),
+        utmMedium: args.utmMedium.trim(),
+        utmCampaign: args.utmCampaign.trim(),
+        referrer: args.referrer.trim(),
+        landingPage: args.landingPage.trim(),
+      });
+      return { ok: true as const };
+    },
+  }),
+
   getDashboard: defineAction({
     description:
       "Admin earnings dashboard: revenue, orders, items, average ticket and affiliate commissions for a date range (from/to as YYYY-MM-DD in America/Sao_Paulo; empty = all time), with a per-day breakdown and the orders in range (PIN required).",
@@ -15791,6 +15848,13 @@ export const Actions = {
         affiliatesTotal: z.number(),
         affiliatesPending: z.number(),
         productsPublished: z.number(),
+        sessions: z.number(),
+        conversionPercent: z.number(),
+        ordersTotal: z.number(),
+        summary: z.array(z.object({ label: z.string(), revenueCents: z.number(), ordersCount: z.number(), confirmedCount: z.number() })),
+        sources: z.array(z.object({ label: z.string(), detail: z.string(), ordersCount: z.number(), confirmedCount: z.number(), revenueCents: z.number() })),
+        cities: z.array(z.object({ label: z.string(), ordersCount: z.number(), confirmedCount: z.number(), revenueCents: z.number() })),
+        visitSources: z.array(z.object({ label: z.string(), sessions: z.number() })),
         config: z.object({
           mpConfigured: z.boolean(),
           mpTokenKind: z.enum(["none", "test", "access", "public_key", "unknown"]),
@@ -15922,6 +15986,51 @@ export const Actions = {
       const commissionPending = rows
         .filter((o) => o.affiliateCode && o.paymentStatus === "aprovado" && o.commissionPaid !== 1)
         .reduce((a, o) => a + commissionOf(o), 0);
+      const visitRows = await db.select().from(schema.storeVisits).orderBy(desc(schema.storeVisits.id)).limit(5000);
+      const visitsInRange = visitRows.filter((v) => {
+        const day = dayKeySP(v.createdAt);
+        if (from && day < from) return false;
+        if (to && day > to) return false;
+        return true;
+      });
+      const sourceLabel = (o: OrderRow): { label: string; detail: string } => {
+        if (o.affiliateCode) return { label: `Afiliado ${affByCode.get(o.affiliateCode)?.name ?? o.affiliateCode}`, detail: o.affiliateCode };
+        if (o.utmSource || o.utmCampaign) return { label: o.utmSource || "Campanha", detail: [o.utmMedium, o.utmCampaign, o.utmContent].filter(Boolean).join(" · ") };
+        if (o.clickId) return { label: "Anúncio (clique registrado)", detail: "Sem UTM no link" };
+        if (o.referrer) { try { return { label: new URL(o.referrer).hostname.replace(/^www\./, ""), detail: "Site de origem" }; } catch { return { label: "Site de origem", detail: "" }; } }
+        return { label: "Sem origem registrada", detail: "Direto ou pedido antigo" };
+      };
+      const srcMap = new Map<string, { label: string; detail: string; ordersCount: number; confirmedCount: number; revenueCents: number }>();
+      for (const o of inRange) {
+        const { label, detail } = sourceLabel(o);
+        const key = `${label}|${detail}`;
+        const cur = srcMap.get(key) ?? { label, detail, ordersCount: 0, confirmedCount: 0, revenueCents: 0 };
+        cur.ordersCount += 1;
+        if (o.paymentStatus === "aprovado") { cur.confirmedCount += 1; cur.revenueCents += o.totalCents; }
+        srcMap.set(key, cur);
+      }
+      const cityMap = new Map<string, { label: string; ordersCount: number; confirmedCount: number; revenueCents: number }>();
+      for (const o of inRange) {
+        const label = `${o.city || "Cidade não informada"}${o.uf ? `/${o.uf}` : ""}`;
+        const cur = cityMap.get(label) ?? { label, ordersCount: 0, confirmedCount: 0, revenueCents: 0 };
+        cur.ordersCount += 1;
+        if (o.paymentStatus === "aprovado") { cur.confirmedCount += 1; cur.revenueCents += o.totalCents; }
+        cityMap.set(label, cur);
+      }
+      const visitSrcMap = new Map<string, number>();
+      for (const v of visitsInRange) {
+        let label = "Direto / sem origem";
+        if (v.utmSource || v.utmCampaign) label = [v.utmSource, v.utmCampaign].filter(Boolean).join(" · ");
+        else if (v.referrer) { try { label = new URL(v.referrer).hostname.replace(/^www\./, ""); } catch { label = "Site de origem"; } }
+        visitSrcMap.set(label, (visitSrcMap.get(label) ?? 0) + 1);
+      }
+      const todayKey = dayKeySP(new Date());
+      const dayOffsetKey = (n: number) => { const d = new Date(`${todayKey}T12:00:00Z`); d.setUTCDate(d.getUTCDate() - n); return d.toISOString().slice(0, 10); };
+      const summaryFor = (label: string, fromDay: string) => {
+        const list = rows.filter((o) => dayKeySP(o.createdAt) >= fromDay);
+        const conf = list.filter((o) => o.paymentStatus === "aprovado");
+        return { label, revenueCents: conf.reduce((a, o) => a + o.totalCents, 0), ordersCount: list.length, confirmedCount: conf.length };
+      };
       const commissionPaidTotal = rows
         .filter((o) => o.affiliateCode && o.paymentStatus === "aprovado" && o.commissionPaid === 1)
         .reduce((a, o) => a + commissionOf(o), 0);
@@ -15975,6 +16084,13 @@ export const Actions = {
           affiliatesTotal: affs.length,
           affiliatesPending: affs.filter((a) => a.approved !== 1).length,
           productsPublished: catalogRows.filter((c) => c.active === 1 && c.priceCents > 0).length + 1,
+          sessions: visitsInRange.length,
+          conversionPercent: visitsInRange.length ? Math.round((confirmed.length / visitsInRange.length) * 1000) / 10 : 0,
+          ordersTotal: inRange.length,
+          summary: [summaryFor("Hoje", todayKey), summaryFor("7 dias", dayOffsetKey(6)), summaryFor("30 dias", dayOffsetKey(29))],
+          sources: [...srcMap.values()].sort((a, b) => b.ordersCount - a.ordersCount).slice(0, 12),
+          cities: [...cityMap.values()].sort((a, b) => b.ordersCount - a.ordersCount).slice(0, 12),
+          visitSources: [...visitSrcMap.entries()].map(([label, sessions]) => ({ label, sessions })).sort((a, b) => b.sessions - a.sessions).slice(0, 12),
           config: {
             mpConfigured: s.mpAccessToken.trim().length > 0,
             mpTokenKind: classifyMpToken(s.mpAccessToken).kind,
