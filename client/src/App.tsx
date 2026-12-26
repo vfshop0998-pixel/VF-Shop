@@ -298,8 +298,11 @@ export function App() {
           cookies — a trava está em pixels.ts (initAdPixels). */}
       {!route.startsWith("#/admin") && store.data ? (
         <>
+          {/* Sem popup VF15 na página da escova (pedido do dono em
+              26/12/2026): quem vem do anúncio não pode ser distraído
+              depois dos cookies. Segue na home e nos demais produtos. */}
           {store.data.settings.showWelcomePopup &&
-            (route === "#/" || route.startsWith("#/escova") || route.startsWith("#/produto/")) && (
+            (route === "#/" || route.startsWith("#/produto/")) && (
               <WelcomePopup
                 pixels={allPixels}
                 percent={store.data.settings.signupCouponPercent ?? 15}

@@ -1052,13 +1052,18 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
     onError: () => setCouponMsg(tr("checkout.couponError")),
   });
 
-  // Cupom do popup de boas-vindas: ao abrir o checkout com o cupom
-  // guardado (localStorage `vf-coupon-apply`), ele é aplicado sozinho.
+  // Cupom automático (pedido do dono em 26/12/2026): o cliente não
+  // precisa digitar. Ao abrir o checkout, aplica sozinho o cupom
+  // guardado do popup (VF15/VFAPP20, quando houver), senão o cupom
+  // já salvo no rascunho, senão o VFSHOP10. Quem tiver outro cupom
+  // pode trocar no campo e tocar em aplicar.
   const couponFromPopup = useRef(false);
   useEffect(() => {
     if (isAppmaxTestCheckout || couponFromPopup.current) return;
-    const code = takeWelcomeCoupon();
-    if (!code) return;
+    const code =
+      takeWelcomeCoupon() ||
+      (sameDraftProduct ? draft?.coupon?.code : "") ||
+      "VFSHOP10";
     couponFromPopup.current = true;
     setCouponInput(code);
     applyCoupon.mutate(code);

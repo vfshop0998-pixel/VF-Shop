@@ -1152,8 +1152,9 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
     <div className="relative min-h-screen pb-24">
       <div ref={topRef} aria-hidden="true" className="absolute left-0 top-0 h-6 w-px" />
       <OfferTopBar settings={settings} intlFreeShipping={includedShippingCents > 0} />
-      {/* Bolinha Stories flutuante (fixed): acompanha a rolagem */}
-      <StoryBubble reviews={reviews} settings={settings} />
+      {/* Bolinha de avaliações removida da galeria (pedido do dono em
+          26/12/2026): cobria parte da foto no celular. As avaliações
+          reais seguem na seção de avaliações da página. */}
       <main className="mx-auto max-w-5xl">
         {/* Gallery + buy box */}
         <div className="grid min-w-0 gap-0 md:grid-cols-2 md:gap-6 md:px-4 md:pt-5">
