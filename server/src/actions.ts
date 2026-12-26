@@ -9970,9 +9970,12 @@ async function ensureBulkProductsSeeded(ctx: Ctx): Promise<void> {
         }
       }
     }
+    if (prevVersion >= 5 && prevVersion < 6) {
+      await db.update(schema.catalogProducts).set({ importedReviews: "[]", rating: "4.6", reviewsCount: 1935 }).where(eq(schema.catalogProducts.slug, "ventilador-lampada-de-teto-e27-com-controle"));
+    }
     let nextSort = existing.reduce((m, r) => Math.max(m, r.sortOrder), 0);
     const usdRate = s.usdRate > 0 ? s.usdRate : 5;
-    for (const p of prevVersion >= 1 ? (prevVersion < 5 ? NEW_PRODUCTS_2026_12_26 : []) : [...BULK_PRODUCTS, ...NEW_PRODUCTS_2026_12_26]) {
+    for (const p of prevVersion >= 1 ? (prevVersion < 6 ? NEW_PRODUCTS_2026_12_26 : []) : [...BULK_PRODUCTS, ...NEW_PRODUCTS_2026_12_26]) {
       if (existingSlugs.has(p.slug)) continue;
       const priceCents = Math.round(p.price * 100);
       const compareAtCents = Math.round(p.compareAt * 100);
