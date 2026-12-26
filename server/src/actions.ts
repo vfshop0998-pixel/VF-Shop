@@ -9862,6 +9862,7 @@ async function ensureBulkProductsSeeded(ctx: Ctx): Promise<void> {
         active: schema.catalogProducts.active,
         variations: schema.catalogProducts.variations,
         variationsEn: schema.catalogProducts.variationsEn,
+        importedReviews: schema.catalogProducts.importedReviews,
       })
       .from(schema.catalogProducts);
     const existingSlugs = new Set(existing.map((r) => r.slug));
@@ -10011,6 +10012,21 @@ async function ensureBulkProductsSeeded(ctx: Ctx): Promise<void> {
           descriptionBlocks: JSON.stringify(bulkBlocks(merged, false)),
           descriptionBlocksEn: JSON.stringify(bulkBlocks(merged, true)),
         }).where(eq(schema.catalogProducts.slug, p.slug));
+      }
+    }
+    // Versão 9 (2026-12-26): pedido do dono — tirar o autor
+    // "Comprador" do ventilador E27. As avaliações anteriores vieram
+    // de página que anonimiza o autor; entram avaliações reais com
+    // nome e texto juntos, expostas publicamente na página de venda
+    // do mesmo modelo (42 cm, 6 pás, bocal E27). Só troca se o banco
+    // ainda guardar as avaliações anonimizadas da semeadura.
+    if (prevVersion >= 1 && prevVersion < 9) {
+      const fan = NEW_PRODUCTS_2026_12_26.find((p) => p.slug === "ventilador-lampada-de-teto-e27-com-controle");
+      const row = existing.find((r) => r.slug === "ventilador-lampada-de-teto-e27-com-controle");
+      if (fan && row && (row.importedReviews ?? "").includes('"Comprador"')) {
+        await db.update(schema.catalogProducts).set({
+          importedReviews: JSON.stringify((fan.reviews ?? []).map(r=>({name:r.name,rating:r.rating,title:"",body:r.body,titleEn:"",bodyEn:r.bodyEn ?? "",titleEs:"",bodyEs:r.bodyEs ?? "",photoUrl:"",videoUrl:"",date:""}))),
+        }).where(eq(schema.catalogProducts.slug, fan.slug));
       }
     }
     let nextSort = existing.reduce((m, r) => Math.max(m, r.sortOrder), 0);
