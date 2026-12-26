@@ -3290,7 +3290,11 @@ function salePushPayload(
     : {
         // Curto, como o Flavio pediu ao ver a notificação: método só
         // no título, corpo só total e aguardando pagamento.
-        title: phrase ? `Pedido gerado ${phrase} 🎉` : "Pedido gerado 🎉",
+        title: phrase
+          ? `Novo Pedido Gerado ${phrase
+              .replace(/^no /, "No ")
+              .replace("cartão", "Cartão")} 🎉`
+          : "Novo Pedido Gerado 🎉",
         body: `${productPrefix}Total do pedido: ${total} · Aguardando pagamento`,
         url: "/#/admin",
         tag: `vf-shop-pedido-${order.code}`,
