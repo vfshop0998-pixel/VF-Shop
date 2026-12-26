@@ -33,7 +33,7 @@ import { BUMP_REVIEW_TRANSLATIONS } from "./bump-reviews-i18n";
 import { CATALOG_ES, CATALOG_EN_FIXES } from "./catalog-es";
 import { CATALOG_REVIEW_TRANSLATIONS } from "./catalog-review-translations";
 import { CATALOG_PHOTOS_EN, CATALOG_PHOTOS_ES, DESCRIPTION_IMAGE_REPLACEMENTS, CLEAN_PHOTO_URL_REPLACEMENTS } from "./catalog-photos-i18n";
-import { BULK_PRODUCTS, BULK_CATALOG_VERSION, BULK_BEFORE_AFTER_FIXES, BULK_PHOTO_FIXES, BULK_COLOR_FIXES, DUPLICATE_PRODUCTS_TO_UNPUBLISH, type BulkProduct } from "./bulk-products";
+import { BULK_PRODUCTS, BULK_CATALOG_VERSION, BULK_BEFORE_AFTER_FIXES, BULK_PHOTO_FIXES, BULK_COLOR_FIXES, NEW_PRODUCTS_2026_12_26, DUPLICATE_PRODUCTS_TO_UNPUBLISH, type BulkProduct } from "./bulk-products";
 import { CJ_PRODUCTS, CJ_CATALOG_VERSION, type CjProduct } from "./cj-products";
 import { CJ_SEASONAL_PRODUCTS, CJ_SEASONAL_VERSION } from "./cj-seasonal-products";
 import { CJ_NEW_PRODUCTS, CJ_NEW_VERSION } from "./cj-new-products";
@@ -9972,7 +9972,7 @@ async function ensureBulkProductsSeeded(ctx: Ctx): Promise<void> {
     }
     let nextSort = existing.reduce((m, r) => Math.max(m, r.sortOrder), 0);
     const usdRate = s.usdRate > 0 ? s.usdRate : 5;
-    for (const p of prevVersion >= 1 ? [] : BULK_PRODUCTS) {
+    for (const p of prevVersion >= 1 ? (prevVersion < 5 ? NEW_PRODUCTS_2026_12_26 : []) : [...BULK_PRODUCTS, ...NEW_PRODUCTS_2026_12_26]) {
       if (existingSlugs.has(p.slug)) continue;
       const priceCents = Math.round(p.price * 100);
       const compareAtCents = Math.round(p.compareAt * 100);
@@ -9990,13 +9990,13 @@ async function ensureBulkProductsSeeded(ctx: Ctx): Promise<void> {
         costCents: 0,
         description: `${p.subtitle}. ${p.specs.join(". ")}.`,
         photos: JSON.stringify(p.photos.slice(0, 10)),
-        rating: "",
-        reviewsCount: 0,
+        rating: p.rating ?? "",
+        reviewsCount: p.reviewsCount ?? 0,
         active: 1,
         specs: JSON.stringify(bulkSpecItems(p.specs)),
         descriptionImage: p.photos[1] ?? "",
         beforeAfter: p.beforeAfter ? JSON.stringify(p.beforeAfter) : "",
-        importedReviews: "[]",
+        importedReviews: JSON.stringify((p.reviews ?? []).map(r=>({name:r.name,rating:r.rating,title:"",body:r.body,titleEn:"",bodyEn:"",titleEs:"",bodyEs:"",photoUrl:"",videoUrl:"",date:""}))),
         market: "both",
         language: "auto",
         sortOrder: nextSort,
