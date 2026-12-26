@@ -3216,30 +3216,38 @@ function pushMethodPhrase(methods: string[]): string {
     : `no ${name}`;
 }
 
-/** Nome curtinho do produto para a notificação, sem encher a tela. */
+/** Nome curtinho do produto para a notificação caber no celular. */
 function pushProductName(order: {
   productTitle?: string;
   productSlug?: string;
   quantity?: number;
 }): string {
   const title = (order.productTitle ?? "").trim();
-  const slug = (order.productSlug ?? "").toLowerCase();
+  const slug = (order.productSlug ?? "").trim().toLowerCase();
   let name = "";
-  if (/escova/.test(slug) || /escova/i.test(title)) {
+  if (slug === "escova" || /escova/i.test(title)) {
     name = "Escova 9 em 1";
   } else if (title) {
-    name = title.split(/\s[-–—|:]\s/)[0]?.trim() ?? title;
-    if (name.length > 30) name = `${name.slice(0, 29).trimEnd()}…`;
+    name = title
+      .replace(/\s*[|–—-]\s*(frete grátis|oferta|promoção).*$/i, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (name.length > 34) {
+      const cut = name.slice(0, 34);
+      const lastSpace = cut.lastIndexOf(" ");
+      name = `${(lastSpace > 18 ? cut.slice(0, lastSpace) : cut).trim()}…`;
+    }
   }
   if (!name) return "";
-  const qty = order.quantity ?? 1;
+  const qty = Math.floor(order.quantity ?? 1);
   return qty > 1 ? `${qty}x ${name}` : name;
 }
 
 /**
  * Textos definidos pelo Flavio: pedido gerado ainda não pago diz
  * "Pedido gerado" deixando claro que não foi pago; venda aprovada
- * diz "Venda feita no Pix/cartão/PayPal aprovada", sempre com o
+ * diz "🎉 Pedido no Pix/cartão/PayPal aprovado" e "Pedido
+ * concluído com sucesso", sempre com o
  * total do pedido (e a moeda, fora do Brasil). Som de caixa no
  * pedido gerado, na venda aprovada e no teste.
  */
@@ -3248,12 +3256,12 @@ function salePushPayload(
   order: {
     code: string;
     totalCents: number;
-    productTitle?: string;
-    productSlug?: string;
-    quantity?: number;
     paymentMethod?: string;
     paymentInfo?: string;
     currency?: string;
+    productTitle?: string;
+    productSlug?: string;
+    quantity?: number;
   },
 ): PushPayload {
   if (kind === "test") {
@@ -3268,20 +3276,22 @@ function salePushPayload(
   const total = pushMoney(order.totalCents, order.currency);
   const phrase = pushMethodPhrase(pushOrderMethods(order, kind === "paid"));
   const product = pushProductName(order);
-  const prefix = product ? `${product} · ` : "";
+  const productPrefix = product ? `${product} · ` : "";
   return kind === "paid"
     ? {
         title: phrase
-          ? `Pedido ${phrase} aprovado 🎉`
-          : "Pedido aprovado 🎉",
-        body: `${prefix}Total do pedido: ${total} · Pedido concluído com sucesso`,
+          ? `🎉 Pedido ${phrase} aprovado`
+          : "🎉 Pedido aprovado",
+        body: `${productPrefix}Total do pedido: ${total} · Pedido concluído com sucesso`,
         url: "/#/admin",
         tag: `vf-shop-pago-${order.code}`,
         sound: "cash-register",
       }
     : {
+        // Curto, como o Flavio pediu ao ver a notificação: método só
+        // no título, corpo só total e aguardando pagamento.
         title: phrase ? `Pedido gerado ${phrase}` : "Pedido gerado",
-        body: `${prefix}Total do pedido: ${total} · Aguardando pagamento`,
+        body: `${productPrefix}Total do pedido: ${total} · Aguardando pagamento`,
         url: "/#/admin",
         tag: `vf-shop-pedido-${order.code}`,
         sound: "cash-register",
@@ -3295,12 +3305,12 @@ function affiliateSalePushPayload(
     code: string;
     totalCents: number;
     affiliateGainCents: number;
-    productTitle?: string;
-    productSlug?: string;
-    quantity?: number;
     paymentMethod?: string;
     paymentInfo?: string;
     currency?: string;
+    productTitle?: string;
+    productSlug?: string;
+    quantity?: number;
   },
 ): PushPayload {
   if (kind === "test") {
@@ -3312,17 +3322,20 @@ function affiliateSalePushPayload(
       sound: "cash-register",
     };
   }
+  const total = pushMoney(order.totalCents, order.currency);
   const phrase = pushMethodPhrase(pushOrderMethods(order, kind === "paid"));
   const product = pushProductName(order);
-  const prefix = product ? `${product} · ` : "";
-  const commission = pushMoney(order.affiliateGainCents, order.currency);
+  const productPrefix = product ? `${product} · ` : "";
+  const gain =
+    order.affiliateGainCents > 0
+      ? ` · Comissão: ${pushMoney(order.affiliateGainCents, order.currency)}`
+      : "";
   return kind === "paid"
     ? {
-        // Afiliado vê só a comissão dele, nunca o total do pedido.
         title: phrase
-          ? `Venda aprovada ${phrase} 🎉`
-          : "Venda aprovada 🎉",
-        body: `${prefix}Valor total da sua comissão: ${commission} · Pedido concluído com sucesso`,
+          ? `🎉 Pedido ${phrase} aprovado`
+          : "🎉 Pedido aprovado",
+        body: `${productPrefix}Total do pedido: ${total} · Pedido concluído com sucesso${gain}`,
         url: "/#/afiliado",
         tag: `vf-shop-afiliado-pago-${order.code}`,
         sound: "cash-register",
@@ -3331,7 +3344,7 @@ function affiliateSalePushPayload(
         title: phrase
           ? `Pedido gerado ${phrase} pelo seu link`
           : "Pedido gerado pelo seu link",
-        body: `${prefix}Comissão prevista: ${commission} · Aguardando pagamento`,
+        body: `${productPrefix}Total do pedido: ${total} · Aguardando pagamento${gain}`,
         url: "/#/afiliado",
         tag: `vf-shop-afiliado-pedido-${order.code}`,
         sound: "cash-register",
