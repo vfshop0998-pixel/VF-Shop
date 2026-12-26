@@ -3322,20 +3322,17 @@ function affiliateSalePushPayload(
       sound: "cash-register",
     };
   }
-  const total = pushMoney(order.totalCents, order.currency);
   const phrase = pushMethodPhrase(pushOrderMethods(order, kind === "paid"));
   const product = pushProductName(order);
   const productPrefix = product ? `${product} · ` : "";
-  const gain =
-    order.affiliateGainCents > 0
-      ? ` · Comissão: ${pushMoney(order.affiliateGainCents, order.currency)}`
-      : "";
+  const commission = pushMoney(order.affiliateGainCents, order.currency);
   return kind === "paid"
     ? {
+        // Afiliado vê só a comissão dele, nunca o total do pedido.
         title: phrase
-          ? `🎉 Pedido ${phrase} aprovado`
-          : "🎉 Pedido aprovado",
-        body: `${productPrefix}Total do pedido: ${total} · Pedido concluído com sucesso${gain}`,
+          ? `Venda aprovada ${phrase} 🎉`
+          : "Venda aprovada 🎉",
+        body: `${productPrefix}Valor total da sua comissão: ${commission} · Pedido concluído com sucesso`,
         url: "/#/afiliado",
         tag: `vf-shop-afiliado-pago-${order.code}`,
         sound: "cash-register",
@@ -3344,7 +3341,7 @@ function affiliateSalePushPayload(
         title: phrase
           ? `Pedido gerado ${phrase} pelo seu link`
           : "Pedido gerado pelo seu link",
-        body: `${productPrefix}Total do pedido: ${total} · Aguardando pagamento${gain}`,
+        body: `${productPrefix}Comissão prevista: ${commission} · Aguardando pagamento`,
         url: "/#/afiliado",
         tag: `vf-shop-afiliado-pedido-${order.code}`,
         sound: "cash-register",
