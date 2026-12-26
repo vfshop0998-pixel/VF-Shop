@@ -9973,9 +9973,29 @@ async function ensureBulkProductsSeeded(ctx: Ctx): Promise<void> {
     if (prevVersion >= 5 && prevVersion < 6) {
       await db.update(schema.catalogProducts).set({ importedReviews: "[]", rating: "4.6", reviewsCount: 1935 }).where(eq(schema.catalogProducts.slug, "ventilador-lampada-de-teto-e27-com-controle"));
     }
+    // Versão 7 (2026-12-26): correção pedida pelo dono nos três
+    // produtos novos — galeria maior e coerente (sem a foto do
+    // ventilador de anel, que parecia deformada), vídeo real e
+    // avaliações individuais reais expostas publicamente, sem
+    // citar marketplace. Atualiza só esses três slugs.
+    if (prevVersion >= 1 && prevVersion < 7) {
+      for (const p of NEW_PRODUCTS_2026_12_26) {
+        if (!existingSlugs.has(p.slug)) continue;
+        await db.update(schema.catalogProducts).set({
+          photos: JSON.stringify(p.photos.slice(0, 10)),
+          descriptionImage: p.photos[1] ?? "",
+          videoUrl: p.videoUrl ?? "",
+          rating: p.rating ?? "",
+          reviewsCount: p.reviewsCount ?? 0,
+          importedReviews: JSON.stringify((p.reviews ?? []).map(r=>({name:r.name,rating:r.rating,title:"",body:r.body,titleEn:"",bodyEn:r.bodyEn ?? "",titleEs:"",bodyEs:r.bodyEs ?? "",photoUrl:"",videoUrl:"",date:""}))),
+          descriptionBlocks: JSON.stringify(bulkBlocks(p, false)),
+          descriptionBlocksEn: JSON.stringify(bulkBlocks(p, true)),
+        }).where(eq(schema.catalogProducts.slug, p.slug));
+      }
+    }
     let nextSort = existing.reduce((m, r) => Math.max(m, r.sortOrder), 0);
     const usdRate = s.usdRate > 0 ? s.usdRate : 5;
-    for (const p of prevVersion >= 1 ? (prevVersion < 6 ? NEW_PRODUCTS_2026_12_26 : []) : [...BULK_PRODUCTS, ...NEW_PRODUCTS_2026_12_26]) {
+    for (const p of prevVersion >= 1 ? (prevVersion < 7 ? NEW_PRODUCTS_2026_12_26 : []) : [...BULK_PRODUCTS, ...NEW_PRODUCTS_2026_12_26]) {
       if (existingSlugs.has(p.slug)) continue;
       const priceCents = Math.round(p.price * 100);
       const compareAtCents = Math.round(p.compareAt * 100);
@@ -9999,7 +10019,7 @@ async function ensureBulkProductsSeeded(ctx: Ctx): Promise<void> {
         specs: JSON.stringify(bulkSpecItems(p.specs)),
         descriptionImage: p.photos[1] ?? "",
         beforeAfter: p.beforeAfter ? JSON.stringify(p.beforeAfter) : "",
-        importedReviews: JSON.stringify((p.reviews ?? []).map(r=>({name:r.name,rating:r.rating,title:"",body:r.body,titleEn:"",bodyEn:"",titleEs:"",bodyEs:"",photoUrl:"",videoUrl:"",date:""}))),
+        importedReviews: JSON.stringify((p.reviews ?? []).map(r=>({name:r.name,rating:r.rating,title:"",body:r.body,titleEn:"",bodyEn:r.bodyEn ?? "",titleEs:"",bodyEs:r.bodyEs ?? "",photoUrl:"",videoUrl:"",date:""}))),
         market: "both",
         language: "auto",
         sortOrder: nextSort,
@@ -10012,7 +10032,7 @@ async function ensureBulkProductsSeeded(ctx: Ctx): Promise<void> {
           { minQty: 3, percent: 20 },
         ]),
         freeShipping: 1,
-        videoUrl: "",
+        videoUrl: p.videoUrl ?? "",
         descriptionBlocks: JSON.stringify(bulkBlocks(p, false)),
         commissionType: "percent",
         commissionValue: 0,

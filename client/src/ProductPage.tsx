@@ -40,6 +40,11 @@ function go(hash: string) {
   window.location.hash = hash;
 }
 
+function youtubeEmbed(src: string): string {
+  const m = src.match(/(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{6,})/);
+  return m ? `https://www.youtube-nocookie.com/embed/${m[1]}?rel=0` : "";
+}
+
 const APPMAX_TEST_SLUG = "produto-de-teste-interno-appmax-pix-5";
 
 /**
@@ -320,10 +325,10 @@ export function ProductPage({
       })),
     [product],
   );
-  const avg = reviews.length
-    ? reviews.reduce((a, r) => a + r.rating, 0) / reviews.length
-    : Number.parseFloat((product?.rating ?? "").replace(",", ".")) || 0;
-  const reviewsTotal = reviews.length || product?.reviewsCount || 0;
+  const avg =
+    Number.parseFloat((product?.rating ?? "").replace(",", ".")) ||
+    (reviews.length ? reviews.reduce((a, r) => a + r.rating, 0) / reviews.length : 0);
+  const reviewsTotal = Math.max(reviews.length, product?.reviewsCount || 0);
   // Preço efetivo: preço do produto + acréscimo das opções de variação
   // escolhidas. A foto da opção escolhida (quando tem) vira a foto
   // principal da página.
@@ -487,24 +492,35 @@ export function ProductPage({
                       src={resolveMedia(variationPhoto)}
                       alt={dispTitle}
                       draggable={false}
-                      className="aspect-square w-full object-cover md:rounded-t-2xl"
+                      className="aspect-square w-full bg-white object-contain md:rounded-t-2xl"
                     />
                   ) : media.length > 0 ? (
                     media[Math.min(photoIdx, media.length - 1)]?.type === "video" ? (
-                      <video
-                        src={resolveMedia(media[Math.min(photoIdx, media.length - 1)]!.src)}
-                        controls
-                        playsInline
-                        preload="metadata"
-                        aria-label={tr("store.videoAria")}
-                        className="aspect-square w-full bg-black object-cover md:rounded-t-2xl"
-                      />
+                      youtubeEmbed(media[Math.min(photoIdx, media.length - 1)]!.src) ? (
+                        <iframe
+                          src={youtubeEmbed(media[Math.min(photoIdx, media.length - 1)]!.src)}
+                          title={tr("store.videoAria")}
+                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                          allowFullScreen
+                          loading="lazy"
+                          className="aspect-square w-full bg-black md:rounded-t-2xl"
+                        />
+                      ) : (
+                        <video
+                          src={resolveMedia(media[Math.min(photoIdx, media.length - 1)]!.src)}
+                          controls
+                          playsInline
+                          preload="metadata"
+                          aria-label={tr("store.videoAria")}
+                          className="aspect-square w-full bg-black object-contain md:rounded-t-2xl"
+                        />
+                      )
                     ) : (
                       <img
                         src={resolveMedia(media[Math.min(photoIdx, media.length - 1)]?.src ?? "")}
                         alt={dispTitle}
                         draggable={false}
-                        className="aspect-square w-full object-cover md:rounded-t-2xl"
+                        className="aspect-square w-full bg-white object-contain md:rounded-t-2xl"
                       />
                     )
                   ) : (
@@ -557,13 +573,17 @@ export function ProductPage({
                       >
                         {m.type === "video" ? (
                           <>
-                            <video
-                              src={resolveMedia(m.src)}
-                              preload="metadata"
-                              muted
-                              playsInline
-                              className="h-full w-full object-cover"
-                            />
+                            {youtubeEmbed(m.src) ? (
+                              <span className="block h-full w-full bg-black" />
+                            ) : (
+                              <video
+                                src={resolveMedia(m.src)}
+                                preload="metadata"
+                                muted
+                                playsInline
+                                className="h-full w-full object-cover"
+                              />
+                            )}
                             <span className="absolute inset-0 flex items-center justify-center bg-black/35 text-white">
                               <Play size={22} className="fill-white" />
                             </span>
