@@ -34,6 +34,7 @@ import { CATALOG_ES, CATALOG_EN_FIXES } from "./catalog-es";
 import { CATALOG_REVIEW_TRANSLATIONS } from "./catalog-review-translations";
 import { CATALOG_PHOTOS_EN, CATALOG_PHOTOS_ES, DESCRIPTION_IMAGE_REPLACEMENTS, CLEAN_PHOTO_URL_REPLACEMENTS } from "./catalog-photos-i18n";
 import { BULK_PRODUCTS, BULK_CATALOG_VERSION, BULK_BEFORE_AFTER_FIXES, BULK_PHOTO_FIXES, BULK_COLOR_FIXES, NEW_PRODUCTS_2026_12_26, DUPLICATE_PRODUCTS_TO_UNPUBLISH, type BulkProduct } from "./bulk-products";
+import { BULK_PHOTO_REVIEW_FIXES } from "./bulk-photo-review-fixes";
 import { CJ_PRODUCTS, CJ_CATALOG_VERSION, type CjProduct } from "./cj-products";
 import { CJ_SEASONAL_PRODUCTS, CJ_SEASONAL_VERSION } from "./cj-seasonal-products";
 import { CJ_NEW_PRODUCTS, CJ_NEW_VERSION } from "./cj-new-products";
@@ -9993,9 +9994,30 @@ async function ensureBulkProductsSeeded(ctx: Ctx): Promise<void> {
         }).where(eq(schema.catalogProducts.slug, p.slug));
       }
     }
+    // Versão 8 (2026-12-26): auditoria pedida pelo dono em todos os
+    // produtos do Brasil — galeria de 6 fotos coerentes e avaliações
+    // individuais reais onde expostas (ver bulk-photo-review-fixes.ts).
+    if (prevVersion >= 1 && prevVersion < 8) {
+      for (const p of BULK_PRODUCTS) {
+        const fix = BULK_PHOTO_REVIEW_FIXES[p.slug];
+        if (!fix || !existingSlugs.has(p.slug)) continue;
+        const merged = { ...p, photos: fix.photos, rating: fix.rating, reviewsCount: fix.reviewsCount, reviews: fix.reviews };
+        await db.update(schema.catalogProducts).set({
+          photos: JSON.stringify(fix.photos.slice(0, 10)),
+          descriptionImage: fix.photos[1] ?? "",
+          rating: fix.rating ?? "",
+          reviewsCount: fix.reviewsCount ?? 0,
+          importedReviews: JSON.stringify((fix.reviews ?? []).map(r=>({name:r.name,rating:r.rating,title:"",body:r.body,titleEn:"",bodyEn:"",titleEs:"",bodyEs:"",photoUrl:"",videoUrl:"",date:""}))),
+          descriptionBlocks: JSON.stringify(bulkBlocks(merged, false)),
+          descriptionBlocksEn: JSON.stringify(bulkBlocks(merged, true)),
+        }).where(eq(schema.catalogProducts.slug, p.slug));
+      }
+    }
     let nextSort = existing.reduce((m, r) => Math.max(m, r.sortOrder), 0);
     const usdRate = s.usdRate > 0 ? s.usdRate : 5;
-    for (const p of prevVersion >= 1 ? (prevVersion < 7 ? NEW_PRODUCTS_2026_12_26 : []) : [...BULK_PRODUCTS, ...NEW_PRODUCTS_2026_12_26]) {
+    for (const rawP of prevVersion >= 1 ? (prevVersion < 7 ? NEW_PRODUCTS_2026_12_26 : []) : [...BULK_PRODUCTS, ...NEW_PRODUCTS_2026_12_26]) {
+      const fix8 = BULK_PHOTO_REVIEW_FIXES[rawP.slug];
+      const p = fix8 ? { ...rawP, photos: fix8.photos, rating: fix8.rating, reviewsCount: fix8.reviewsCount, reviews: fix8.reviews } : rawP;
       if (existingSlugs.has(p.slug)) continue;
       const priceCents = Math.round(p.price * 100);
       const compareAtCents = Math.round(p.compareAt * 100);
