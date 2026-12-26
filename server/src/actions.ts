@@ -16815,8 +16815,12 @@ export const Actions = {
           compareAtCents: applied.compareAtCents,
           description: applied.description,
           photos: applied.photos,
-          rating: applied.importedReviews.length ? (applied.importedReviews.reduce((a, r) => a + r.rating, 0) / applied.importedReviews.length).toFixed(1) : applied.clearedFields.includes("importedReviews") ? "" : prod.rating,
-          reviewsCount: applied.importedReviews.length || (applied.clearedFields.includes("importedReviews") ? 0 : prod.reviewsCount),
+          // A amostra de comentários individuais não apaga o
+          // agregado real do produto (ex.: 4 comentários visíveis
+          // de 1.935 avaliações). Sem agregado salvo, usa a média
+          // da própria amostra.
+          rating: applied.clearedFields.includes("importedReviews") ? "" : prod.rating || (applied.importedReviews.length ? (applied.importedReviews.reduce((a, r) => a + r.rating, 0) / applied.importedReviews.length).toFixed(1) : ""),
+          reviewsCount: applied.clearedFields.includes("importedReviews") ? 0 : Math.max(prod.reviewsCount, applied.importedReviews.length),
           affiliateCode,
           commissionPercent,
           feePercent: s.feePercent,
