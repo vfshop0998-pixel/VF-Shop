@@ -2277,7 +2277,7 @@ export function Footer({ settings, branding, market, localeOverride }: { setting
         <div className="mx-auto max-w-xl text-sm leading-relaxed text-white/92">
           <p className="font-display text-base font-bold text-white">VF Shop — Loja online</p>
           {cnpj ? <p>CNPJ: {cnpj}</p> : null}
-          <p>R. Barão do Rio Branco, 2011 — Centro, Petrolina/PE</p>
+          <p>Rua Hannemann, 415 - Canindé, São Paulo - SP, 03031-040</p>
           <p>
             Atendimento pelo{" "}
             <a href="https://wa.me/message/54QPUFUTYUZAE1" target="_blank" rel="noreferrer" className="font-semibold text-white underline underline-offset-2">
