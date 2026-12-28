@@ -2,13 +2,16 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   BadgeCheck,
+  BatteryCharging,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clock3,
   Play,
   ShieldCheck,
   ShoppingBag,
+  Sparkles,
   Timer,
   Truck,
   X,
@@ -70,6 +73,173 @@ const APPMAX_TEST_SLUG = "produto-de-teste-interno-appmax-pix-5";
  * inglês quando o visitante está em português). A escolha manual do
  * visitante no rodapé continua valendo depois que a página carrega.
  */
+
+const DEPILADOR_SLUG = "conjunto-de-depilador-eletrico-feminino-recarregavel-4-em-1";
+
+/**
+ * Experiência premium do depilador (27/12/2026): explorador interativo
+ * das 4 cabeças, benefícios, passo a passo e dúvidas em acordeão, no
+ * padrão das lojas avançadas. Só aparece neste produto e em português;
+ * o restante da loja e os mercados internacionais ficam intactos.
+ * Nenhuma promessa nova: só reorganiza o que a página já afirma
+ * (500mAh, USB, seco/molhado sem mergulhar, áreas de uso).
+ */
+function DepiladorPremium() {
+  const heads = [
+    { id: "corporal", label: "Corporal", area: "Pernas e axilas", text: "A cabeça maior, para deslizar com calma nas áreas maiores do corpo e deixar a pele lisinha no banho ou fora dele." },
+    { id: "facial", label: "Facial", area: "Buço e rosto", text: "A cabeça redondinha, feita para os pelinhos finos do rosto e do buço, com toque suave e sem forçar a pele." },
+    { id: "sobrancelha", label: "Sobrancelha", area: "Detalhes e acabamento", text: "A cabeça fininha, para desenhar e limpar os cantinhos da sobrancelha e fazer o acabamento dos detalhes." },
+    { id: "nariz", label: "Nariz", area: "Nariz e orelha", text: "A pontinha própria para os pelinhos do nariz e da orelha, rápida e sem puxar." },
+  ];
+  const [head, setHead] = useState(0);
+  const [step, setStep] = useState(0);
+  const [openFaq, setOpenFaq] = useState<number | null>(0);
+  const steps = [
+    "Escolha a cabeça certa para a área que você quer depilar.",
+    "Ligue o aparelho e deslize suavemente sobre a pele, sem forçar.",
+    "Terminando, desligue, limpe a cabeça e guarde em local seco.",
+    "Quando a bateria acabar, recarregue no USB e use de novo.",
+  ];
+  const faqs = [
+    { q: "Pode usar com a pele molhada?", a: "Pode usar com a pele úmida ou fora do banho. Só não mergulhe o aparelho na água." },
+    { q: "Como ele carrega?", a: "Ele é recarregável por USB, com bateria de 500mAh. Acabou a carga, é só plugar e recarregar." },
+    { q: "Serve para quais áreas?", a: "Pernas, axilas, buço, rosto, sobrancelha, nariz e orelha — é só trocar a cabeça para cada área." },
+    { q: "Quais cores tem?", a: "Rosê e dourado. Escolha a cor na seleção acima, antes de comprar." },
+    { q: "E se eu não gostar?", a: "A compra é protegida, com devolução garantida em até 7 dias, e o suporte da VF Shop atende no WhatsApp." },
+  ];
+  const benefits = [
+    { icon: Sparkles, title: "4 em 1 de verdade", text: "Um aparelho só para corpo, rosto, sobrancelha e nariz." },
+    { icon: BatteryCharging, title: "Recarregável USB", text: "Bateria de 500mAh, sem gastar com pilha." },
+    { icon: ShieldCheck, title: "Seco e molhado", text: "Use com a pele úmida, sem mergulhar o aparelho." },
+    { icon: Truck, title: "Frete grátis", text: "Entrega padrão gratuita para todo o Brasil." },
+  ];
+  const scrollTo = (id: string) =>
+    document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  return (
+    <section aria-label="Conheça o depilador 4 em 1" className="vf-premium mx-auto mt-8 max-w-3xl px-4">
+      <div className="overflow-hidden rounded-[28px] bg-gradient-to-br from-[#0e1b2c] via-[#07507e] to-[#0b7ab8] p-5 text-white shadow-lg sm:p-7">
+        <p className="text-xs font-black uppercase tracking-[0.18em] text-orange-300">Um aparelho, quatro cuidados</p>
+        <h2 className="font-display mt-2 text-2xl font-black leading-tight sm:text-3xl">
+          Toque em cada cabeça e veja o que ela faz
+        </h2>
+        <div className="mt-5 grid grid-cols-4 gap-2" role="tablist" aria-label="Cabeças do depilador">
+          {heads.map((h, i) => (
+            <button
+              key={h.id}
+              type="button"
+              role="tab"
+              aria-selected={head === i}
+              onClick={() => setHead(i)}
+              className={`min-h-12 rounded-2xl px-1 py-2 text-[13px] font-extrabold leading-tight transition active:scale-95 ${head === i ? "bg-white text-[#07507e] shadow" : "bg-white/15 text-white"}`}
+            >
+              {h.label}
+            </button>
+          ))}
+        </div>
+        <div key={heads[head]!.id} className="vf-premium-in mt-4 rounded-2xl bg-white/10 p-4 backdrop-blur">
+          <p className="font-display text-lg font-extrabold">{heads[head]!.area}</p>
+          <p className="mt-1 text-sm leading-relaxed text-white/90">{heads[head]!.text}</p>
+          <div className="mt-3 flex gap-1.5" aria-hidden="true">
+            {heads.map((h, i) => (
+              <span key={h.id} className={`h-1.5 flex-1 rounded-full ${i === head ? "bg-orange-400" : "bg-white/30"}`} />
+            ))}
+          </div>
+        </div>
+        <div className="mt-4 flex flex-wrap gap-2">
+          {[
+            ["Benefícios", "depilador-beneficios"],
+            ["Como usar", "depilador-como-usar"],
+            ["Dúvidas frequentes", "depilador-duvidas"],
+            ["Avaliações", "avaliacoes"],
+          ].map(([label, id]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => scrollTo(id!)}
+              className="min-h-10 rounded-full border border-white/40 px-3.5 text-sm font-bold text-white active:scale-95"
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div id="depilador-beneficios" className="mt-6 scroll-mt-6">
+        <h3 className="font-display text-xl font-extrabold">Por que ele vende tanto</h3>
+        <div className="mt-3 grid grid-cols-2 gap-3">
+          {benefits.map((b) => (
+            <div key={b.title} className="rounded-2xl bg-[var(--surface)] p-4 shadow-sm">
+              <span className="flex h-10 w-10 items-center justify-center rounded-full bg-orange-100 text-[#f5821f]">
+                <b.icon size={20} />
+              </span>
+              <p className="font-display mt-2 font-extrabold leading-tight">{b.title}</p>
+              <p className="mt-1 text-sm leading-snug text-[var(--dim)]">{b.text}</p>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div id="depilador-como-usar" className="mt-6 scroll-mt-6 rounded-[24px] bg-[var(--surface)] p-5 shadow-sm">
+        <div className="flex items-center justify-between gap-3">
+          <h3 className="font-display text-xl font-extrabold">Como usar, passo a passo</h3>
+          <span className="shrink-0 rounded-full bg-[var(--space-surface-alt)] px-2.5 py-1 text-xs font-black text-[var(--accent)]">
+            {step + 1} de {steps.length}
+          </span>
+        </div>
+        <div className="mt-3 h-2 overflow-hidden rounded-full bg-[var(--space-surface-alt)]" aria-hidden="true">
+          <div
+            className="h-full rounded-full bg-gradient-to-r from-[#0b7ab8] to-[#f5821f] transition-all duration-300"
+            style={{ width: `${((step + 1) / steps.length) * 100}%` }}
+          />
+        </div>
+        <p key={step} className="vf-premium-in mt-4 min-h-12 text-base font-semibold leading-relaxed">
+          {steps[step]}
+        </p>
+        <div className="mt-3 flex gap-2">
+          <button
+            type="button"
+            onClick={() => setStep(Math.max(0, step - 1))}
+            disabled={step === 0}
+            className="min-h-11 flex-1 rounded-full border-2 border-[var(--border)] font-display font-extrabold disabled:opacity-40"
+          >
+            Voltar
+          </button>
+          <button
+            type="button"
+            onClick={() => setStep(Math.min(steps.length - 1, step + 1))}
+            disabled={step === steps.length - 1}
+            className="min-h-11 flex-1 rounded-full bg-[#3483fa] font-display font-extrabold text-white disabled:opacity-40"
+          >
+            Próximo passo
+          </button>
+        </div>
+      </div>
+
+      <div id="depilador-duvidas" className="mt-6 scroll-mt-6">
+        <h3 className="font-display text-xl font-extrabold">Dúvidas frequentes</h3>
+        <div className="mt-3 divide-y divide-[var(--border)] rounded-[24px] bg-[var(--surface)] px-5 shadow-sm">
+          {faqs.map((f, i) => (
+            <div key={f.q}>
+              <button
+                type="button"
+                aria-expanded={openFaq === i}
+                onClick={() => setOpenFaq(openFaq === i ? null : i)}
+                className="flex min-h-14 w-full items-center justify-between gap-3 py-3 text-left font-display font-extrabold"
+              >
+                {f.q}
+                <ChevronDown size={20} className={`shrink-0 text-[var(--accent)] transition-transform ${openFaq === i ? "rotate-180" : ""}`} />
+              </button>
+              {openFaq === i && (
+                <p className="vf-premium-in pb-4 text-sm leading-relaxed text-[var(--dim)]">{f.a}</p>
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export function ProductPage({
   slug,
   settings,
@@ -532,6 +702,11 @@ export function ProductPage({
                       -{displayDiscount}%
                     </span>
                   )}
+                  {media.length > 1 && !variationPhoto && (
+                    <span className="absolute bottom-3 left-3 rounded-full bg-black/60 px-2.5 py-1 text-xs font-bold text-white" aria-live="polite">
+                      {Math.min(photoIdx, media.length - 1) + 1} / {media.length}
+                    </span>
+                  )}
                   {media.length > 1 && (
                     <>
                       <button
@@ -824,6 +999,11 @@ export function ProductPage({
             <div className="mx-auto mt-6 max-w-3xl px-4">
               <InstallmentBrands intl={intl} />
             </div>
+
+            {/* Experiência premium interativa, só no depilador e em
+                português: cabeças tocáveis, benefícios, passo a passo
+                e dúvidas, sem mexer no restante da loja. */}
+            {slug === DEPILADOR_SLUG && locale === "pt" && !intl && <DepiladorPremium />}
 
             {/* Antes e Depois em slider de arrastar, igual ao da escova.
                 Sem antes/depois, a descrição vira o gatilho da barra

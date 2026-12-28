@@ -175,3 +175,14 @@ canvas {
 @media (prefers-reduced-motion: reduce) {
   .vf-banner-in, .vf-banner-float, .vf-banner-coin, .vf-banner-zoom { animation: none; }
 }
+
+/* Experiência premium do depilador (27/12/2026): entrada suave ao
+   trocar de cabeça/passo/dúvida, respeitando quem prefere sem animação. */
+@keyframes vf-premium-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.vf-premium-in { animation: vf-premium-in 0.28s ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  .vf-premium-in { animation: none; }
+}
