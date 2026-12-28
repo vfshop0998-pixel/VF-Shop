@@ -1940,10 +1940,11 @@ export function addBusinessDays(from: Date, days: number): Date {
   return d;
 }
 
-/** Um dia no formato curto do idioma: "14/dez" (PT/ES) ou "Dec 14" (EN). */
+/** Um dia no formato curto do idioma: "14/dez" (PT/ES) ou "Dec 14" (EN), sempre com dia de dois dígitos ("07/jan"). */
 function formatShortDayMonth(d: Date, locale: Locale): string {
   const month = MONTH_SHORT[locale][d.getMonth()] ?? "";
-  return locale === "en" ? `${month} ${d.getDate()}` : `${d.getDate()}/${month}`;
+  const day = String(d.getDate()).padStart(2, "0");
+  return locale === "en" ? `${month} ${day}` : `${day}/${month}`;
 }
 
 /**
@@ -1967,11 +1968,11 @@ export function deliveryRangeParts(
   if (locale === "en") {
     return {
       from: formatShortDayMonth(fromDate, locale),
-      to: sameMonth ? String(toDate.getDate()) : formatShortDayMonth(toDate, locale),
+      to: sameMonth ? String(toDate.getDate()).padStart(2, "0") : formatShortDayMonth(toDate, locale),
     };
   }
   return {
-    from: sameMonth ? String(fromDate.getDate()) : formatShortDayMonth(fromDate, locale),
+    from: sameMonth ? String(fromDate.getDate()).padStart(2, "0") : formatShortDayMonth(fromDate, locale),
     to: formatShortDayMonth(toDate, locale),
   };
 }
