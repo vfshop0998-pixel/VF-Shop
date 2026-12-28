@@ -2302,8 +2302,8 @@ export function Footer({ settings, branding, market, localeOverride }: { setting
           <p className="mb-3 mt-7 font-display text-lg font-bold text-white">
             Formas de envio
           </p>
-          <div className="mx-auto flex max-w-md flex-wrap items-stretch justify-center gap-2" aria-label="Formas de envio: Correios, SEDEX, PAC e transportadoras particulares">
-            {["Correios", "SEDEX", "PAC", "Transportadoras"].map((name) => (
+          <div className="mx-auto flex max-w-md flex-wrap items-stretch justify-center gap-2" aria-label="Formas de envio: Correios, SEDEX, PAC e transportadoras parceiras">
+            {["Correios", "SEDEX", "PAC", "Transportadoras parceiras"].map((name) => (
               <span key={name} className="inline-flex min-w-[96px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-white px-3 py-2.5 font-display text-sm font-extrabold tracking-wide text-[#07507e] shadow-sm">
                 <Truck size={16} className="shrink-0 text-[#0b7ab8]" /> {name}
               </span>
