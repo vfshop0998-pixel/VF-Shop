@@ -3251,9 +3251,13 @@ function salePushPayload(
   const phrase = pushMethodPhrase(pushOrderMethods(order, kind === "paid"));
   return kind === "paid"
     ? {
+        // Título curto para o 🎉 ficar ao lado do método no celular,
+        // sem quebrar para a linha de baixo.
         title: phrase
-          ? `🎉 Pedido ${phrase} aprovado`
-          : "🎉 Pedido aprovado",
+          ? `Pedido Aprovado ${phrase
+              .replace(/^no /, "No ")
+              .replace("cartão", "Cartão")} 🎉`
+          : "Pedido Aprovado 🎉",
         body: `Total do pedido: ${total} · Pedido concluído com sucesso`,
         url: "/#/admin",
         tag: `vf-shop-pago-${order.code}`,
@@ -3262,11 +3266,13 @@ function salePushPayload(
     : {
         // Curto, como o Flavio pediu ao ver a notificação: método só
         // no título, corpo só total e aguardando pagamento.
+        // Sem o "Novo" para o 🎉 caber ao lado do método
+        // (PayPal/Pix/Cartão) sem quebrar para a linha de baixo.
         title: phrase
-          ? `Novo Pedido Gerado ${phrase
+          ? `Pedido Gerado ${phrase
               .replace(/^no /, "No ")
               .replace("cartão", "Cartão")} 🎉`
-          : "Novo Pedido Gerado 🎉",
+          : "Pedido Gerado 🎉",
         body: `Total do pedido: ${total} · Aguardando pagamento`,
         url: "/#/admin",
         tag: `vf-shop-pedido-${order.code}`,
