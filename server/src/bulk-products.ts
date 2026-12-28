@@ -31,7 +31,7 @@ export type BulkProduct = {
   videoUrl?: string;
   onlyVersion?: number;
 };
-export const BULK_CATALOG_VERSION = 10;
+export const BULK_CATALOG_VERSION = 11;
 export const DEPILADOR_4EM1_UPDATE_2026_12_27 = {
   slug: "conjunto-de-depilador-eletrico-feminino-recarregavel-4-em-1",
   photos: [

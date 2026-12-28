@@ -10091,6 +10091,16 @@ async function ensureBulkProductsSeeded(ctx: Ctx): Promise<void> {
         }).where(eq(schema.catalogProducts.slug, p.slug));
       }
     }
+    // Versão 11 (2026-12-27): pedido do dono — depilador 4 em 1 a
+    // R$ 79,90 no Brasil (era R$ 97,90). Preço de referência mantido;
+    // Pix, parcelas, kits e comissão derivam do preço na página e no
+    // checkout. Internacional acompanha na mesma proporção (taxa 5).
+    if (prevVersion >= 1 && prevVersion < 11) {
+      await db.update(schema.catalogProducts).set({
+        priceCents: 7990,
+        priceUsdCents: 1598,
+      }).where(eq(schema.catalogProducts.slug, "conjunto-de-depilador-eletrico-feminino-recarregavel-4-em-1"));
+    }
     let nextSort = existing.reduce((m, r) => Math.max(m, r.sortOrder), 0);
     const usdRate = s.usdRate > 0 ? s.usdRate : 5;
     for (const rawP of prevVersion >= 1 ? (prevVersion < 7 ? NEW_PRODUCTS_2026_12_26 : []) : [...BULK_PRODUCTS, ...NEW_PRODUCTS_2026_12_26]) {
