@@ -16301,6 +16301,29 @@ export const Actions = {
     },
   }),
 
+  trackFunnelMetric: defineAction({
+    description: "Counts one funnel/Pixel event in the store database for Admin metrics (event + product + value only, no personal data).",
+    request: z.object({
+      event: z.enum(["PageView","ViewContent","AddToCart","InitiateCheckout","Purchase","Lead"]),
+      contentId: z.string().max(200).default(""),
+      contentName: z.string().max(200).default(""),
+      valueCents: z.number().int().min(0).max(100000000).default(0),
+      currency: z.string().max(10).default("BRL"),
+    }),
+    response: z.object({ ok: z.literal(true) }),
+    handler: async (ctx, args): Promise<{ ok: true }> => {
+      const db = ctx.db<typeof schema>();
+      await db.insert(schema.funnelEvents).values({
+        event: args.event,
+        contentId: args.contentId.trim(),
+        contentName: args.contentName.trim(),
+        valueCents: args.valueCents,
+        currency: args.currency.trim() || "BRL",
+      });
+      return { ok: true as const };
+    },
+  }),
+
   getDashboard: defineAction({
     description:
       "Admin earnings dashboard: revenue, orders, items, average ticket and affiliate commissions for a date range (from/to as YYYY-MM-DD in America/Sao_Paulo; empty = all time), with a per-day breakdown and the orders in range (PIN required).",
@@ -16379,6 +16402,8 @@ export const Actions = {
         sources: z.array(z.object({ label: z.string(), detail: z.string(), ordersCount: z.number(), confirmedCount: z.number(), revenueCents: z.number() })),
         cities: z.array(z.object({ label: z.string(), ordersCount: z.number(), confirmedCount: z.number(), revenueCents: z.number() })),
         visitSources: z.array(z.object({ label: z.string(), sessions: z.number() })),
+        funnel: z.array(z.object({ event: z.string(), label: z.string(), count: z.number(), valueCents: z.number() })),
+        funnelProducts: z.array(z.object({ contentId: z.string(), contentName: z.string(), viewContent: z.number(), addToCart: z.number(), initiateCheckout: z.number(), purchase: z.number() })),
         config: z.object({
           mpConfigured: z.boolean(),
           mpTokenKind: z.enum(["none", "test", "access", "public_key", "unknown"]),
@@ -16519,6 +16544,30 @@ export const Actions = {
         if (to && day > to) return false;
         return true;
       });
+      const funnelRowsAll = await db.select().from(schema.funnelEvents).orderBy(desc(schema.funnelEvents.id)).limit(10000);
+      const funnelRows = funnelRowsAll.filter((v) => {
+        const day = dayKeySP(v.createdAt);
+        if (from && day < from) return false;
+        if (to && day > to) return false;
+        return true;
+      });
+      const funnelLabels: Record<string,string> = { PageView:"PageView — páginas vistas", ViewContent:"ViewContent — produto visto", AddToCart:"AddToCart — sacola / Comprar Agora", InitiateCheckout:"InitiateCheckout — checkout iniciado", Purchase:"Purchase — compra paga", Lead:"Lead — cadastro" };
+      const funnel = Object.keys(funnelLabels).map((event) => {
+        const list = funnelRows.filter((x) => x.event === event);
+        return { event, label: funnelLabels[event], count: list.length, valueCents: list.reduce((a,x)=>a+x.valueCents,0) };
+      });
+      const funnelProdMap = new Map<string, {contentId:string;contentName:string;viewContent:number;addToCart:number;initiateCheckout:number;purchase:number}>();
+      for (const x of funnelRows) {
+        if (!x.contentId) continue;
+        const cur = funnelProdMap.get(x.contentId) ?? { contentId:x.contentId, contentName:x.contentName || x.contentId, viewContent:0, addToCart:0, initiateCheckout:0, purchase:0 };
+        if (x.contentName) cur.contentName = x.contentName;
+        if (x.event === "ViewContent") cur.viewContent++;
+        if (x.event === "AddToCart") cur.addToCart++;
+        if (x.event === "InitiateCheckout") cur.initiateCheckout++;
+        if (x.event === "Purchase") cur.purchase++;
+        funnelProdMap.set(x.contentId, cur);
+      }
+      const funnelProducts = [...funnelProdMap.values()].sort((a,b)=>(b.initiateCheckout+b.addToCart+b.viewContent)-(a.initiateCheckout+a.addToCart+a.viewContent)).slice(0,12);
       const sourceLabel = (o: OrderRow): { label: string; detail: string } => {
         if (o.affiliateCode) return { label: `Afiliado ${affByCode.get(o.affiliateCode)?.name ?? o.affiliateCode}`, detail: o.affiliateCode };
         if (o.utmSource || o.utmCampaign) return { label: o.utmSource || "Campanha", detail: [o.utmMedium, o.utmCampaign, o.utmContent].filter(Boolean).join(" · ") };
@@ -16638,6 +16687,8 @@ export const Actions = {
           summary: [summaryFor("Hoje", todayKey), summaryFor("7 dias", dayOffsetKey(6)), summaryFor("30 dias", dayOffsetKey(29))],
           sources: [...srcMap.values()].sort((a, b) => b.ordersCount - a.ordersCount).slice(0, 12),
           cities: [...cityMap.values()].sort((a, b) => b.ordersCount - a.ordersCount).slice(0, 12),
+          funnel,
+          funnelProducts,
           visitSources: [...visitSrcMap.entries()].map(([label, sessions]) => ({ label, sessions })).sort((a, b) => b.sessions - a.sessions).slice(0, 12),
           config: {
             mpConfigured: s.mpAccessToken.trim().length > 0,

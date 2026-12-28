@@ -468,6 +468,15 @@ ALTER TABLE coupon_leads ADD COLUMN IF NOT EXISTS referrer text NOT NULL DEFAULT
 ALTER TABLE coupon_leads ADD COLUMN IF NOT EXISTS landing_page text NOT NULL DEFAULT '';
 ALTER TABLE coupon_leads ADD COLUMN IF NOT EXISTS click_id text NOT NULL DEFAULT '';
 ALTER TABLE coupon_leads ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now();
+CREATE TABLE IF NOT EXISTS funnel_events (
+  id serial PRIMARY KEY,
+  event text NOT NULL,
+  content_id text NOT NULL DEFAULT '',
+  content_name text NOT NULL DEFAULT '',
+  value_cents integer NOT NULL DEFAULT 0,
+  currency text NOT NULL DEFAULT 'BRL',
+  created_at timestamptz NOT NULL DEFAULT now()
+);
 `;
 
 export const PG_TABLES = [
@@ -490,5 +499,6 @@ export const PG_TABLES = [
   "email_unsubscribes",
   "support_messages",
   "store_visits",
+  "funnel_events",
 ] as const;
 

@@ -627,3 +627,16 @@ export const storeVisits = pgTable("store_visits", {
   landingPage: text("landing_page").notNull().default(""),
   createdAt: timestamp("created_at", { mode: "date", withTimezone: true }).notNull().defaultNow(),
 });
+
+// Eventos do funil/Pixel contados na própria loja para o Admin
+// (PageView, ViewContent, AddToCart, InitiateCheckout, Purchase, Lead).
+// Sem dado pessoal: só evento, produto e valor.
+export const funnelEvents = pgTable("funnel_events", {
+  id: serial("id").primaryKey(),
+  event: text("event").notNull(),
+  contentId: text("content_id").notNull().default(""),
+  contentName: text("content_name").notNull().default(""),
+  valueCents: integer("value_cents").notNull().default(0),
+  currency: text("currency").notNull().default("BRL"),
+  createdAt: timestamp("created_at", { mode: "date", withTimezone: true }).notNull().defaultNow(),
+});

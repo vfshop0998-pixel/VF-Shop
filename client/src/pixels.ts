@@ -237,12 +237,18 @@ export function initAdPixels(pixels: AdPixels | AdPixels[]): void {
   }
 }
 
+
+function recordFunnelMetric(event: "PageView"|"ViewContent"|"AddToCart"|"InitiateCheckout"|"Purchase"|"Lead", contentId="", contentName="", valueCents=0, currency="BRL") {
+  try { void api.trackFunnelMetric({ event, contentId, contentName, valueCents: Math.max(0, Math.round(valueCents)), currency }); } catch {}
+}
+
 /** PageView em todos os pixels configurados (cada mudança de página). */
 export function trackPageView(pixels: AdPixels | AdPixels[]): void {
   try {
     if (!hasCookieConsent()) return;
     initAdPixels(pixels);
     const list = asPixelList(pixels);
+    recordFunnelMetric("PageView", window.location.hash || "/");
     if (list.some((p) => p.metaPixelId.trim())) window.fbq?.("track", "PageView");
     if (list.some((p) => p.googleAdsId.trim())) {
       window.gtag?.("event", "page_view", {
@@ -266,6 +272,7 @@ export function trackPurchase(
     const list = asPixelList(pixels);
     const value = Math.round(opts.valueBRL * 100) / 100;
     const currency = opts.currency ?? "BRL";
+    recordFunnelMetric("Purchase", opts.transactionId, "", Math.round(value*100), currency);
     if (list.some((p) => p.metaPixelId.trim())) {
       window.fbq?.("track", "Purchase", { value, currency });
     }
@@ -299,6 +306,7 @@ export function trackLead(pixels: AdPixels | AdPixels[]): void {
     if (!hasCookieConsent()) return;
     initAdPixels(pixels);
     const list = asPixelList(pixels);
+    recordFunnelMetric("Lead");
     if (list.some((p) => p.metaPixelId.trim())) {
       window.fbq?.("track", "Lead");
       window.fbq?.("track", "CompleteRegistration");
@@ -377,6 +385,7 @@ export function trackFunnelEvent(
       opts.eurPerUsd,
     );
     const quantity = Math.max(1, Math.round(opts.quantity ?? 1));
+    recordFunnelMetric(event, opts.contentId, opts.contentName ?? "", opts.valueCentsBRL, currency);
     if (list.some((p) => p.metaPixelId.trim())) {
       window.fbq?.("track", event, {
         value,

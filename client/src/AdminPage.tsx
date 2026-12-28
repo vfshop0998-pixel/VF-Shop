@@ -3307,6 +3307,33 @@ function DashboardPanel({ pin, onNavigate }: { pin: string; onNavigate: (tab: Ad
 
       {m && (
         <section className={sectionCls}>
+          <h2 className={h2Cls}>Funil / Meta Pixel na loja</h2>
+          <p className="mt-1 text-sm text-[var(--dim)]">PageView, ViewContent, AddToCart, InitiateCheckout, Purchase e Lead contados na própria VF Shop, no período escolhido acima. Começou a contar nesta versão; eventos antigos da Meta não entram retroativamente aqui.</p>
+          <div className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-3">
+            {m.funnel.map((x) => (
+              <div key={x.event} className="rounded-xl bg-[var(--space-surface-alt)] p-4 text-center">
+                <p className="font-display text-2xl font-black">{x.count}</p>
+                <p className="mt-1 text-xs font-bold text-[var(--dim)]">{x.label}</p>
+                {x.valueCents > 0 && <p className="mt-1 text-xs font-semibold">{fmtBRL(x.valueCents)}</p>}
+              </div>
+            ))}
+          </div>
+          <h3 className="font-display mt-5 font-extrabold">Funil por produto</h3>
+          {m.funnelProducts.length === 0 ? <p className="mt-2 text-sm text-[var(--dim)]">Nenhum produto com evento do funil neste período ainda.</p> : (
+            <ul className="mt-2 divide-y divide-[var(--border)]">
+              {m.funnelProducts.map((x) => (
+                <li key={x.contentId} className="py-2.5">
+                  <p className="font-semibold">{x.contentName}</p>
+                  <p className="mt-0.5 text-xs text-[var(--dim)]">Visto {x.viewContent} · Sacola/Comprar {x.addToCart} · Checkout {x.initiateCheckout} · Compra {x.purchase}</p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+
+      {m && (
+        <section className={sectionCls}>
           <h2 className={h2Cls}>Cadastros e cupons antes do checkout</h2>
           <p className="mt-1 text-sm text-[var(--dim)]">
             Quem se cadastrou no pré-cadastro e pegou o cupom, mesmo sem comprar. Dados só aqui no Admin, atrás do PIN. Só chame no WhatsApp/e-mail para oferta quem marcou consentimento de contato.
