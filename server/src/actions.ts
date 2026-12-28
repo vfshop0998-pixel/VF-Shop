@@ -10329,6 +10329,20 @@ async function ensureBulkProductsSeeded(ctx: Ctx): Promise<void> {
         }).where(eq(schema.catalogProducts.slug, p.slug));
       }
     }
+    // Versão 17 (2026-12-28): último lote de fotos e vídeos enviado
+    // pelo dono colocado no primeiro comentário do depilador, a
+    // pedido dele. Só as avaliações mudam (mídia do primeiro
+    // comentário); nome, data, estrelas, texto e contagem ficam.
+    if (prevVersion >= 1 && prevVersion < 17) {
+      const p = DEPILADOR_4EM1_UPDATE_2026_12_27;
+      if (existingSlugs.has(p.slug)) {
+        await db.update(schema.catalogProducts).set({
+          rating: p.rating,
+          reviewsCount: p.reviewsCount,
+          importedReviews: JSON.stringify(p.reviews.map(r=>({name:(r as {name?:string}).name ?? "",rating:r.rating,title:"",body:r.body,titleEn:"",bodyEn:r.bodyEn,titleEs:"",bodyEs:r.bodyEs,photoUrl:(r as {photoUrl?:string}).photoUrl ?? "",videoUrl:(r as {videoUrl?:string}).videoUrl ?? "",date:r.date}))),
+        }).where(eq(schema.catalogProducts.slug, p.slug));
+      }
+    }
     let nextSort = existing.reduce((m, r) => Math.max(m, r.sortOrder), 0);
     const usdRate = s.usdRate > 0 ? s.usdRate : 5;
     for (const rawP of prevVersion >= 1 ? (prevVersion < 7 ? NEW_PRODUCTS_2026_12_26 : []) : [...BULK_PRODUCTS, ...NEW_PRODUCTS_2026_12_26]) {

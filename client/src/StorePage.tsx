@@ -776,7 +776,8 @@ export function ReviewsSection({ reviews, summaryRating, variant = "cards" }: { 
           {list ? (
           <div className="mt-4 divide-y divide-[var(--border)] rounded-md bg-[var(--surface)] px-4 shadow-sm">
             {filtered.slice(0, visibleCount).map((r) => {
-              const vid = reviewVideoOf(r.videoUrl);
+              // Lista (formato Shopee): todos os vídeos do comentário aparecem como miniatura, não só o primeiro.
+              const vids = (r.videoUrl || "").split("|").map((v) => reviewVideoOf(v.trim())).filter((v): v is { src: string; poster: string } => v !== null);
               const photos = photoList(r.photoUrl);
               const body = reviewBodyOf(r, locale);
               const title = reviewTitleOf(r, locale);
@@ -804,14 +805,14 @@ export function ReviewsSection({ reviews, summaryRating, variant = "cards" }: { 
                   </p>
                   {title && <p className="mt-2 font-display font-bold leading-snug">{title}</p>}
                   <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed">{body}</p>
-                  {(vid || photos.length > 0) && (
+                  {(vids.length > 0 || photos.length > 0) && (
                     <div className="mt-3 flex flex-wrap gap-2">
-                      {vid && (
-                        <button type="button" onClick={() => setPreview({ kind: "video", src: vid.src })} aria-label={t("reviews.watchVideo", { name: r.name })} className="relative block h-20 w-20 overflow-hidden rounded bg-black/5">
+                      {vids.map((vid, vi) => (
+                        <button key={vi} type="button" onClick={() => setPreview({ kind: "video", src: vid.src })} aria-label={t("reviews.watchVideo", { name: r.name })} className="relative block h-20 w-20 overflow-hidden rounded bg-black/5">
                           {vid.poster ? <img src={vid.poster} alt={t("reviews.videoAlt", { name: r.name })} className="h-full w-full object-cover" loading="lazy" /> : <video src={vid.src} preload="metadata" muted playsInline aria-label={t("reviews.videoAlt", { name: r.name })} className="h-full w-full object-cover" />}
                           <span className="absolute inset-0 flex items-center justify-center bg-black/25 text-white"><Play size={20} className="fill-white" /></span>
                         </button>
-                      )}
+                      ))}
                       {photos.map((ph, pi) => (
                         <button key={pi} type="button" onClick={() => setPreview({ kind: "photo", src: resolveMedia(ph) })} aria-label={t("reviews.enlargePhoto", { n: pi + 1, name: r.name })} className="block h-20 w-20 overflow-hidden rounded bg-black/5">
                           <img src={resolveMedia(ph)} alt={t("reviews.photoAlt", { n: pi + 1, name: r.name })} className="h-full w-full object-cover" loading="lazy" />

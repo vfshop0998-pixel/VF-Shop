@@ -43,6 +43,7 @@ import {
 import { CASH_REGISTER_MP3_BASE64 } from "./cash-register-sound";
 import { DEPILADOR_4EM1_GIF } from "./bulk-products";
 import { DEPILADOR_REVIEW_PHOTOS } from "./depilador-review-photos";
+import { DEPILADOR_REVIEW_VIDEOS } from "./depilador-review-videos";
 import { EMAIL_LOGO_JPG_BASE64 } from "./email-logo";
 import {
   appmaxWebhookRegistrationStatus,
@@ -266,6 +267,38 @@ const server = createServer(async (req, res) => {
       if (photo) {
         res.writeHead(200, { "Content-Type": "image/jpeg", "Cache-Control": "public, max-age=86400" });
         res.end(Buffer.from(photo, "base64"));
+        return;
+      }
+    }
+    if (req.method === "GET" && url.pathname.startsWith("/depilador-avaliacao-video/")) {
+      const key = url.pathname.slice("/depilador-avaliacao-video/".length).replace(/\.mp4$/, "");
+      const video = DEPILADOR_REVIEW_VIDEOS[key];
+      if (video) {
+        const buf = Buffer.from(video, "base64");
+        const range = req.headers.range;
+        const m = range ? /^bytes=(\d*)-(\d*)$/.exec(range) : null;
+        if (m && (m[1] || m[2])) {
+          const start = m[1] ? Number(m[1]) : Math.max(0, buf.length - Number(m[2]));
+          const end = m[1] && m[2] ? Math.min(buf.length - 1, Number(m[2])) : buf.length - 1;
+          if (start <= end && start < buf.length) {
+            res.writeHead(206, {
+              "Content-Type": "video/mp4",
+              "Cache-Control": "public, max-age=86400",
+              "Accept-Ranges": "bytes",
+              "Content-Range": `bytes ${start}-${end}/${buf.length}`,
+              "Content-Length": String(end - start + 1),
+            });
+            res.end(buf.subarray(start, end + 1));
+            return;
+          }
+        }
+        res.writeHead(200, {
+          "Content-Type": "video/mp4",
+          "Cache-Control": "public, max-age=86400",
+          "Accept-Ranges": "bytes",
+          "Content-Length": String(buf.length),
+        });
+        res.end(buf);
         return;
       }
     }
