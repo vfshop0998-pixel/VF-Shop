@@ -480,7 +480,7 @@ export function StoryBubble({
               />
             ) : (
               <span className="flex h-full w-full items-center justify-center rounded-full border-2 border-white bg-[var(--accent)] font-display text-lg font-black text-white">
-                {current.name.charAt(0).toUpperCase()}
+                {current.name ? current.name.charAt(0).toUpperCase() : "★"}
               </span>
             )}
           </button>
@@ -541,7 +541,7 @@ export function StoryBubble({
               <img src={thumb} alt="" className="h-10 w-10 rounded-full border border-white/40 object-cover" />
             ) : (
               <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--accent)] font-display font-black text-white">
-                {current.name.charAt(0).toUpperCase()}
+                {current.name ? current.name.charAt(0).toUpperCase() : "★"}
               </span>
             )}
             <div className="min-w-0 flex-1">
@@ -767,7 +767,7 @@ export function ReviewsSection({ reviews }: { reviews: Review[] }) {
               <article key={r.id} className="rounded-2xl bg-[var(--surface)] p-5 shadow-sm">
                 <div className="flex items-center gap-3">
                   <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--accent)] font-display text-base font-bold text-white">
-                    {r.name.charAt(0).toUpperCase()}
+                    {r.name ? r.name.charAt(0).toUpperCase() : "★"}
                   </span>
                   <div>
                     <p className="flex items-center gap-2 font-semibold leading-tight">
@@ -956,7 +956,7 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
           ? baseSettings.descriptionBlocksEs
           : baseSettings.descriptionBlocks,
   };
-  const reviews: Review[] = copy ? copy.importedReviews.map((r, i) => ({ id: i + 1, name: r.name || t("reviews.customerFallback"), rating: Math.min(5, Math.max(1, Math.round(r.rating) || 5)), title: r.title ?? "", body: r.body, titleEn: r.titleEn ?? "", bodyEn: r.bodyEn ?? "", titleEs: r.titleEs ?? "", bodyEs: r.bodyEs ?? "", photoUrl: r.photoUrl, videoUrl: r.videoUrl, verified: false, createdAt: r.date || "" })) : baseReviews;
+  const reviews: Review[] = copy ? copy.importedReviews.map((r, i) => ({ id: i + 1, name: r.name || "", rating: Math.min(5, Math.max(1, Math.round(r.rating) || 5)), title: r.title ?? "", body: r.body, titleEn: r.titleEn ?? "", bodyEn: r.bodyEn ?? "", titleEs: r.titleEs ?? "", bodyEs: r.bodyEs ?? "", photoUrl: r.photoUrl, videoUrl: r.videoUrl, verified: false, createdAt: r.date || "" })) : baseReviews;
   const mainVideo = locale === "es" ? PRODUCT_VIDEO_ES : locale === "en" ? PRODUCT_VIDEO_EN : PRODUCT_VIDEO;
   const mainVideoPoster = locale === "es" ? PRODUCT_VIDEO_ES_POSTER : locale === "en" ? PRODUCT_VIDEO_EN_POSTER : PRODUCT_VIDEO_POSTER;
   const copyVideoSrc = copy ? (copy.videoUrl === "asset:demo-video" ? mainVideo : copy.videoUrl ? resolveMedia(copy.videoUrl) : "") : mainVideo;

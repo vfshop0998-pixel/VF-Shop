@@ -310,7 +310,7 @@ export function ProductPage({
     () =>
       (product?.importedReviews ?? []).map((r, i) => ({
         id: i + 1,
-        name: r.name || tr("reviews.customerFallback"),
+        name: r.name || "",
         rating: Math.min(5, Math.max(1, Math.round(r.rating) || 5)),
         title: r.title ?? "",
         body: r.body,
