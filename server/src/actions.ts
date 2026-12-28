@@ -3255,11 +3255,9 @@ function salePushPayload(
         // Título curto para o 🎉 ficar ao lado do método no celular,
         // sem quebrar para a linha de baixo.
         title: phrase
-          ? `Pedido Aprovado ${phrase
-              .replace(/^no /, "No ")
-              .replace("cartão", "Cartão")} 🎉`
-          : "Pedido Aprovado 🎉",
-        body: `Total do pedido: ${total} · Pedido concluído com sucesso`,
+          ? `Venda Aprovada ${phrase.replace("cartão", "Cartão")}! 🎉`
+          : "Venda Aprovada! 🎉",
+        body: `Valor total: ${total}`,
         url: "/#/admin",
         tag: `vf-shop-pago-${order.code}`,
         sound: "cash-register",
@@ -3270,11 +3268,12 @@ function salePushPayload(
         // Sem o "Novo" para o 🎉 caber ao lado do método
         // (PayPal/Pix/Cartão) sem quebrar para a linha de baixo.
         title: phrase
-          ? `Pedido Gerado ${phrase
-              .replace(/^no /, "No ")
-              .replace("cartão", "Cartão")} 🎉`
-          : "Pedido Gerado 🎉",
-        body: `Total do pedido: ${total} · Aguardando pagamento`,
+          ? `${phrase
+              .replace(/^no /, "")
+              .replace(/^em /, "")
+              .replace("cartão", "Cartão")} gerado! ⏳`
+          : "Pedido gerado! ⏳",
+        body: `Valor total: ${total}`,
         url: "/#/admin",
         tag: `vf-shop-pedido-${order.code}`,
         sound: "cash-register",
@@ -3311,18 +3310,21 @@ function affiliateSalePushPayload(
     ? {
         // Afiliado vê só a comissão dele, nunca o total do pedido.
         title: phrase
-          ? `Venda aprovada ${phrase} 🎉`
-          : "Venda aprovada 🎉",
-        body: `Valor total da sua comissão: ${commission} · Pedido concluído com sucesso`,
+          ? `Venda Aprovada ${phrase.replace("cartão", "Cartão")}! 🎉`
+          : "Venda Aprovada! 🎉",
+        body: `Valor total da sua comissão: ${commission}`,
         url: "/#/afiliado",
         tag: `vf-shop-afiliado-pago-${order.code}`,
         sound: "cash-register",
       }
     : {
         title: phrase
-          ? `Pedido gerado ${phrase} pelo seu link`
-          : "Pedido gerado pelo seu link",
-        body: `Comissão prevista: ${commission} · Aguardando pagamento`,
+          ? `${phrase
+              .replace(/^no /, "")
+              .replace(/^em /, "")
+              .replace("cartão", "Cartão")} gerado! ⏳`
+          : "Pedido gerado! ⏳",
+        body: `Comissão prevista: ${commission}`,
         url: "/#/afiliado",
         tag: `vf-shop-afiliado-pedido-${order.code}`,
         sound: "cash-register",
