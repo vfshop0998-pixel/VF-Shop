@@ -31,7 +31,7 @@ export type BulkProduct = {
   videoUrl?: string;
   onlyVersion?: number;
 };
-export const BULK_CATALOG_VERSION = 11;
+export const BULK_CATALOG_VERSION = 12;
 export const DEPILADOR_4EM1_UPDATE_2026_12_27 = {
   slug: "conjunto-de-depilador-eletrico-feminino-recarregavel-4-em-1",
   photos: [
@@ -41,15 +41,20 @@ export const DEPILADOR_4EM1_UPDATE_2026_12_27 = {
     "https://mononashop.cl/cdn/shop/files/depiladora-recargable-4-en-1-para-mujer-estudio.jpg?v=1792355249&width=1024",
     "https://media.falabella.com/falabellaPE/154864008_02/w=1500,h=1500,fit=cover",
     "https://www.revivicare.com/cdn/shop/files/Kit_de_Depilacao_Elegante_no_Banheiro.png?v=1790862379&width=1024",
-    "https://tualoja.store/cdn/shop/files/1786739437__1786739436714-c3f0b83e5437445cf68387f014__original.jpg?v=1792175559&width=1420",
+    "https://ae-pic-a1.aliexpress-media.com/kf/Sa25d36f0ecbc4017847f9562d0f5ec91a.jpg",
+    "https://ae-pic-a1.aliexpress-media.com/kf/S1786c74012e84500aebde4f372bd78fea.jpg",
+    "https://lojamorela.com/cdn/shop/files/depilador-multifuncional-4-em-1-beneficios-loja-morela.webp?v=1774988240&width=1500",
+    "https://lojamorela.com/cdn/shop/files/tecnologia-laminas-depilacao-corpo-loja-morela.webp?v=1774988309&width=1500",
+    "https://lojamorela.com/cdn/shop/files/acessorios-depilador-feminino-completo-loja-morela.webp?v=1775067535&width=1500",
+    "https://lojamorela.com/cdn/shop/files/resultado-pele-lisa-depilador-morela-loja-morela.webp?v=1774988334&width=1500",
   ],
   videoUrl: "https://www.youtube.com/shorts/VbpqU5h-nGk",
   // Avaliações reais expostas publicamente para o mesmo tipo de kit
   // 4 em 1. A fonte anonimiza autores, portanto nenhum nome é
   // inventado: a página mostra a nota agregada e os textos reais com
   // data, sem autor genérico.
-  rating: "4.4",
-  reviewsCount: 2333,
+  rating: "5.0",
+  reviewsCount: 4,
   reviews: [
     { rating: 5, date: "2026-10-24", body: "Veio tudo certinho bonito só tenho que recomendar compra em gente.", bodyEn: "Everything arrived just right and beautiful. I can only recommend buying it, everyone.", bodyEs: "Llegó todo perfecto y bonito. Solo puedo recomendar la compra." },
     { rating: 5, date: "2026-11-17", body: "Amei, chegou super rápido, não estava com grandes expectativas mais atendeu super bem, não precisa de esforço para usar e portátil.", bodyEn: "I loved it. It arrived very fast, exceeded my expectations, takes no effort to use and is portable.", bodyEs: "Me encantó. Llegó muy rápido, superó mis expectativas, no requiere esfuerzo para usarlo y es portátil." },
