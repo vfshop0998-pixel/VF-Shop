@@ -41,7 +41,7 @@ import {
 //   ("Preferências de cookies"), que reabre o banner.
 // ---------------------------------------------------------------------------
 
-const WELCOME_KEY = "vf-welcome-popup-v2";
+const WELCOME_KEY = "vf-welcome-popup-v3";
 const COUPON_KEY = "vf-coupon-apply";
 const APP_COUPON_SEEN_KEY = "vf-app-coupon-seen";
 export const SIGNUP_COUPON_CODE = "VF15";
@@ -266,17 +266,28 @@ export function WelcomePopup({
     const startedAt = Date.now();
     const delayMs = Math.max(0, Math.min(120, delaySeconds)) * 1000;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let shown = false;
+    const tryShow = () => {
+      if (shown) return;
+      if (getCookieConsent() === null) return;
+      if (Date.now() - startedAt < delayMs) return;
+      const doc = document.documentElement;
+      const scrollable = Math.max(0, doc.scrollHeight - window.innerHeight);
+      const scrolledEnough =
+        window.scrollY >= Math.min(700, Math.max(320, scrollable * 0.25));
+      if (!scrolledEnough) return;
+      shown = true;
+      setVisible(true);
+    };
     const check = () => {
-      if (getCookieConsent() === null) {
-        timer = setTimeout(check, 600);
-        return;
-      }
-      const remaining = delayMs - (Date.now() - startedAt);
-      timer = setTimeout(() => setVisible(true), Math.max(0, remaining));
+      tryShow();
+      if (!shown) timer = setTimeout(check, 600);
     };
     check();
+    window.addEventListener("scroll", tryShow, { passive: true });
     return () => {
       if (timer) clearTimeout(timer);
+      window.removeEventListener("scroll", tryShow);
     };
   }, [delaySeconds]);
 
@@ -326,7 +337,7 @@ export function WelcomePopup({
           onSubmit={(e) => {
             e.preventDefault();
             setError("");
-            if (name.trim().length < 2) {
+            if (name.trim().split(/\s+/).filter(Boolean).length < 2) {
               setError(t("welcome.nameRequired"));
               return;
             }

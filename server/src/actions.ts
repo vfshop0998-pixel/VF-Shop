@@ -15959,6 +15959,9 @@ export const Actions = {
       if (!s.showWelcomePopup) {
         throw new Error("O cadastro com cupom está desativado no momento.");
       }
+      if (args.name.trim().split(/\s+/).filter(Boolean).length < 2) {
+        throw new Error("Informe seu nome completo.");
+      }
       const db = ctx.db<typeof schema>();
       const email = args.email.trim().toLowerCase();
       let digits = args.whatsapp.replace(/\D/g, "");
