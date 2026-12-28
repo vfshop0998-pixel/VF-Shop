@@ -2277,7 +2277,7 @@ export function Footer({ settings, branding, market, localeOverride }: { setting
         <div className="mx-auto max-w-xl text-sm leading-relaxed text-white/92">
           <p className="font-display text-base font-bold text-white">VF Shop — Loja online</p>
           {cnpj ? <p>CNPJ: {cnpj}</p> : null}
-          <p>Centro, nº 251 — Petrolina/PE</p>
+          <p>R. Barão do Rio Branco, 2011 — Centro, Petrolina/PE</p>
           <p>
             Atendimento pelo{" "}
             <a href="https://wa.me/message/54QPUFUTYUZAE1" target="_blank" rel="noreferrer" className="font-semibold text-white underline underline-offset-2">
@@ -2302,8 +2302,8 @@ export function Footer({ settings, branding, market, localeOverride }: { setting
           <p className="mb-3 mt-7 font-display text-lg font-bold text-white">
             Formas de envio
           </p>
-          <div className="mx-auto flex max-w-md flex-wrap items-stretch justify-center gap-2" aria-label="Formas de envio: Correios, SEDEX e PAC">
-            {["Correios", "SEDEX", "PAC"].map((name) => (
+          <div className="mx-auto flex max-w-md flex-wrap items-stretch justify-center gap-2" aria-label="Formas de envio: Correios, SEDEX, PAC e transportadoras particulares">
+            {["Correios", "SEDEX", "PAC", "Transportadoras"].map((name) => (
               <span key={name} className="inline-flex min-w-[96px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-white px-3 py-2.5 font-display text-sm font-extrabold tracking-wide text-[#07507e] shadow-sm">
                 <Truck size={16} className="shrink-0 text-[#0b7ab8]" /> {name}
               </span>
