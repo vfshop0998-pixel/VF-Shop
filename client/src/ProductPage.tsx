@@ -85,12 +85,25 @@ const DEPILADOR_SLUG = "conjunto-de-depilador-eletrico-feminino-recarregavel-4-e
  * (500mAh, USB, seco/molhado sem mergulhar, áreas de uso).
  */
 function DepiladorPremium() {
+  const headsImg =
+    "https://lojamorela.com/cdn/shop/files/acessorios-depilador-feminino-completo-loja-morela.webp?v=1775067535&width=1500";
   const heads = [
-    { id: "corporal", img: "https://lojamorela.com/cdn/shop/files/tecnologia-laminas-depilacao-corpo-loja-morela.webp?v=1774988309&width=1500", label: "Corporal", area: "Pernas e axilas", text: "A cabeça maior, para deslizar com calma nas áreas maiores do corpo e deixar a pele lisinha no banho ou fora dele." },
-    { id: "facial", img: "https://lojamorela.com/cdn/shop/files/resultado-pele-lisa-depilador-morela-loja-morela.webp?v=1774988334&width=1500", label: "Facial", area: "Buço e rosto", text: "A cabeça redondinha, feita para os pelinhos finos do rosto e do buço, com toque suave e sem forçar a pele." },
-    { id: "sobrancelha", img: "https://lojamorela.com/cdn/shop/files/acessorios-depilador-feminino-completo-loja-morela.webp?v=1775067535&width=1500", label: "Sobrancelha", area: "Detalhes e acabamento", text: "A cabeça fininha, para desenhar e limpar os cantinhos da sobrancelha e fazer o acabamento dos detalhes." },
-    { id: "nariz", img: "https://lojamorela.com/cdn/shop/files/depilador-multifuncional-4-em-1-beneficios-loja-morela.webp?v=1774988240&width=1500", label: "Nariz", area: "Nariz e orelha", text: "A pontinha própria para os pelinhos do nariz e da orelha, rápida e sem puxar." },
+    { id: "corporal", top: "-5%", label: "Corporal", area: "Cabeça depiladora corporal — pernas e axilas", text: "A cabeça maior, para deslizar com calma nas áreas maiores do corpo e deixar a pele lisinha no banho ou fora dele." },
+    { id: "facial", top: "-103%", label: "Facial", area: "Cabeça depiladora facial — buço e rosto", text: "A cabeça redondinha, feita para os pelinhos finos do rosto e do buço, com toque suave e sem forçar a pele." },
+    { id: "nariz", top: "-205%", label: "Nariz", area: "Cabeça aparadora de pelos do nariz e da orelha", text: "A pontinha própria para os pelinhos do nariz e da orelha, rápida e sem puxar." },
+    { id: "sobrancelha", top: "-307%", label: "Sobrancelha", area: "Cabeça aparadora de sobrancelhas — detalhes e acabamento", text: "A cabeça fininha, para desenhar e limpar os cantinhos da sobrancelha e fazer o acabamento dos detalhes." },
   ];
+  const headCrop = (top: string, alt: string) => (
+    <span className="relative block w-full overflow-hidden" style={{ aspectRatio: "235 / 225" }}>
+      <img
+        src={headsImg}
+        alt={alt}
+        loading="lazy"
+        className="absolute max-w-none"
+        style={{ width: "425%", left: "-19%", top }}
+      />
+    </span>
+  );
   const [head, setHead] = useState(0);
   // Imagens passando sozinhas (pedido do dono); toque troca na hora
   // e o giro continua a partir da cabeça escolhida.
@@ -137,14 +150,15 @@ function DepiladorPremium() {
               role="tab"
               aria-selected={head === i}
               onClick={() => setHead(i)}
-              className={`min-h-12 rounded-2xl px-1 py-2 text-[13px] font-extrabold leading-tight transition active:scale-95 ${head === i ? "bg-white text-[#07507e] shadow" : "bg-white/15 text-white"}`}
+              className={`overflow-hidden rounded-2xl text-[13px] font-extrabold leading-tight transition active:scale-95 ${head === i ? "bg-white text-[#07507e] shadow" : "bg-white/15 text-white"}`}
             >
-              {h.label}
+              {headCrop(h.top, h.area)}
+              <span className="block px-1 py-2">{h.label}</span>
             </button>
           ))}
         </div>
         <div key={heads[head]!.id} className="vf-premium-in mt-4 overflow-hidden rounded-2xl bg-white/10 backdrop-blur">
-          <img src={heads[head]!.img} alt={heads[head]!.area} loading="lazy" className="aspect-square w-full object-cover" />
+          <div className="mx-auto w-full max-w-[340px] pt-4">{headCrop(heads[head]!.top, heads[head]!.area)}</div>
           <div className="p-4">
           <p className="font-display text-lg font-extrabold">{heads[head]!.area}</p>
           <p className="mt-1 text-sm leading-relaxed text-white/90">{heads[head]!.text}</p>
@@ -1010,11 +1024,6 @@ export function ProductPage({
               <InstallmentBrands intl={intl} />
             </div>
 
-            {/* Experiência premium interativa, só no depilador e em
-                português: cabeças tocáveis, benefícios, passo a passo
-                e dúvidas, sem mexer no restante da loja. */}
-            {slug === DEPILADOR_SLUG && locale === "pt" && !intl && <DepiladorPremium />}
-
             {/* Antes e Depois em slider de arrastar, igual ao da escova.
                 Sem antes/depois, a descrição vira o gatilho da barra
                 inferior. */}
@@ -1126,6 +1135,11 @@ export function ProductPage({
                 </dl>
               </section>
             )}
+
+            {/* Experiência premium interativa, só no depilador e em
+                português, mais para baixo (28/12): depois da descrição
+                e das características, antes das avaliações. */}
+            {slug === DEPILADOR_SLUG && locale === "pt" && !intl && <DepiladorPremium />}
 
             {/* Avaliações com foto/vídeo, mesma seção da escova */}
             {reviews.length > 0 && (

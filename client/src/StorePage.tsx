@@ -645,13 +645,16 @@ export function ReviewsSection({ reviews, summaryRating }: { reviews: Review[]; 
   const hasMedia = (r: Review) =>
     photoList(r.photoUrl).length > 0 || reviewVideoOf(r.videoUrl) !== null;
   const mediaCount = reviews.filter(hasMedia).length;
-  // Ordem honesta e útil: avaliações com foto/vídeo primeiro e, dentro
-  // de cada grupo, as mais recentes pela data real da avaliação. A
+  // Ordem honesta e útil: avaliações com foto/vídeo primeiro, depois
+  // as com nome real do cliente, e dentro de cada grupo as mais
+  // recentes pela data real da avaliação. A
   // ordem que vem do banco é por id de importação, então sem ordenar
   // pela data uma avaliação antiga podia aparecer antes da mais nova.
+  const hasName = (r: Review) => (r.name ?? "").trim().length > 0;
   const sorted = [...reviews].sort(
     (a, b) =>
       Number(hasMedia(b)) - Number(hasMedia(a)) ||
+      Number(hasName(b)) - Number(hasName(a)) ||
       Date.parse(b.createdAt || "") - Date.parse(a.createdAt || ""),
   );
   const filtered =
