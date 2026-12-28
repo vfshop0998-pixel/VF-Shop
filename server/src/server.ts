@@ -42,6 +42,7 @@ import {
 } from "./pwa";
 import { CASH_REGISTER_MP3_BASE64 } from "./cash-register-sound";
 import { DEPILADOR_4EM1_GIF } from "./bulk-products";
+import { DEPILADOR_REVIEW_PHOTOS } from "./depilador-review-photos";
 import { EMAIL_LOGO_JPG_BASE64 } from "./email-logo";
 import {
   appmaxWebhookRegistrationStatus,
@@ -258,6 +259,15 @@ const server = createServer(async (req, res) => {
       res.writeHead(200, { "Content-Type": "image/gif", "Cache-Control": "public, max-age=86400" });
       res.end(Buffer.from(DEPILADOR_4EM1_GIF.replace(/^data:image\/gif;base64,/, ""), "base64"));
       return;
+    }
+    if (req.method === "GET" && url.pathname.startsWith("/depilador-avaliacao/")) {
+      const key = url.pathname.slice("/depilador-avaliacao/".length).replace(/\.jpg$/, "");
+      const photo = DEPILADOR_REVIEW_PHOTOS[key];
+      if (photo) {
+        res.writeHead(200, { "Content-Type": "image/jpeg", "Cache-Control": "public, max-age=86400" });
+        res.end(Buffer.from(photo, "base64"));
+        return;
+      }
     }
     if (req.method === "GET" && url.pathname === "/cash-register.mp3") {
       res.writeHead(200, {

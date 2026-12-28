@@ -626,7 +626,8 @@ export function StoryBubble({
 
 type ReviewFilter = "all" | "media" | 5 | 4 | 3 | 2 | 1;
 
-export function ReviewsSection({ reviews, summaryRating }: { reviews: Review[]; summaryRating?: number }) {
+export function ReviewsSection({ reviews, summaryRating, variant = "cards" }: { reviews: Review[]; summaryRating?: number; variant?: "cards" | "list" }) {
+  const list = variant === "list";
   const { t, dateOnly, locale } = useLocale();
   const [preview, setPreview] = useState<{ kind: "photo" | "video"; src: string } | null>(null);
   const [visibleCount, setVisibleCount] = useState(30);
@@ -679,7 +680,7 @@ export function ReviewsSection({ reviews, summaryRating }: { reviews: Review[]; 
   ];
   return (
     <section aria-label={t("reviews.sectionAria")} className="mx-auto max-w-3xl px-4">
-      <h2 className="text-center font-display text-2xl font-extrabold">{locale === "pt" ? <>Confiado por <span className="text-[var(--accent)]">nossos clientes</span></> : t("reviews.title")}</h2>
+      <h2 className={list ? "font-display text-xl font-extrabold" : "text-center font-display text-2xl font-extrabold"}>{list && locale === "pt" ? "Avaliações do produto" : locale === "pt" ? <>Confiado por <span className="text-[var(--accent)]">nossos clientes</span></> : t("reviews.title")}</h2>
       {locale !== "pt" && reviews.some((r) => !(locale === "es" ? (r.bodyEs ?? r.bodyEn ?? "") : (r.bodyEn ?? "")).trim()) && t("reviews.originalNote") ? (
         <p className="mt-1 text-sm text-[var(--dim)]">{t("reviews.originalNote")}</p>
       ) : null}
@@ -693,9 +694,9 @@ export function ReviewsSection({ reviews, summaryRating }: { reviews: Review[]; 
         </div>
       ) : (
         <>
-          <div className="mt-4 flex flex-col gap-5 rounded-2xl bg-[var(--surface)] p-5 shadow-sm sm:flex-row sm:items-center">
+          <div className={list ? "mt-4 flex flex-col gap-5 rounded-md border border-orange-100 bg-[#fff8f3] p-5 sm:flex-row sm:items-center" : "mt-4 flex flex-col gap-5 rounded-2xl bg-[var(--surface)] p-5 shadow-sm sm:flex-row sm:items-center"}>
             <div className="text-center sm:w-40">
-              <p className="font-display text-5xl font-black">{locale === "en" ? avg.toFixed(1) : avg.toFixed(1).replace(".", ",")}</p>
+              <p className={list ? "font-display text-5xl font-black text-[#ee4d2d]" : "font-display text-5xl font-black"}>{locale === "en" ? avg.toFixed(1) : avg.toFixed(1).replace(".", ",")}</p>
               <div className="mt-1 flex justify-center">
                 <Stars value={avg} size={18} />
               </div>
@@ -733,14 +734,14 @@ export function ReviewsSection({ reviews, summaryRating }: { reviews: Review[]; 
                   onClick={() => selectFilter(chip.key)}
                   aria-pressed={active}
                   aria-label={t("reviews.filterAria", { label: chip.label, count: chip.count })}
-                  className={`font-display min-h-10 rounded-full border-2 px-3.5 py-1.5 text-sm font-bold transition-colors ${
+                  className={list ? `min-h-10 rounded-md border px-3.5 py-1.5 text-sm transition-colors ${active ? "border-[#ee4d2d] bg-white font-semibold text-[#ee4d2d]" : "border-[var(--border)] bg-[var(--surface)] text-[var(--text)]"}` : `font-display min-h-10 rounded-full border-2 px-3.5 py-1.5 text-sm font-bold transition-colors ${
                     active
                       ? "border-[var(--orange)] bg-[var(--orange)] text-white"
                       : "border-[var(--border)] bg-[var(--surface)] text-[var(--text)]"
                   }`}
                 >
                   {chip.label}
-                  <span className={active ? "text-white/85" : "text-[var(--dim)]"}>
+                  <span className={active && !list ? "text-white/85" : "text-[var(--dim)]"}>
                     {" "}
                     ({chip.count})
                   </span>
@@ -770,6 +771,59 @@ export function ReviewsSection({ reviews, summaryRating }: { reviews: Review[]; 
                 {t("reviews.seeAll")}
               </button>
             </div>
+          ) : (
+          <>
+          {list ? (
+          <div className="mt-4 divide-y divide-[var(--border)] rounded-md bg-[var(--surface)] px-4 shadow-sm">
+            {filtered.slice(0, visibleCount).map((r) => {
+              const vid = reviewVideoOf(r.videoUrl);
+              const photos = photoList(r.photoUrl);
+              const body = reviewBodyOf(r, locale);
+              const title = reviewTitleOf(r, locale);
+              return (
+              <article key={r.id} className="flex gap-3 py-4">
+                <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#0b7ab8] to-[#07507e] font-display text-base font-black text-white">
+                  {r.name ? r.name.charAt(0).toUpperCase() : "★"}
+                </span>
+                <div className="min-w-0 flex-1">
+                  {r.name && <p className="truncate text-sm font-semibold leading-tight">{r.name}</p>}
+                  {r.rating > 0 && (
+                    <span className="mt-1 flex gap-0.5" aria-label={t("reviews.starsAria", { v: r.rating })}>
+                      {[1, 2, 3, 4, 5].map((i) => (
+                        <Star key={i} size={14} className={i <= Math.round(r.rating) ? "fill-[#ee4d2d] text-[#ee4d2d]" : "fill-gray-200 text-gray-200"} />
+                      ))}
+                    </span>
+                  )}
+                  <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--dim)]">
+                    <span>{dateOnly(r.createdAt)}</span>
+                    {r.verified && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700">
+                        <BadgeCheck size={12} /> {t("reviews.verified")}
+                      </span>
+                    )}
+                  </p>
+                  {title && <p className="mt-2 font-display font-bold leading-snug">{title}</p>}
+                  <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed">{body}</p>
+                  {(vid || photos.length > 0) && (
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {vid && (
+                        <button type="button" onClick={() => setPreview({ kind: "video", src: vid.src })} aria-label={t("reviews.watchVideo", { name: r.name })} className="relative block h-20 w-20 overflow-hidden rounded bg-black/5">
+                          {vid.poster ? <img src={vid.poster} alt={t("reviews.videoAlt", { name: r.name })} className="h-full w-full object-cover" loading="lazy" /> : <video src={vid.src} preload="metadata" muted playsInline aria-label={t("reviews.videoAlt", { name: r.name })} className="h-full w-full object-cover" />}
+                          <span className="absolute inset-0 flex items-center justify-center bg-black/25 text-white"><Play size={20} className="fill-white" /></span>
+                        </button>
+                      )}
+                      {photos.map((ph, pi) => (
+                        <button key={pi} type="button" onClick={() => setPreview({ kind: "photo", src: resolveMedia(ph) })} aria-label={t("reviews.enlargePhoto", { n: pi + 1, name: r.name })} className="block h-20 w-20 overflow-hidden rounded bg-black/5">
+                          <img src={resolveMedia(ph)} alt={t("reviews.photoAlt", { n: pi + 1, name: r.name })} className="h-full w-full object-cover" loading="lazy" />
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </article>
+              );
+            })}
+          </div>
           ) : (
           <>
           <div className="-mx-4 mt-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -859,6 +913,8 @@ export function ReviewsSection({ reviews, summaryRating }: { reviews: Review[]; 
             })}
           </div>
           <p className="text-center text-xs font-semibold text-[var(--dim)]">{locale === "en" ? "Swipe to see more reviews" : locale === "es" ? "Desliza para ver más opiniones" : "Arraste para o lado para ver mais avaliações"}</p>
+          </>
+          )}
           </>
           )}
           {visibleCount < filteredTotal && (

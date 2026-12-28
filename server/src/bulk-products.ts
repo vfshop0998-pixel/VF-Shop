@@ -31,7 +31,7 @@ export type BulkProduct = {
   videoUrl?: string;
   onlyVersion?: number;
 };
-export const BULK_CATALOG_VERSION = 15;
+export const BULK_CATALOG_VERSION = 16;
 export const DEPILADOR_4EM1_UPDATE_2026_12_27 = {
   slug: "conjunto-de-depilador-eletrico-feminino-recarregavel-4-em-1",
   photos: [
@@ -49,14 +49,23 @@ export const DEPILADOR_4EM1_UPDATE_2026_12_27 = {
     "https://ae-pic-a1.aliexpress-media.com/kf/S1786c74012e84500aebde4f372bd78fea.jpg",
   ],
   videoUrl: "https://www.youtube.com/shorts/VbpqU5h-nGk",
-  // Avaliações reais: 4 em português com autor anonimizado pela fonte
+  // Avaliações reais: 5 brasileiras dos prints enviados pelo dono em
+  // 2026-12-28 (nome de usuário, data, 5 estrelas e foto da própria
+  // avaliação; texto só até onde o print mostra, com reticências onde
+  // a tela cortava), 4 em português com autor anonimizado pela fonte
   // e 7 do mesmo modelo SN-8866 com nome e data reais, traduzidas
-  // fielmente. A segunda fonte expõe só o agregado 4,7 (5x5 + 2x4),
+  // fielmente. Essa última fonte expõe só o agregado 4,7 (5x5 + 2x4),
   // sem estrela individual nem foto: rating 0 = sem estrela exibida,
-  // nenhum nome, nota ou foto inventado. Agregado combinado 4,8/11.
-  rating: "4.8",
-  reviewsCount: 11,
+  // nenhum nome, nota ou foto inventado. Agregado: (25 + 20 + 33)/16
+  // = 4,875, exibido 4,9 com 16 avaliações legíveis.
+  rating: "4.9",
+  reviewsCount: 16,
   reviews: [
+    { name: "joelmagoncalves302", rating: 5, date: "2026-09-28", photoUrl: "/depilador-avaliacao/joelma-1.jpg", body: "Eficiência: removi pelos com facilidade e sem dor\nVersatilidade: muito versátil\nConforto: o aparador é leve e silencioso\n\nSuper recomendo, produto excelente, ameiiii", bodyEn: "Efficiency: I removed hair easily and painlessly\nVersatility: very versatile\nComfort: the trimmer is light and quiet\n\nI highly recommend it, excellent product, I loved it", bodyEs: "Eficiencia: quité el vello con facilidad y sin dolor\nVersatilidad: muy versátil\nComodidad: la recortadora es ligera y silenciosa\n\nLo recomiendo mucho, producto excelente, me encantó" },
+    { name: "arie..carvalho", rating: 5, date: "2026-08-07", photoUrl: "", body: "Eficiência: olha, achei muito prático e funcional", bodyEn: "Efficiency: look, I found it very practical and functional", bodyEs: "Eficiencia: mira, me pareció muy práctico y funcional" },
+    { name: "faela26", rating: 5, date: "2026-07-31", photoUrl: "/depilador-avaliacao/faela-1.jpg|/depilador-avaliacao/faela-2.jpg|/depilador-avaliacao/faela-3.jpg|/depilador-avaliacao/faela-4.jpg", body: "Eficiência: muito forte\nVersatilidade: serve pra várias partes do corpo\nConforto: não machuca a pele\n\nNossa me surpreendeu. É bem forte, tira bem o pelo. Gostei demais. ... Recomendo!", bodyEn: "Efficiency: very strong\nVersatility: works on several parts of the body\nComfort: does not hurt the skin\n\nWow, it surprised me. It is very strong and removes hair well. I liked it a lot. ... I recommend it!", bodyEs: "Eficiencia: muy fuerte\nVersatilidad: sirve para varias partes del cuerpo\nComodidad: no lastima la piel\n\nMe sorprendió. Es muy fuerte y quita bien el vello. Me gustó mucho. ... ¡Lo recomiendo!" },
+    { name: "luizgustavobuenodesouza17", rating: 5, date: "2026-07-25", photoUrl: "/depilador-avaliacao/luiz-1.jpg|/depilador-avaliacao/luiz-2.jpg|/depilador-avaliacao/luiz-3.jpg|/depilador-avaliacao/luiz-4.jpg|/depilador-avaliacao/luiz-5.jpg", body: "Eficiência: super eficiente, prático e fácil de usar\nVersatilidade: dá pra ser usado a qualquer momento\nConforto: não machuca e nem puxa os pelo ao depilar\n\nÓtima compra, realmente compensa o valor", bodyEn: "Efficiency: super efficient, practical and easy to use\nVersatility: can be used at any time\nComfort: does not hurt or pull the hair when shaving\n\nGreat purchase, really worth the price", bodyEs: "Eficiencia: súper eficiente, práctico y fácil de usar\nVersatilidad: se puede usar en cualquier momento\nComodidad: no lastima ni tira del vello al depilar\n\nGran compra, realmente vale el precio" },
+    { name: "catarinagomes085", rating: 5, date: "2026-07-18", photoUrl: "/depilador-avaliacao/catarina-1.jpg", body: "Eficiência: removeu bem os pêlos da minha perna que são bem grossos ... passei no meu queixo onde tem um pelos grossos e fiz umas 7 a 10 vezes para ficar mais liso)\n\nVeio completo, embalado direitinho, sem nenhuma avaria, e de modo geral o custo benefício é bom, penso em comprar de presente.", bodyEn: "Efficiency: it removed the thick hair on my leg well ... I used it on my chin, where the hair is thick, about 7 to 10 times to make it smoother)\n\nIt arrived complete, well packaged, with no damage, and overall the value for money is good. I am thinking of buying one as a gift.", bodyEs: "Eficiencia: quitó bien el vello grueso de mi pierna ... lo pasé por mi barbilla, donde el vello es grueso, unas 7 a 10 veces para dejarlo más liso)\n\nLlegó completo, bien embalado, sin ningún daño, y en general la relación calidad-precio es buena. Pienso comprar uno para regalar." },
     { rating: 5, date: "2026-10-24", body: "Veio tudo certinho bonito só tenho que recomendar compra em gente.", bodyEn: "Everything arrived just right and beautiful. I can only recommend buying it, everyone.", bodyEs: "Llegó todo perfecto y bonito. Solo puedo recomendar la compra." },
     { rating: 5, date: "2026-11-17", body: "Amei, chegou super rápido, não estava com grandes expectativas mais atendeu super bem, não precisa de esforço para usar e portátil.", bodyEn: "I loved it. It arrived very fast, exceeded my expectations, takes no effort to use and is portable.", bodyEs: "Me encantó. Llegó muy rápido, superó mis expectativas, no requiere esfuerzo para usarlo y es portátil." },
     { rating: 5, date: "2026-12-04", body: "Produto excelente, recomendo a todos.", bodyEn: "Excellent product, I recommend it to everyone.", bodyEs: "Producto excelente, lo recomiendo a todos." },

@@ -1154,7 +1154,7 @@ export function ProductPage({
             {/* Avaliações com foto/vídeo, mesma seção da escova */}
             {reviews.length > 0 && (
               <div id="avaliacoes" className="mt-10 scroll-mt-20">
-                <ReviewsSection reviews={reviews} summaryRating={avg} />
+                <ReviewsSection reviews={reviews} summaryRating={avg} variant={slug === DEPILADOR_SLUG ? "list" : "cards"} />
               </div>
             )}
 
