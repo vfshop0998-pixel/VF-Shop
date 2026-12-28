@@ -31,10 +31,14 @@ export type BulkProduct = {
   videoUrl?: string;
   onlyVersion?: number;
 };
-export const BULK_CATALOG_VERSION = 13;
+export const BULK_CATALOG_VERSION = 14;
 export const DEPILADOR_4EM1_UPDATE_2026_12_27 = {
   slug: "conjunto-de-depilador-eletrico-feminino-recarregavel-4-em-1",
   photos: [
+    "https://lojamorela.com/cdn/shop/files/depilador-multifuncional-4-em-1-beneficios-loja-morela.webp?v=1774988240&width=1500",
+    "https://lojamorela.com/cdn/shop/files/tecnologia-laminas-depilacao-corpo-loja-morela.webp?v=1774988309&width=1500",
+    "https://lojamorela.com/cdn/shop/files/acessorios-depilador-feminino-completo-loja-morela.webp?v=1775067535&width=1500",
+    "https://lojamorela.com/cdn/shop/files/resultado-pele-lisa-depilador-morela-loja-morela.webp?v=1774988334&width=1500",
     "https://dcdn-us.mitiendanube.com/stores/008/093/962/products/foto-presentacion-7f138ddb009b3d352417886496267042-1024-1024.webp",
     "https://iliossupply.com.au/cdn/shop/files/ilios-lady-02-vanity.jpg?v=1793167021&width=1024",
     "https://cdn.shopify.com/s/files/1/0962/9659/9857/files/aparador-pelos-feminino-4-em-1-swap-nuuva.webp?v=1789333241",
@@ -43,10 +47,6 @@ export const DEPILADOR_4EM1_UPDATE_2026_12_27 = {
     "https://www.revivicare.com/cdn/shop/files/Kit_de_Depilacao_Elegante_no_Banheiro.png?v=1790862379&width=1024",
     "https://ae-pic-a1.aliexpress-media.com/kf/Sa25d36f0ecbc4017847f9562d0f5ec91a.jpg",
     "https://ae-pic-a1.aliexpress-media.com/kf/S1786c74012e84500aebde4f372bd78fea.jpg",
-    "https://lojamorela.com/cdn/shop/files/depilador-multifuncional-4-em-1-beneficios-loja-morela.webp?v=1774988240&width=1500",
-    "https://lojamorela.com/cdn/shop/files/tecnologia-laminas-depilacao-corpo-loja-morela.webp?v=1774988309&width=1500",
-    "https://lojamorela.com/cdn/shop/files/acessorios-depilador-feminino-completo-loja-morela.webp?v=1775067535&width=1500",
-    "https://lojamorela.com/cdn/shop/files/resultado-pele-lisa-depilador-morela-loja-morela.webp?v=1774988334&width=1500",
   ],
   videoUrl: "https://www.youtube.com/shorts/VbpqU5h-nGk",
   // Avaliações reais: 4 em português com autor anonimizado pela fonte

@@ -86,12 +86,19 @@ const DEPILADOR_SLUG = "conjunto-de-depilador-eletrico-feminino-recarregavel-4-e
  */
 function DepiladorPremium() {
   const heads = [
-    { id: "corporal", label: "Corporal", area: "Pernas e axilas", text: "A cabeça maior, para deslizar com calma nas áreas maiores do corpo e deixar a pele lisinha no banho ou fora dele." },
-    { id: "facial", label: "Facial", area: "Buço e rosto", text: "A cabeça redondinha, feita para os pelinhos finos do rosto e do buço, com toque suave e sem forçar a pele." },
-    { id: "sobrancelha", label: "Sobrancelha", area: "Detalhes e acabamento", text: "A cabeça fininha, para desenhar e limpar os cantinhos da sobrancelha e fazer o acabamento dos detalhes." },
-    { id: "nariz", label: "Nariz", area: "Nariz e orelha", text: "A pontinha própria para os pelinhos do nariz e da orelha, rápida e sem puxar." },
+    { id: "corporal", img: "https://lojamorela.com/cdn/shop/files/tecnologia-laminas-depilacao-corpo-loja-morela.webp?v=1774988309&width=1500", label: "Corporal", area: "Pernas e axilas", text: "A cabeça maior, para deslizar com calma nas áreas maiores do corpo e deixar a pele lisinha no banho ou fora dele." },
+    { id: "facial", img: "https://lojamorela.com/cdn/shop/files/resultado-pele-lisa-depilador-morela-loja-morela.webp?v=1774988334&width=1500", label: "Facial", area: "Buço e rosto", text: "A cabeça redondinha, feita para os pelinhos finos do rosto e do buço, com toque suave e sem forçar a pele." },
+    { id: "sobrancelha", img: "https://lojamorela.com/cdn/shop/files/acessorios-depilador-feminino-completo-loja-morela.webp?v=1775067535&width=1500", label: "Sobrancelha", area: "Detalhes e acabamento", text: "A cabeça fininha, para desenhar e limpar os cantinhos da sobrancelha e fazer o acabamento dos detalhes." },
+    { id: "nariz", img: "https://lojamorela.com/cdn/shop/files/depilador-multifuncional-4-em-1-beneficios-loja-morela.webp?v=1774988240&width=1500", label: "Nariz", area: "Nariz e orelha", text: "A pontinha própria para os pelinhos do nariz e da orelha, rápida e sem puxar." },
   ];
   const [head, setHead] = useState(0);
+  // Imagens passando sozinhas (pedido do dono); toque troca na hora
+  // e o giro continua a partir da cabeça escolhida.
+  useEffect(() => {
+    const id = setInterval(() => setHead((h) => (h + 1) % heads.length), 3500);
+    return () => clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [step, setStep] = useState(0);
   const [openFaq, setOpenFaq] = useState<number | null>(0);
   const steps = [
@@ -136,13 +143,16 @@ function DepiladorPremium() {
             </button>
           ))}
         </div>
-        <div key={heads[head]!.id} className="vf-premium-in mt-4 rounded-2xl bg-white/10 p-4 backdrop-blur">
+        <div key={heads[head]!.id} className="vf-premium-in mt-4 overflow-hidden rounded-2xl bg-white/10 backdrop-blur">
+          <img src={heads[head]!.img} alt={heads[head]!.area} loading="lazy" className="aspect-square w-full object-cover" />
+          <div className="p-4">
           <p className="font-display text-lg font-extrabold">{heads[head]!.area}</p>
           <p className="mt-1 text-sm leading-relaxed text-white/90">{heads[head]!.text}</p>
           <div className="mt-3 flex gap-1.5" aria-hidden="true">
             {heads.map((h, i) => (
               <span key={h.id} className={`h-1.5 flex-1 rounded-full ${i === head ? "bg-orange-400" : "bg-white/30"}`} />
             ))}
+          </div>
           </div>
         </div>
         <div className="mt-4 flex flex-wrap gap-2">
