@@ -16,6 +16,7 @@ Ruler,
 ShieldCheck,
 ShoppingBag,
 Sparkles,
+Star,
 Timer,
 Truck,
 X,
@@ -630,6 +631,7 @@ export function ReviewsSection({ reviews, summaryRating }: { reviews: Review[]; 
   const [preview, setPreview] = useState<{ kind: "photo" | "video"; src: string } | null>(null);
   const [visibleCount, setVisibleCount] = useState(30);
   const [filter, setFilter] = useState<ReviewFilter>("all");
+  const [expandedIds, setExpandedIds] = useState<Set<number>>(new Set());
   const total = reviews.length;
   // Avaliação real sem estrela individual exposta na fonte entra com
   // rating 0: conta no total, mas não ganha estrela inventada nem
@@ -674,7 +676,7 @@ export function ReviewsSection({ reviews, summaryRating }: { reviews: Review[]; 
   ];
   return (
     <section aria-label={t("reviews.sectionAria")} className="mx-auto max-w-3xl px-4">
-      <h2 className="font-display text-2xl font-extrabold">{t("reviews.title")}</h2>
+      <h2 className="text-center font-display text-2xl font-extrabold">{locale === "pt" ? <>Confiado por <span className="text-[var(--accent)]">nossos clientes</span></> : t("reviews.title")}</h2>
       {locale !== "pt" && reviews.some((r) => !(locale === "es" ? (r.bodyEs ?? r.bodyEn ?? "") : (r.bodyEn ?? "")).trim()) && t("reviews.originalNote") ? (
         <p className="mt-1 text-sm text-[var(--dim)]">{t("reviews.originalNote")}</p>
       ) : null}
@@ -766,92 +768,95 @@ export function ReviewsSection({ reviews, summaryRating }: { reviews: Review[]; 
               </button>
             </div>
           ) : (
-          <div className="mt-4 space-y-3">
-            {filtered.slice(0, visibleCount).map((r) => (
-              <article key={r.id} className="rounded-2xl bg-[var(--surface)] p-5 shadow-sm">
-                <div className="flex items-center gap-3">
-                  <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--accent)] font-display text-base font-bold text-white">
-                    {r.name ? r.name.charAt(0).toUpperCase() : "★"}
-                  </span>
-                  <div>
-                    <p className="flex items-center gap-2 font-semibold leading-tight">
-                      {r.name}
-                      {r.verified && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700">
-                          <BadgeCheck size={12} /> {t("reviews.verified")}
+          <>
+          <div className="-mx-4 mt-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {filtered.slice(0, visibleCount).map((r) => {
+              const vid = reviewVideoOf(r.videoUrl);
+              const photos = photoList(r.photoUrl);
+              const body = reviewBodyOf(r, locale);
+              const title = reviewTitleOf(r, locale);
+              const expanded = expandedIds.has(r.id);
+              const longText = body.length > 180;
+              return (
+              <article key={r.id} className="flex w-[82%] max-w-[340px] shrink-0 snap-center flex-col rounded-[28px] border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm sm:w-[340px]">
+                {vid || photos.length > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => setPreview(vid ? { kind: "video", src: vid.src } : { kind: "photo", src: resolveMedia(photos[0] ?? "") })}
+                    aria-label={vid ? t("reviews.watchVideo", { name: r.name }) : t("reviews.enlargePhoto", { n: 1, name: r.name })}
+                    className="relative block aspect-[4/3] w-full shrink-0 overflow-hidden rounded-[20px] bg-black/5"
+                  >
+                    {vid ? (
+                      vid.poster ? (
+                        <img src={vid.poster} alt={t("reviews.videoAlt", { name: r.name })} className="h-full w-full object-cover" loading="lazy" />
+                      ) : (
+                        <video src={vid.src} preload="metadata" muted playsInline aria-label={t("reviews.videoAlt", { name: r.name })} className="h-full w-full object-cover" />
+                      )
+                    ) : (
+                      <img src={resolveMedia(photos[0] ?? "")} alt={t("reviews.photoAlt", { n: 1, name: r.name })} className="h-full w-full object-cover" loading="lazy" />
+                    )}
+                    {vid && (
+                      <span className="absolute inset-0 flex items-center justify-center bg-black/25 text-white">
+                        <span className="flex h-12 w-12 items-center justify-center rounded-full bg-black/55">
+                          <Play size={22} className="fill-white" />
                         </span>
-                      )}
-                    </p>
-                    <span className="text-xs text-[var(--dim)]">
-                      {dateOnly(r.createdAt)}
+                      </span>
+                    )}
+                    {photos.length > 1 && (
+                      <span className="absolute bottom-2 right-2 rounded-full bg-black/60 px-2 py-0.5 text-[11px] font-bold text-white">+{photos.length - 1}</span>
+                    )}
+                  </button>
+                ) : (
+                  <div className="flex aspect-[4/3] w-full shrink-0 items-center justify-center rounded-[20px] bg-gradient-to-br from-[#0b7ab8] to-[#07507e]">
+                    <span className="flex h-20 w-20 items-center justify-center rounded-full bg-white/15 font-display text-4xl font-black text-white">
+                      {r.name ? r.name.charAt(0).toUpperCase() : "★"}
                     </span>
                   </div>
-                  {r.rating > 0 && (
-                    <span className="ml-auto">
-                      <Stars value={r.rating} size={14} />
-                    </span>
-                  )}
-                </div>
-                {reviewTitleOf(r, locale) && <p className="mt-3 font-display font-bold">{reviewTitleOf(r, locale)}</p>}
-                <p className="mt-1 whitespace-pre-wrap text-[15px] leading-relaxed">{reviewBodyOf(r, locale)}</p>
-                {(reviewVideoOf(r.videoUrl) || photoList(r.photoUrl).length > 0) && (
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    {(() => {
-                      const vid = reviewVideoOf(r.videoUrl);
-                      if (!vid) return null;
-                      return (
-                        <button
-                          type="button"
-                          onClick={() => setPreview({ kind: "video", src: vid.src })}
-                          aria-label={t("reviews.watchVideo", { name: r.name })}
-                          className="relative block aspect-[3/4] w-32 shrink-0 overflow-hidden rounded-xl bg-black/5 sm:w-40"
-                        >
-                          {vid.poster ? (
-                            <img
-                              src={vid.poster}
-                              alt={t("reviews.videoAlt", { name: r.name })}
-                              className="h-full w-full object-cover"
-                              loading="lazy"
-                            />
-                          ) : (
-                            <video
-                              src={vid.src}
-                              preload="metadata"
-                              muted
-                              playsInline
-                              aria-label={t("reviews.videoAlt", { name: r.name })}
-                              className="h-full w-full object-cover"
-                            />
-                          )}
-                          <span className="absolute inset-0 flex items-center justify-center bg-black/30 text-white">
-                            <span className="flex h-11 w-11 items-center justify-center rounded-full bg-black/55">
-                              <Play size={20} className="fill-white" />
-                            </span>
-                          </span>
-                        </button>
-                      );
-                    })()}
-                    {photoList(r.photoUrl).map((p, pi) => (
-                      <button
-                        key={pi}
-                        type="button"
-                        onClick={() => setPreview({ kind: "photo", src: resolveMedia(p) })}
-                        aria-label={t("reviews.enlargePhoto", { n: pi + 1, name: r.name })}
-                        className="block aspect-[3/4] w-32 shrink-0 overflow-hidden rounded-xl bg-black/5 sm:w-40"
-                      >
-                        <img
-                          src={resolveMedia(p)}
-                          alt={t("reviews.photoAlt", { n: pi + 1, name: r.name })}
-                          className="h-full w-full object-cover"
-                          loading="lazy"
-                        />
+                )}
+                {r.rating > 0 && (
+                  <span className="mt-4 flex justify-center gap-0.5" aria-label={t("reviews.starsAria", { v: r.rating })}>
+                    {[1, 2, 3, 4, 5].map((i) => (
+                      <Star key={i} size={24} className={i <= Math.round(r.rating) ? "fill-emerald-500 text-emerald-500" : "fill-gray-200 text-gray-200"} />
+                    ))}
+                  </span>
+                )}
+                {title && <p className="mt-3 text-center font-display font-bold leading-snug">{title}</p>}
+                <p className={`mt-2 whitespace-pre-wrap text-center text-[15px] leading-relaxed ${expanded ? "" : "line-clamp-4"}`}>{body}</p>
+                {longText && (
+                  <button
+                    type="button"
+                    onClick={() => setExpandedIds((prev) => { const next = new Set(prev); if (next.has(r.id)) next.delete(r.id); else next.add(r.id); return next; })}
+                    className="mx-auto mt-1 min-h-9 px-2 text-sm font-semibold text-emerald-600 underline underline-offset-2"
+                  >
+                    {expanded ? (locale === "en" ? "Show less" : locale === "es" ? "Mostrar menos" : "Mostrar menos") : (locale === "en" ? "Show more" : locale === "es" ? "Mostrar más" : "Mostrar mais")}
+                  </button>
+                )}
+                {photos.length > 1 && (
+                  <div className="mt-3 flex flex-wrap justify-center gap-2">
+                    {photos.slice(1).map((ph, pi) => (
+                      <button key={pi} type="button" onClick={() => setPreview({ kind: "photo", src: resolveMedia(ph) })} aria-label={t("reviews.enlargePhoto", { n: pi + 2, name: r.name })} className="block h-14 w-14 overflow-hidden rounded-lg bg-black/5">
+                        <img src={resolveMedia(ph)} alt={t("reviews.photoAlt", { n: pi + 2, name: r.name })} className="h-full w-full object-cover" loading="lazy" />
                       </button>
                     ))}
                   </div>
                 )}
+                <div className="mt-auto pt-4 text-center">
+                  {r.name && <p className="font-display text-lg font-extrabold leading-tight">{r.name}</p>}
+                  <p className="mt-0.5 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-xs text-[var(--dim)]">
+                    <span>{dateOnly(r.createdAt)}</span>
+                    {r.verified && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700">
+                        <BadgeCheck size={12} /> {t("reviews.verified")}
+                      </span>
+                    )}
+                  </p>
+                </div>
               </article>
-            ))}
+              );
+            })}
           </div>
+          <p className="text-center text-xs font-semibold text-[var(--dim)]">{locale === "en" ? "Swipe to see more reviews" : locale === "es" ? "Desliza para ver más opiniones" : "Arraste para o lado para ver mais avaliações"}</p>
+          </>
           )}
           {visibleCount < filteredTotal && (
             <button

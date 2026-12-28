@@ -2010,7 +2010,7 @@ function SettingsForm({ pin, initial }: { pin: string; initial: AdminSettings })
               <input {...FIELDS.updateSettings.settings.footerCnpj} id="s-footercnpj" value={s.footerCnpj} onChange={(e) => set("footerCnpj", e.target.value)} placeholder="00.000.000/0000-00" className={inputCls} />
             </div>
           </div>
-          <p className="text-xs leading-relaxed text-[var(--dim)]">Rodapé brasileiro fixo: VF Shop — Loja online, CNPJ acima (se preenchido), Petrolina/PE e atendimento pelo WhatsApp e e-mail. Sem endereço residencial. Selos genéricos de terceiros foram removidos por não terem comprovação.</p>
+          <p className="text-xs leading-relaxed text-[var(--dim)]">Rodapé brasileiro fixo: VF Shop — Loja online, CNPJ acima (se preenchido), Centro, nº 251 — Petrolina/PE, formas de envio (Correios, SEDEX e PAC) e atendimento pelo WhatsApp e e-mail. Selos genéricos de terceiros foram removidos por não terem comprovação.</p>
           <div className="space-y-1">
             <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm font-semibold">
               <input type="checkbox" checked={s.showStoryBubble} onChange={(e) => set("showStoryBubble", e.target.checked)} className="h-5 w-5 accent-[#0b7ab8]" />

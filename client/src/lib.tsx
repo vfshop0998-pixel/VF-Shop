@@ -2277,7 +2277,7 @@ export function Footer({ settings, branding, market, localeOverride }: { setting
         <div className="mx-auto max-w-xl text-sm leading-relaxed text-white/92">
           <p className="font-display text-base font-bold text-white">VF Shop — Loja online</p>
           {cnpj ? <p>CNPJ: {cnpj}</p> : null}
-          <p>Petrolina/PE</p>
+          <p>Centro, nº 251 — Petrolina/PE</p>
           <p>
             Atendimento pelo{" "}
             <a href="https://wa.me/message/54QPUFUTYUZAE1" target="_blank" rel="noreferrer" className="font-semibold text-white underline underline-offset-2">
@@ -2297,6 +2297,23 @@ export function Footer({ settings, branding, market, localeOverride }: { setting
         {t("footer.paymentMethods")}
       </p>
       <PaymentBadges intl={intl} />
+      {!intl ? (
+        <>
+          <p className="mb-3 mt-7 font-display text-lg font-bold text-white">
+            Formas de envio
+          </p>
+          <div className="mx-auto flex max-w-md flex-wrap items-stretch justify-center gap-2" aria-label="Formas de envio: Correios, SEDEX e PAC">
+            {["Correios", "SEDEX", "PAC"].map((name) => (
+              <span key={name} className="inline-flex min-w-[96px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-white px-3 py-2.5 font-display text-sm font-extrabold tracking-wide text-[#07507e] shadow-sm">
+                <Truck size={16} className="shrink-0 text-[#0b7ab8]" /> {name}
+              </span>
+            ))}
+          </div>
+          <p className="mx-auto mt-2 max-w-md text-xs leading-relaxed text-white/80">
+            Envio para todo o Brasil, com código de rastreio do pedido.
+          </p>
+        </>
+      ) : null}
       <div className="mx-auto mt-7 flex max-w-md flex-col items-center gap-3">
         <div className="flex w-full flex-wrap items-stretch justify-center gap-3">
           <span className="flex min-w-[150px] flex-1 items-center justify-center gap-2 rounded-lg border border-white/30 bg-white/10 px-3 py-2.5 text-xs font-semibold text-white/90">
