@@ -88,21 +88,29 @@ function DepiladorPremium() {
   const headsImg =
     "https://lojamorela.com/cdn/shop/files/acessorios-depilador-feminino-completo-loja-morela.webp?v=1775067535&width=1500";
   const heads = [
-    { id: "corporal", top: "-5%", label: "Corporal", area: "Cabeça depiladora corporal — pernas e axilas", text: "A cabeça maior, para deslizar com calma nas áreas maiores do corpo e deixar a pele lisinha no banho ou fora dele." },
-    { id: "facial", top: "-103%", label: "Facial", area: "Cabeça depiladora facial — buço e rosto", text: "A cabeça redondinha, feita para os pelinhos finos do rosto e do buço, com toque suave e sem forçar a pele." },
-    { id: "nariz", top: "-205%", label: "Nariz", area: "Cabeça aparadora de pelos do nariz e da orelha", text: "A pontinha própria para os pelinhos do nariz e da orelha, rápida e sem puxar." },
-    { id: "sobrancelha", top: "-307%", label: "Sobrancelha", area: "Cabeça aparadora de sobrancelhas — detalhes e acabamento", text: "A cabeça fininha, para desenhar e limpar os cantinhos da sobrancelha e fazer o acabamento dos detalhes." },
+    { id: "corporal", posY: "1%", label: "Corporal", area: "Cabeça depiladora corporal — pernas e axilas", text: "A cabeça maior, para deslizar com calma nas áreas maiores do corpo e deixar a pele lisinha no banho ou fora dele." },
+    { id: "facial", posY: "23%", label: "Facial", area: "Cabeça depiladora facial — buço e rosto", text: "A cabeça redondinha, feita para os pelinhos finos do rosto e do buço, com toque suave e sem forçar a pele." },
+    { id: "nariz", posY: "45%", label: "Nariz", area: "Cabeça aparadora de pelos do nariz e da orelha", text: "A pontinha própria para os pelinhos do nariz e da orelha, rápida e sem puxar." },
+    { id: "sobrancelha", posY: "66%", label: "Sobrancelha", area: "Cabeça aparadora de sobrancelhas — detalhes e acabamento", text: "A cabeça fininha, para desenhar e limpar os cantinhos da sobrancelha e fazer o acabamento dos detalhes." },
   ];
-  const headCrop = (top: string, alt: string) => (
-    <span className="relative block w-full overflow-hidden" style={{ aspectRatio: "235 / 225" }}>
-      <img
-        src={headsImg}
-        alt={alt}
-        loading="lazy"
-        className="absolute max-w-none"
-        style={{ width: "425%", left: "-19%", top }}
-      />
-    </span>
+  // Recorte por background: a foto dos acessórios traz as 4 cabeças
+  // em cartões na coluna esquerda. background-size/position em %
+  // mantém o recorte certo em qualquer largura de celular, sem
+  // depender de top/left em % do contêiner (que quebrava e deixava
+  // facial/nariz/sobrancelha em branco no print do dono, 28/12).
+  const headCrop = (posY: string, alt: string) => (
+    <span
+      role="img"
+      aria-label={alt}
+      className="block w-full bg-white"
+      style={{
+        aspectRatio: "1 / 1",
+        backgroundImage: `url(${headsImg})`,
+        backgroundSize: "380% auto",
+        backgroundPosition: `12% ${posY}`,
+        backgroundRepeat: "no-repeat",
+      }}
+    />
   );
   const [head, setHead] = useState(0);
   // Imagens passando sozinhas (pedido do dono); toque troca na hora
@@ -150,15 +158,17 @@ function DepiladorPremium() {
               role="tab"
               aria-selected={head === i}
               onClick={() => setHead(i)}
-              className={`overflow-hidden rounded-2xl text-[13px] font-extrabold leading-tight transition active:scale-95 ${head === i ? "bg-white text-[#07507e] shadow" : "bg-white/15 text-white"}`}
+              className={`overflow-hidden rounded-2xl text-[11px] font-extrabold leading-tight transition active:scale-95 ${head === i ? "bg-white text-[#07507e] shadow" : "bg-white/15 text-white"}`}
             >
-              {headCrop(h.top, h.area)}
-              <span className="block px-1 py-2">{h.label}</span>
+              {headCrop(h.posY, h.area)}
+              <span className="block break-words px-0.5 py-2">{h.label}</span>
             </button>
           ))}
         </div>
-        <div key={heads[head]!.id} className="vf-premium-in mt-4 overflow-hidden rounded-2xl bg-white/10 backdrop-blur">
-          <div className="mx-auto w-full max-w-[340px] pt-4">{headCrop(heads[head]!.top, heads[head]!.area)}</div>
+        <div className="mt-4 overflow-hidden rounded-2xl bg-white/10 backdrop-blur">
+          <div className="mx-auto w-full max-w-[340px] px-4 pt-4">
+            <div className="overflow-hidden rounded-xl bg-white">{headCrop(heads[head]!.posY, heads[head]!.area)}</div>
+          </div>
           <div className="p-4">
           <p className="font-display text-lg font-extrabold">{heads[head]!.area}</p>
           <p className="mt-1 text-sm leading-relaxed text-white/90">{heads[head]!.text}</p>
