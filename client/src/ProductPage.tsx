@@ -77,49 +77,15 @@ const APPMAX_TEST_SLUG = "produto-de-teste-interno-appmax-pix-5";
 const DEPILADOR_SLUG = "conjunto-de-depilador-eletrico-feminino-recarregavel-4-em-1";
 
 /**
- * Experiência premium do depilador (27/12/2026): explorador interativo
- * das 4 cabeças, benefícios, passo a passo e dúvidas em acordeão, no
- * padrão das lojas avançadas. Só aparece neste produto e em português;
+ * Experiência premium do depilador (27/12/2026): benefícios, passo
+ * a passo e dúvidas em acordeão. O explorador das 4 cabeças saiu em
+ * 28/12/2026 a pedido do dono (imagens não batiam e qualidade fraca).
+ * Só aparece neste produto e em português;
  * o restante da loja e os mercados internacionais ficam intactos.
  * Nenhuma promessa nova: só reorganiza o que a página já afirma
  * (500mAh, USB, seco/molhado sem mergulhar, áreas de uso).
  */
 function DepiladorPremium() {
-  const headsImg =
-    "https://lojamorela.com/cdn/shop/files/acessorios-depilador-feminino-completo-loja-morela.webp?v=1775067535&width=1500";
-  const heads = [
-    { id: "corporal", posY: "1%", label: "Corporal", area: "Cabeça depiladora corporal — pernas e axilas", text: "A cabeça maior, para deslizar com calma nas áreas maiores do corpo e deixar a pele lisinha no banho ou fora dele." },
-    { id: "facial", posY: "23%", label: "Facial", area: "Cabeça depiladora facial — buço e rosto", text: "A cabeça redondinha, feita para os pelinhos finos do rosto e do buço, com toque suave e sem forçar a pele." },
-    { id: "nariz", posY: "45%", label: "Nariz", area: "Cabeça aparadora de pelos do nariz e da orelha", text: "A pontinha própria para os pelinhos do nariz e da orelha, rápida e sem puxar." },
-    { id: "sobrancelha", posY: "66%", label: "Sobrancelha", area: "Cabeça aparadora de sobrancelhas — detalhes e acabamento", text: "A cabeça fininha, para desenhar e limpar os cantinhos da sobrancelha e fazer o acabamento dos detalhes." },
-  ];
-  // Recorte por background: a foto dos acessórios traz as 4 cabeças
-  // em cartões na coluna esquerda. background-size/position em %
-  // mantém o recorte certo em qualquer largura de celular, sem
-  // depender de top/left em % do contêiner (que quebrava e deixava
-  // facial/nariz/sobrancelha em branco no print do dono, 28/12).
-  const headCrop = (posY: string, alt: string) => (
-    <span
-      role="img"
-      aria-label={alt}
-      className="block w-full bg-white"
-      style={{
-        aspectRatio: "1 / 1",
-        backgroundImage: `url(${headsImg})`,
-        backgroundSize: "380% auto",
-        backgroundPosition: `12% ${posY}`,
-        backgroundRepeat: "no-repeat",
-      }}
-    />
-  );
-  const [head, setHead] = useState(0);
-  // Imagens passando sozinhas (pedido do dono); toque troca na hora
-  // e o giro continua a partir da cabeça escolhida.
-  useEffect(() => {
-    const id = setInterval(() => setHead((h) => (h + 1) % heads.length), 3500);
-    return () => clearInterval(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
   const [step, setStep] = useState(0);
   const [openFaq, setOpenFaq] = useState<number | null>(0);
   const steps = [
@@ -141,64 +107,9 @@ function DepiladorPremium() {
     { icon: ShieldCheck, title: "Seco e molhado", text: "Use com a pele úmida, sem mergulhar o aparelho." },
     { icon: Truck, title: "Frete grátis", text: "Entrega padrão gratuita para todo o Brasil." },
   ];
-  const scrollTo = (id: string) =>
-    document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
   return (
     <section aria-label="Conheça o depilador 4 em 1" className="vf-premium mx-auto mt-8 max-w-3xl px-4">
-      <div className="overflow-hidden rounded-[28px] bg-gradient-to-br from-[#0e1b2c] via-[#07507e] to-[#0b7ab8] p-5 text-white shadow-lg sm:p-7">
-        <p className="text-xs font-black uppercase tracking-[0.18em] text-orange-300">Um aparelho, quatro cuidados</p>
-        <h2 className="font-display mt-2 text-2xl font-black leading-tight sm:text-3xl">
-          Toque em cada cabeça e veja o que ela faz
-        </h2>
-        <div className="mt-5 grid grid-cols-4 gap-2" role="tablist" aria-label="Cabeças do depilador">
-          {heads.map((h, i) => (
-            <button
-              key={h.id}
-              type="button"
-              role="tab"
-              aria-selected={head === i}
-              onClick={() => setHead(i)}
-              className={`overflow-hidden rounded-2xl text-[11px] font-extrabold leading-tight transition active:scale-95 ${head === i ? "bg-white text-[#07507e] shadow" : "bg-white/15 text-white"}`}
-            >
-              {headCrop(h.posY, h.area)}
-              <span className="block break-words px-0.5 py-2">{h.label}</span>
-            </button>
-          ))}
-        </div>
-        <div className="mt-4 overflow-hidden rounded-2xl bg-white/10 backdrop-blur">
-          <div className="mx-auto w-full max-w-[340px] px-4 pt-4">
-            <div className="overflow-hidden rounded-xl bg-white">{headCrop(heads[head]!.posY, heads[head]!.area)}</div>
-          </div>
-          <div className="p-4">
-          <p className="font-display text-lg font-extrabold">{heads[head]!.area}</p>
-          <p className="mt-1 text-sm leading-relaxed text-white/90">{heads[head]!.text}</p>
-          <div className="mt-3 flex gap-1.5" aria-hidden="true">
-            {heads.map((h, i) => (
-              <span key={h.id} className={`h-1.5 flex-1 rounded-full ${i === head ? "bg-orange-400" : "bg-white/30"}`} />
-            ))}
-          </div>
-          </div>
-        </div>
-        <div className="mt-4 flex flex-wrap gap-2">
-          {[
-            ["Benefícios", "depilador-beneficios"],
-            ["Como usar", "depilador-como-usar"],
-            ["Dúvidas frequentes", "depilador-duvidas"],
-            ["Avaliações", "avaliacoes"],
-          ].map(([label, id]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => scrollTo(id!)}
-              className="min-h-10 rounded-full border border-white/40 px-3.5 text-sm font-bold text-white active:scale-95"
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div id="depilador-beneficios" className="mt-6 scroll-mt-6">
+      <div id="depilador-beneficios" className="scroll-mt-6">
         <h3 className="font-display text-xl font-extrabold">Por que ele vende tanto</h3>
         <div className="mt-3 grid grid-cols-2 gap-3">
           {benefits.map((b) => (

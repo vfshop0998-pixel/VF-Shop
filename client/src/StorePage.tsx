@@ -624,6 +624,106 @@ export function StoryBubble({
   );
 }
 
+/**
+ * Mídia da avaliação em lista (formato Shopee, pedido do dono em
+ * 28/12/2026): a primeira mídia (vídeo, quando tem) aparece GRANDE,
+ * em formato grande, e as demais ficam em miniatura num carrossel
+ * deslizável embaixo; tocar numa miniatura troca a mídia grande.
+ * Vídeo grande toca na própria página, com controles; foto grande
+ * abre ampliada ao tocar.
+ */
+function ReviewMediaCarousel({
+  vids,
+  photos,
+  name,
+  onPreview,
+}: {
+  vids: { src: string; poster: string }[];
+  photos: string[];
+  name: string;
+  onPreview: (p: { kind: "photo" | "video"; src: string }) => void;
+}) {
+  const { t } = useLocale();
+  const items: ({ kind: "video"; src: string; poster: string } | { kind: "photo"; src: string })[] = [
+    ...vids.map((v) => ({ kind: "video" as const, src: v.src, poster: v.poster })),
+    ...photos.map((ph) => ({ kind: "photo" as const, src: resolveMedia(ph) })),
+  ];
+  const [idx, setIdx] = useState(0);
+  if (items.length === 0) return null;
+  const current = items[Math.min(idx, items.length - 1)]!;
+  return (
+    <div className="mt-3">
+      <div className="relative w-full max-w-[420px] overflow-hidden rounded-xl bg-black">
+        {current.kind === "video" ? (
+          <video
+            key={current.src}
+            src={current.src}
+            poster={current.poster || undefined}
+            controls
+            playsInline
+            preload="metadata"
+            aria-label={t("reviews.videoAlt", { name })}
+            className="aspect-[4/5] w-full bg-black object-contain sm:aspect-square"
+          />
+        ) : (
+          <button
+            type="button"
+            onClick={() => onPreview({ kind: "photo", src: current.src })}
+            aria-label={t("reviews.enlargePhoto", { n: idx + 1, name })}
+            className="block w-full"
+          >
+            <img
+              src={current.src}
+              alt={t("reviews.photoAlt", { n: idx + 1, name })}
+              className="aspect-[4/5] w-full bg-black/5 object-cover sm:aspect-square"
+              loading="lazy"
+            />
+          </button>
+        )}
+        {items.length > 1 && (
+          <span className="pointer-events-none absolute bottom-2 right-2 rounded-full bg-black/60 px-2 py-0.5 text-[11px] font-bold text-white">
+            {idx + 1}/{items.length}
+          </span>
+        )}
+      </div>
+      {items.length > 1 && (
+        <div
+          className="mt-2 flex max-w-[420px] snap-x gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          role="tablist"
+          aria-label={t("reviews.filterMedia")}
+        >
+          {items.map((item, i) => (
+            <button
+              key={`${item.kind}-${item.src}-${i}`}
+              type="button"
+              role="tab"
+              aria-selected={i === idx}
+              onClick={() => setIdx(i)}
+              aria-label={item.kind === "video" ? t("reviews.watchVideo", { name }) : t("reviews.enlargePhoto", { n: i + 1, name })}
+              className={`relative block h-16 w-16 shrink-0 snap-start overflow-hidden rounded-lg bg-black/5 transition ${i === idx ? "ring-[3px] ring-[#ee4d2d]" : "opacity-75"}`}
+            >
+              {item.kind === "video" ? (
+                item.poster ? (
+                  <img src={item.poster} alt="" className="h-full w-full object-cover" loading="lazy" />
+                ) : (
+                  <video src={item.src} preload="metadata" muted playsInline aria-hidden="true" className="h-full w-full object-cover" />
+                )
+              ) : (
+                <img src={item.src} alt="" className="h-full w-full object-cover" loading="lazy" />
+              )}
+              {item.kind === "video" && (
+                <span className="absolute inset-0 flex items-center justify-center bg-black/25 text-white">
+                  <Play size={18} className="fill-white" />
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 type ReviewFilter = "all" | "media" | 5 | 4 | 3 | 2 | 1;
 
 export function ReviewsSection({ reviews, summaryRating, variant = "cards" }: { reviews: Review[]; summaryRating?: number; variant?: "cards" | "list" }) {
@@ -805,21 +905,7 @@ export function ReviewsSection({ reviews, summaryRating, variant = "cards" }: { 
                   </p>
                   {title && <p className="mt-2 font-display font-bold leading-snug">{title}</p>}
                   <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed">{body}</p>
-                  {(vids.length > 0 || photos.length > 0) && (
-                    <div className="mt-3 flex flex-wrap gap-2">
-                      {vids.map((vid, vi) => (
-                        <button key={vi} type="button" onClick={() => setPreview({ kind: "video", src: vid.src })} aria-label={t("reviews.watchVideo", { name: r.name })} className="relative block h-20 w-20 overflow-hidden rounded bg-black/5">
-                          {vid.poster ? <img src={vid.poster} alt={t("reviews.videoAlt", { name: r.name })} className="h-full w-full object-cover" loading="lazy" /> : <video src={vid.src} preload="metadata" muted playsInline aria-label={t("reviews.videoAlt", { name: r.name })} className="h-full w-full object-cover" />}
-                          <span className="absolute inset-0 flex items-center justify-center bg-black/25 text-white"><Play size={20} className="fill-white" /></span>
-                        </button>
-                      ))}
-                      {photos.map((ph, pi) => (
-                        <button key={pi} type="button" onClick={() => setPreview({ kind: "photo", src: resolveMedia(ph) })} aria-label={t("reviews.enlargePhoto", { n: pi + 1, name: r.name })} className="block h-20 w-20 overflow-hidden rounded bg-black/5">
-                          <img src={resolveMedia(ph)} alt={t("reviews.photoAlt", { n: pi + 1, name: r.name })} className="h-full w-full object-cover" loading="lazy" />
-                        </button>
-                      ))}
-                    </div>
-                  )}
+                  <ReviewMediaCarousel vids={vids} photos={photos} name={r.name} onPreview={setPreview} />
                 </div>
               </article>
               );
