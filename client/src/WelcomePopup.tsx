@@ -236,11 +236,11 @@ export function AppInstallCoupon({ percent }: { percent: number }) {
 export function WelcomePopup({
   pixels,
   percent = 15,
-  delaySeconds = 8,
+  delaySeconds = 20,
 }: {
   pixels: AdPixels | AdPixels[];
   percent?: number;
-  // Atraso editável no Admin (padrão 8s): o popup não abre de cara.
+  // Atraso editável no Admin (padrão 20s): o popup não abre de cara.
   delaySeconds?: number;
 }) {
   const { t, isIntl, locale, currency, market } = useLocale();
@@ -254,7 +254,7 @@ export function WelcomePopup({
   const [couponCode, setCouponCode] = useState(SIGNUP_COUPON_CODE);
   const [couponPercent, setCouponPercent] = useState(percent);
 
-  // Aparece só depois do atraso configurado no Admin (padrão 8
+  // Aparece só depois do atraso configurado no Admin (padrão 20
   // segundos depois que a página carrega — pedido do dono: não
   // abrir de cara), só se nunca fechou/cadastrou, nunca dentro do
   // aplicativo instalado e depois que o banner de cookies foi

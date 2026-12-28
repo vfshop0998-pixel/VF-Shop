@@ -468,9 +468,9 @@ const settingsSchema = z.object({
   // (o checkout aceita um cupom por pedido).
   signupCouponPercent: z.number().int().min(1).max(90).default(15),
   // Atraso do popup de cadastro (segundos depois que a página
-  // carrega; padrão 8, pedido do dono em 2026-12-15 — não abrir de
+  // carrega; padrão 20, pedido do dono em 2026-12-28 — não abrir de
   // cara). Editável no Admin junto do popup.
-  welcomePopupDelaySeconds: z.number().int().min(0).max(120).default(8),
+  welcomePopupDelaySeconds: z.number().int().min(0).max(120).default(20),
   appCouponEnabled: z.boolean().default(true),
   appCouponPercent: z.number().int().min(1).max(90).default(20),
   // Aviso de saída do checkout (estilo Mercado Livre): ao tentar
@@ -740,7 +740,7 @@ const DEFAULT_SETTINGS: StoreSettings = {
   showStoryBubble: true,
   showWelcomePopup: true,
   signupCouponPercent: 15,
-  welcomePopupDelaySeconds: 8,
+  welcomePopupDelaySeconds: 20,
   appCouponEnabled: true,
   appCouponPercent: 20,
   checkoutExitOfferEnabled: true,
@@ -1059,8 +1059,10 @@ async function loadSettings(ctx: Ctx): Promise<StoreSettings> {
     if (
       typeof merged.welcomePopupDelaySeconds !== "number" ||
       merged.welcomePopupDelaySeconds < 0 ||
-      merged.welcomePopupDelaySeconds > 120
+      merged.welcomePopupDelaySeconds > 120 ||
+      merged.welcomePopupDelaySeconds === 8
     ) {
+      // 2026-12-28: dono trocou o atraso padrão de 8 para 20 segundos.
       merged.welcomePopupDelaySeconds = DEFAULT_SETTINGS.welcomePopupDelaySeconds;
     }
     if (
