@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   BadgeCheck,
   BatteryCharging,
@@ -181,6 +181,37 @@ function DepiladorPremium() {
           ))}
         </div>
       </div>
+    </section>
+  );
+}
+
+
+function ProductReviewForm({ slug, locale }: { slug: string; locale: string }) {
+  const [name, setName] = useState("");
+  const [rating, setRating] = useState(5);
+  const [body, setBody] = useState("");
+  const [sent, setSent] = useState(false);
+  const [error, setError] = useState("");
+  const submit = useMutation({
+    mutationFn: () => api.submitProductReview({ slug, name: name.trim(), rating, body: body.trim() }),
+    onSuccess: () => { setSent(true); setError(""); },
+    onError: () => setError(locale === "en" ? "Could not send. Please try again." : locale === "es" ? "No se pudo enviar. Inténtalo de nuevo." : "Não consegui enviar. Tente de novo."),
+  });
+  const L = locale === "en" ? {t:"Review this product",n:"Your name",b:"Tell us what you thought of the product",s:"Send review",ok:"Thank you! Your review was sent and will appear after approval.",note:"Your review is checked before publishing."}
+    : locale === "es" ? {t:"Evalúa este producto",n:"Tu nombre",b:"Cuéntanos qué te pareció el producto",s:"Enviar evaluación",ok:"¡Gracias! Tu evaluación fue enviada y aparecerá después de la aprobación.",note:"Tu evaluación se revisa antes de publicarse."}
+    : {t:"Avalie este produto",n:"Seu nome",b:"Conte o que você achou do produto",s:"Enviar avaliação",ok:"Obrigado! Sua avaliação foi enviada e vai aparecer depois da aprovação.",note:"Sua avaliação passa por moderação antes de publicar."};
+  if (sent) return <section className="mx-auto mt-6 max-w-3xl rounded-3xl bg-[var(--surface)] p-5 text-center shadow-sm"><p className="font-bold">{L.ok}</p></section>;
+  return (
+    <section className="mx-auto mt-6 max-w-3xl rounded-3xl bg-[var(--surface)] p-5 shadow-sm" aria-label={L.t}>
+      <h2 className="font-display text-xl font-black">{L.t}</h2>
+      <div className="mt-3 flex gap-1" role="radiogroup" aria-label="Estrelas">
+        {[1,2,3,4,5].map(n => <button key={n} type="button" onClick={() => setRating(n)} aria-label={`${n}`} className={`min-h-11 min-w-11 text-3xl ${n <= rating ? "text-amber-500" : "text-gray-300"}`}>★</button>)}
+      </div>
+      <input value={name} onChange={e=>setName(e.target.value)} placeholder={L.n} maxLength={60} className="mt-3 min-h-12 w-full rounded-xl border border-[var(--border)] bg-transparent px-3" />
+      <textarea value={body} onChange={e=>setBody(e.target.value)} placeholder={L.b} maxLength={1000} rows={4} className="mt-3 w-full rounded-xl border border-[var(--border)] bg-transparent px-3 py-3" />
+      {error && <p className="mt-2 text-sm font-semibold text-red-600">{error}</p>}
+      <button type="button" disabled={submit.isPending || name.trim().length < 2 || body.trim().length < 5} onClick={() => submit.mutate()} className="font-display mt-4 min-h-12 w-full rounded-full bg-[var(--accent)] font-black uppercase text-white disabled:opacity-50">{L.s}</button>
+      <p className="mt-2 text-center text-xs text-[var(--dim)]">{L.note}</p>
     </section>
   );
 }
@@ -1068,6 +1099,7 @@ export function ProductPage({
                 <ReviewsSection reviews={reviews} summaryRating={avg} variant={slug === DEPILADOR_SLUG ? "list" : "cards"} />
               </div>
             )}
+            {product && <ProductReviewForm slug={slug} locale={locale} />}
 
             {/* Selos de confiança, iguais aos da escova */}
             <section className="mx-auto mt-10 max-w-3xl px-4" aria-label={tr("checkout.trustAria")}>

@@ -527,6 +527,7 @@ const settingsSchema = z.object({
 });
 
 type StoreSettings = z.infer<typeof settingsSchema> & {
+  pendingProductReviews?: Array<{id:string;slug:string;productTitle:string;name:string;rating:number;body:string;date:string}>;
   adminPin: string;
   mpPublicKey: string;
   mpAccessToken: string;
@@ -10789,6 +10790,53 @@ export async function handleEmailUnsubscribe(ctx: Ctx, token: string): Promise<{
 
 
 export const Actions = {
+  submitProductReview: defineAction({
+    description: "Customer submits a product review; it stays pending until admin approval.",
+    request: z.object({ slug: z.string().trim().min(1).max(80), name: z.string().trim().min(2).max(60), rating: z.number().int().min(1).max(5), body: z.string().trim().min(5).max(1000) }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.catalogProducts).where(eq(schema.catalogProducts.slug, args.slug)).limit(1);
+      if (!rows[0]) throw new Error("Produto não encontrado.");
+      const settings = await loadSettings(ctx);
+      const pending = settings.pendingProductReviews ?? [];
+      pending.unshift({ id: `${Date.now()}-${Math.random().toString(36).slice(2,8)}`, slug: args.slug, productTitle: rows[0].title, name: args.name, rating: args.rating, body: args.body, date: new Date().toISOString().slice(0,10) });
+      await saveSettings(ctx, { ...settings, pendingProductReviews: pending.slice(0,200) });
+      return { ok: true };
+    },
+  }),
+  listPendingProductReviews: defineAction({
+    description: "Admin lists product reviews waiting moderation.",
+    request: z.object({ pin: z.string().max(40) }),
+    response: z.object({ reviews: z.array(z.object({ id:z.string(), slug:z.string(), productTitle:z.string(), name:z.string(), rating:z.number(), body:z.string(), date:z.string() })) }),
+    async handler(ctx, args) {
+      const settings = await loadSettings(ctx); assertAdmin(settings, args.pin);
+      return { reviews: settings.pendingProductReviews ?? [] };
+    },
+  }),
+  moderateProductReview: defineAction({
+    description: "Admin approves (publishes) or rejects a pending product review.",
+    request: z.object({ pin: z.string().max(40), id: z.string().max(80), approve: z.boolean() }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args) {
+      const settings = await loadSettings(ctx); assertAdmin(settings, args.pin);
+      const pending = settings.pendingProductReviews ?? [];
+      const item = pending.find(r => r.id === args.id);
+      if (!item) return { ok: false };
+      if (args.approve) {
+        const db = ctx.db<typeof schema>();
+        const rows = await db.select().from(schema.catalogProducts).where(eq(schema.catalogProducts.slug, item.slug)).limit(1);
+        if (!rows[0]) return { ok: false };
+        const current = parseImportedReviews(rows[0].importedReviews ?? "[]");
+        const next = [{ name:item.name, rating:item.rating, title:"", body:item.body, titleEn:"", bodyEn:"", titleEs:"", bodyEs:"", photoUrl:"", videoUrl:"", date:item.date }, ...current];
+        const rated = next.filter(r => r.rating > 0);
+        const avg = rated.length ? (rated.reduce((a,r)=>a+r.rating,0)/rated.length).toFixed(1) : rows[0].rating;
+        await db.update(schema.catalogProducts).set({ importedReviews: JSON.stringify(next), reviewsCount: next.length, rating: avg }).where(eq(schema.catalogProducts.slug, item.slug));
+      }
+      await saveSettings(ctx, { ...settings, pendingProductReviews: pending.filter(r => r.id !== args.id) });
+      return { ok: true };
+    },
+  }),
   getStore: defineAction({
     description: "Returns the public store settings and all customer reviews. With a valid affiliate refCode, his own offer/marquee/buttons replace the official ones (only on his link).",
     request: z.object({ refCode: z.string().max(40).default("") }),

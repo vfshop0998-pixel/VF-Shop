@@ -3133,6 +3133,38 @@ const PAY_LABELS: Record<string, string> = {
  *  produtos, categorias, afiliados, leads, cliques, notificações),
  *  atalhos para cada área e avisos do que falta configurar. Só número
  *  real do banco — sem venda, mostra zero. */
+
+function PendingReviewsPanel({ pin }: { pin: string }) {
+  const queryClient = useQueryClient();
+  const q = useQuery({ queryKey: ["pending-reviews", pin], queryFn: () => api.listPendingProductReviews({ pin }) });
+  const mod = useMutation({
+    mutationFn: (v: { id: string; approve: boolean }) => api.moderateProductReview({ pin, id: v.id, approve: v.approve }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["pending-reviews", pin] }),
+  });
+  const reviews = q.data?.reviews ?? [];
+  return (
+    <section className="rounded-3xl bg-[var(--surface)] p-5 shadow-sm">
+      <h2 className="font-display text-xl font-black">Avaliações aguardando moderação ({reviews.length})</h2>
+      <p className="mt-1 text-sm text-[var(--dim)]">Avaliação de cliente só aparece na página do produto depois que você aprovar aqui.</p>
+      {reviews.length === 0 ? <p className="mt-3 text-sm text-[var(--dim)]">Nenhuma avaliação pendente.</p> : (
+        <ul className="mt-4 space-y-3">
+          {reviews.map(r => (
+            <li key={r.id} className="rounded-2xl border border-[var(--border)] p-4">
+              <p className="font-bold">{r.name} · {"★".repeat(r.rating)} · {r.date}</p>
+              <p className="text-sm text-[var(--dim)]">{r.productTitle}</p>
+              <p className="mt-2 whitespace-pre-wrap">{r.body}</p>
+              <div className="mt-3 flex gap-2">
+                <button type="button" disabled={mod.isPending} onClick={() => mod.mutate({ id: r.id, approve: true })} className="min-h-11 flex-1 rounded-full bg-emerald-600 font-bold text-white disabled:opacity-50">Aprovar e publicar</button>
+                <button type="button" disabled={mod.isPending} onClick={() => mod.mutate({ id: r.id, approve: false })} className="min-h-11 flex-1 rounded-full border-2 border-red-300 font-bold text-red-700 disabled:opacity-50">Recusar</button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 function DashboardPanel({ pin, onNavigate }: { pin: string; onNavigate: (tab: AdminTab) => void }) {
   const { locale } = useLocale();
   const [preset, setPreset] = useState<"hoje" | "ontem" | "7d" | "30d" | "mes" | "tudo" | "custom">("30d");
@@ -3189,6 +3221,7 @@ function DashboardPanel({ pin, onNavigate }: { pin: string; onNavigate: (tab: Ad
   ];
   return (
     <div className="space-y-4">
+      <PendingReviewsPanel pin={pin} />
       <section className={sectionCls}>
         <h2 className={`${h2Cls} flex items-center gap-2`}>
           <BarChart3 size={20} className="text-[var(--accent)]" /> Dashboard da VF Shop
