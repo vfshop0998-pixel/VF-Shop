@@ -625,13 +625,17 @@ export function StoryBubble({
 
 type ReviewFilter = "all" | "media" | 5 | 4 | 3 | 2 | 1;
 
-export function ReviewsSection({ reviews }: { reviews: Review[] }) {
+export function ReviewsSection({ reviews, summaryRating }: { reviews: Review[]; summaryRating?: number }) {
   const { t, dateOnly, locale } = useLocale();
   const [preview, setPreview] = useState<{ kind: "photo" | "video"; src: string } | null>(null);
   const [visibleCount, setVisibleCount] = useState(30);
   const [filter, setFilter] = useState<ReviewFilter>("all");
   const total = reviews.length;
-  const avg = total ? reviews.reduce((a, r) => a + r.rating, 0) / total : 0;
+  // Avaliação real sem estrela individual exposta na fonte entra com
+  // rating 0: conta no total, mas não ganha estrela inventada nem
+  // entra na distribuição por nota.
+  const rated = reviews.filter((r) => r.rating > 0);
+  const avg = summaryRating && summaryRating > 0 ? summaryRating : rated.length ? rated.reduce((a, r) => a + r.rating, 0) / rated.length : 0;
   const dist = [5, 4, 3, 2, 1].map((star) => ({
     star,
     count: reviews.filter((r) => r.rating === star).length,
@@ -701,7 +705,7 @@ export function ReviewsSection({ reviews }: { reviews: Review[] }) {
                   <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-gray-200">
                     <div
                       className="h-full rounded-full bg-amber-400"
-                      style={{ width: `${total ? (d.count / total) * 100 : 0}%` }}
+                      style={{ width: `${rated.length ? (d.count / rated.length) * 100 : 0}%` }}
                     />
                   </div>
                   <span className="w-8 shrink-0 text-right text-[var(--dim)]">{d.count}</span>
@@ -782,9 +786,11 @@ export function ReviewsSection({ reviews }: { reviews: Review[] }) {
                       {dateOnly(r.createdAt)}
                     </span>
                   </div>
-                  <span className="ml-auto">
-                    <Stars value={r.rating} size={14} />
-                  </span>
+                  {r.rating > 0 && (
+                    <span className="ml-auto">
+                      <Stars value={r.rating} size={14} />
+                    </span>
+                  )}
                 </div>
                 {reviewTitleOf(r, locale) && <p className="mt-3 font-display font-bold">{reviewTitleOf(r, locale)}</p>}
                 <p className="mt-1 whitespace-pre-wrap text-[15px] leading-relaxed">{reviewBodyOf(r, locale)}</p>

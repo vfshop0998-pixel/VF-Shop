@@ -311,7 +311,7 @@ export function ProductPage({
       (product?.importedReviews ?? []).map((r, i) => ({
         id: i + 1,
         name: r.name || "",
-        rating: Math.min(5, Math.max(1, Math.round(r.rating) || 5)),
+        rating: r.rating > 0 ? Math.min(5, Math.max(1, Math.round(r.rating))) : 0,
         title: r.title ?? "",
         body: r.body,
         titleEn: r.titleEn ?? "",
@@ -940,7 +940,7 @@ export function ProductPage({
             {/* Avaliações com foto/vídeo, mesma seção da escova */}
             {reviews.length > 0 && (
               <div id="avaliacoes" className="mt-10 scroll-mt-20">
-                <ReviewsSection reviews={reviews} />
+                <ReviewsSection reviews={reviews} summaryRating={avg} />
               </div>
             )}
 

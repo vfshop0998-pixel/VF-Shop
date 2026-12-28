@@ -33,7 +33,7 @@ import { BUMP_REVIEW_TRANSLATIONS } from "./bump-reviews-i18n";
 import { CATALOG_ES, CATALOG_EN_FIXES } from "./catalog-es";
 import { CATALOG_REVIEW_TRANSLATIONS } from "./catalog-review-translations";
 import { CATALOG_PHOTOS_EN, CATALOG_PHOTOS_ES, DESCRIPTION_IMAGE_REPLACEMENTS, CLEAN_PHOTO_URL_REPLACEMENTS } from "./catalog-photos-i18n";
-import { BULK_PRODUCTS, BULK_CATALOG_VERSION, BULK_BEFORE_AFTER_FIXES, BULK_PHOTO_FIXES, BULK_COLOR_FIXES, NEW_PRODUCTS_2026_12_26, DEPILADOR_4EM1_UPDATE_2026_12_27, DUPLICATE_PRODUCTS_TO_UNPUBLISH, type BulkProduct } from "./bulk-products";
+import { BULK_PRODUCTS, BULK_CATALOG_VERSION, BULK_BEFORE_AFTER_FIXES, BULK_PHOTO_FIXES, BULK_COLOR_FIXES, NEW_PRODUCTS_2026_12_26, DEPILADOR_4EM1_UPDATE_2026_12_27, DEPILADOR_4EM1_GIF, DUPLICATE_PRODUCTS_TO_UNPUBLISH, type BulkProduct } from "./bulk-products";
 import { BULK_PHOTO_REVIEW_FIXES } from "./bulk-photo-review-fixes";
 import { CJ_PRODUCTS, CJ_CATALOG_VERSION, type CjProduct } from "./cj-products";
 import { CJ_SEASONAL_PRODUCTS, CJ_SEASONAL_VERSION } from "./cj-seasonal-products";
@@ -10173,6 +10173,52 @@ async function ensureBulkProductsSeeded(ctx: Ctx): Promise<void> {
         }).where(eq(schema.catalogProducts.slug, p.slug));
       }
     }
+    // Versão 13 (2026-12-28): avaliações reais com nome e data do
+    // mesmo modelo SN-8866 (sem foto e sem estrela individual na
+    // fonte: rating 0 não exibe estrela) + GIF animado na descrição.
+    // Shopee não expôs avaliações com nome/foto para leitura.
+    if (prevVersion >= 1 && prevVersion < 13) {
+      const p = DEPILADOR_4EM1_UPDATE_2026_12_27;
+      if (existingSlugs.has(p.slug)) {
+        const blocks = [
+          { type: "heading", content: "Depilador elétrico 4 em 1" },
+          { type: "text", content: "Um só aparelho para cuidar de várias áreas do corpo, sem trocar de equipamento e sem fio atrapalhando. É recarregável e portátil: cabe na bolsa, funciona no uso seco e também no molhado, e serve para rosto, nariz, pernas, axilas e sobrancelhas. É só trocar a cabeça, ligar e usar." },
+          { type: "image", content: DEPILADOR_4EM1_GIF },
+          { type: "image", content: p.photos[8] },
+          { type: "heading", content: "Por que você vai gostar" },
+          { type: "text", content: "• 4 em 1: um aparelho para rosto, nariz, pernas, axilas e sobrancelhas" },
+          { type: "text", content: "• Recarregável: bateria de 500mAh via USB, sem gastar com pilha" },
+          { type: "text", content: "• Seco e molhado: use fora do banho ou com a pele úmida, sem mergulhar o aparelho" },
+          { type: "text", content: "• Portátil: pequeno e leve para levar na bolsa ou na viagem" },
+          { type: "image", content: p.photos[9] },
+          { type: "heading", content: "Especificações" },
+          { type: "text", content: "Bateria recarregável de 500mAh com carregamento via USB. Quatro cabeças intercambiáveis para corpo, rosto, nariz e sobrancelhas. Cor branco com detalhes rosé. Uso em pele seca ou úmida, sem mergulhar o aparelho." },
+          { type: "image", content: p.photos[10] },
+          { type: "heading", content: "Como usar" },
+          { type: "text", content: "1. Escolha a cabeça adequada para a área. 2. Ligue e deslize suavemente sobre a pele, sem forçar. 3. Depois do uso, desligue, limpe a cabeça e guarde em local seco. 4. Quando a bateria acabar, recarregue via USB e use de novo." },
+        ];
+        const blocksEn = [
+          { type: "heading", content: "4-in-1 electric shaver" },
+          { type: "text", content: "One device for several areas, rechargeable and portable for face, nose, legs, underarms and eyebrows. Switch the head, turn it on and use it." },
+          { type: "image", content: DEPILADOR_4EM1_GIF },
+          { type: "image", content: p.photos[1] },
+          { type: "heading", content: "Why you will like it" },
+          { type: "text", content: "• 4 in 1 for face, nose, legs, underarms and eyebrows" },
+          { type: "text", content: "• Rechargeable 500mAh battery via USB" },
+          { type: "text", content: "• Dry or wet use, without submerging the device" },
+          { type: "text", content: "• Portable for bag and travel" },
+        ];
+        await db.update(schema.catalogProducts).set({
+          priceCents: 7990,
+          priceUsdCents: 1598,
+          rating: p.rating,
+          reviewsCount: p.reviewsCount,
+          importedReviews: JSON.stringify(p.reviews.map(r=>({name:(r as {name?:string}).name ?? "",rating:r.rating,title:"",body:r.body,titleEn:"",bodyEn:r.bodyEn,titleEs:"",bodyEs:r.bodyEs,photoUrl:"",videoUrl:"",date:r.date}))),
+          descriptionBlocks: JSON.stringify(blocks),
+          descriptionBlocksEn: JSON.stringify(blocksEn),
+        }).where(eq(schema.catalogProducts.slug, p.slug));
+      }
+    }
     let nextSort = existing.reduce((m, r) => Math.max(m, r.sortOrder), 0);
     const usdRate = s.usdRate > 0 ? s.usdRate : 5;
     for (const rawP of prevVersion >= 1 ? (prevVersion < 7 ? NEW_PRODUCTS_2026_12_26 : []) : [...BULK_PRODUCTS, ...NEW_PRODUCTS_2026_12_26]) {
@@ -10282,78 +10328,6 @@ async function ensureCjProductsSeeded(ctx: Ctx): Promise<void> {
       })
       .from(schema.catalogProducts);
     const existingSlugs = new Set(existing.map((r) => r.slug));
-    // Versão 12 (2026-12-27): correção pedida pelo dono nos prints do
-    // depilador — foto quebrada fora, galeria com 12 fotos do mesmo
-    // modelo (incl. infográficos PT de benefícios/especificações),
-    // preço R$ 79,90 reafirmado, especificações com rótulo certo,
-    // descrição sem imagem quebrada e contagem de avaliações batendo
-    // com as 4 avaliações reais legíveis (fonte anonimiza autores:
-    // nenhum nome/foto de cliente inventado).
-    if (prevVersion >= 1 && prevVersion < 12) {
-      const p = DEPILADOR_4EM1_UPDATE_2026_12_27;
-      if (existingSlugs.has(p.slug)) {
-        const specs = [
-          "Tipo de aparelho: conjunto de depilador elétrico feminino 4 em 1",
-          "Cabeças intercambiáveis: 4 cabeças para corpo, rosto, nariz e sobrancelhas",
-          "Áreas de uso: rosto, nariz, pernas, axilas e sobrancelhas",
-          "Alimentação do aparelho: bateria recarregável de 500mAh",
-          "Carregamento do aparelho: via cabo USB",
-          "Uso seco e molhado: pele seca ou úmida, sem mergulhar o aparelho",
-          "Cor do aparelho: branco com detalhes rosé",
-          "Formato do aparelho: portátil, para bolsa e viagem",
-        ];
-        const specsEn = [
-          "Device type: 4-in-1 rechargeable women's electric shaver set",
-          "Interchangeable heads: 4 heads for body, face, nose and eyebrows",
-          "Areas of use: face, nose, legs, underarms and eyebrows",
-          "Device power: 500mAh rechargeable battery",
-          "Device charging: via USB cable",
-          "Dry and wet use: dry or damp skin, without submerging the device",
-          "Device colour: white with rose-gold details",
-          "Device format: portable, for bag and travel",
-        ];
-        const blocks = [
-          { type: "heading", content: "Depilador elétrico 4 em 1" },
-          { type: "text", content: "Um só aparelho para cuidar de várias áreas do corpo, sem trocar de equipamento e sem fio atrapalhando. É recarregável e portátil: cabe na bolsa, funciona no uso seco e também no molhado, e serve para rosto, nariz, pernas, axilas e sobrancelhas. É só trocar a cabeça, ligar e usar." },
-          { type: "image", content: p.photos[8] },
-          { type: "heading", content: "Por que você vai gostar" },
-          { type: "text", content: "• 4 em 1: um aparelho para rosto, nariz, pernas, axilas e sobrancelhas" },
-          { type: "text", content: "• Recarregável: bateria de 500mAh via USB, sem gastar com pilha" },
-          { type: "text", content: "• Seco e molhado: use fora do banho ou com a pele úmida, sem mergulhar o aparelho" },
-          { type: "text", content: "• Portátil: pequeno e leve para levar na bolsa ou na viagem" },
-          { type: "image", content: p.photos[9] },
-          { type: "heading", content: "Especificações" },
-          { type: "text", content: "Bateria recarregável de 500mAh com carregamento via USB. Quatro cabeças intercambiáveis para corpo, rosto, nariz e sobrancelhas. Cor branco com detalhes rosé. Uso em pele seca ou úmida, sem mergulhar o aparelho." },
-          { type: "image", content: p.photos[10] },
-          { type: "heading", content: "Como usar" },
-          { type: "text", content: "1. Escolha a cabeça adequada para a área. 2. Ligue e deslize suavemente sobre a pele, sem forçar. 3. Depois do uso, desligue, limpe a cabeça e guarde em local seco. 4. Quando a bateria acabar, recarregue via USB e use de novo." },
-        ];
-        const blocksEn = [
-          { type: "heading", content: "4-in-1 electric shaver" },
-          { type: "text", content: "One device for several areas, rechargeable and portable for face, nose, legs, underarms and eyebrows. Switch the head, turn it on and use it." },
-          { type: "image", content: p.photos[1] },
-          { type: "heading", content: "Why you will like it" },
-          { type: "text", content: "• 4 in 1 for face, nose, legs, underarms and eyebrows" },
-          { type: "text", content: "• Rechargeable 500mAh battery via USB" },
-          { type: "text", content: "• Dry or wet use, without submerging the device" },
-          { type: "text", content: "• Portable for bag and travel" },
-        ];
-        await db.update(schema.catalogProducts).set({
-          priceCents: 7990,
-          priceUsdCents: 1598,
-          photos: JSON.stringify(p.photos),
-          descriptionImage: p.photos[8],
-          videoUrl: p.videoUrl,
-          rating: p.rating,
-          reviewsCount: p.reviewsCount,
-          importedReviews: JSON.stringify(p.reviews.map(r=>({name:"",rating:r.rating,title:"",body:r.body,titleEn:"",bodyEn:r.bodyEn,titleEs:"",bodyEs:r.bodyEs,photoUrl:"",videoUrl:"",date:r.date}))),
-          specs: JSON.stringify(bulkSpecItems(specs)),
-          specsEn: JSON.stringify(bulkSpecItems(specsEn)),
-          descriptionBlocks: JSON.stringify(blocks),
-          descriptionBlocksEn: JSON.stringify(blocksEn),
-        }).where(eq(schema.catalogProducts.slug, p.slug));
-      }
-    }
     let nextSort = existing.reduce((m, r) => Math.max(m, r.sortOrder), 0);
     const usdRate = s.usdRate > 0 ? s.usdRate : 5;
     // Padronização gringa dos internacionais já cadastrados (uma vez,
