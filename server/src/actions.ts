@@ -3257,7 +3257,7 @@ function salePushPayload(
         title: phrase
           ? `Venda Aprovada ${phrase.replace("cartão", "Cartão")}! 🎉`
           : "Venda Aprovada! 🎉",
-        body: `Valor total: ${total}`,
+        body: `Valor total: ${total} · Pagamento aprovado com sucesso`,
         url: "/#/admin",
         tag: `vf-shop-pago-${order.code}`,
         sound: "cash-register",
@@ -3273,7 +3273,7 @@ function salePushPayload(
               .replace(/^em /, "")
               .replace("cartão", "Cartão")} gerado! ⏳`
           : "Pedido gerado! ⏳",
-        body: `Valor total: ${total}`,
+        body: `Valor total: ${total} · Aguardando pagamento`,
         url: "/#/admin",
         tag: `vf-shop-pedido-${order.code}`,
         sound: "cash-register",
@@ -3312,7 +3312,7 @@ function affiliateSalePushPayload(
         title: phrase
           ? `Venda Aprovada ${phrase.replace("cartão", "Cartão")}! 🎉`
           : "Venda Aprovada! 🎉",
-        body: `Valor total da sua comissão: ${commission}`,
+        body: `Valor total da sua comissão: ${commission} · Pagamento aprovado com sucesso`,
         url: "/#/afiliado",
         tag: `vf-shop-afiliado-pago-${order.code}`,
         sound: "cash-register",
@@ -3324,7 +3324,7 @@ function affiliateSalePushPayload(
               .replace(/^em /, "")
               .replace("cartão", "Cartão")} gerado! ⏳`
           : "Pedido gerado! ⏳",
-        body: `Comissão prevista: ${commission}`,
+        body: `Comissão prevista: ${commission} · Aguardando pagamento`,
         url: "/#/afiliado",
         tag: `vf-shop-afiliado-pedido-${order.code}`,
         sound: "cash-register",
