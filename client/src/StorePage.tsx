@@ -1337,14 +1337,14 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
                   loop
                   preload="auto"
                   aria-label={t("store.videoAria")}
-                  className="aspect-square w-full bg-black object-cover md:rounded-t-2xl"
+                  className="aspect-[5/4] w-full bg-black object-cover md:aspect-square md:rounded-t-2xl"
                 />
               ) : (
                 <img
                   src={gallery[copyVideoSrc ? photoIdx - 1 : photoIdx] ?? gallery[0]}
                   alt={settings.productTitle}
                   draggable={false}
-                  className="aspect-square w-full object-cover md:rounded-t-2xl"
+                  className="aspect-[5/4] w-full object-cover md:aspect-square md:rounded-t-2xl"
                 />
               )}
               {displayDiscount > 0 && (
@@ -1376,7 +1376,7 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
                 onClick={() => setPhotoIdx(0)}
                 aria-label={t("store.seeVideo")}
                 aria-pressed={photoIdx === 0}
-                className={`relative h-16 w-16 shrink-0 overflow-hidden rounded-lg border-2 ${photoIdx === 0 ? "border-[var(--accent)]" : "border-transparent opacity-70"}`}
+                className={`relative h-12 w-12 shrink-0 overflow-hidden rounded-lg border-2 ${photoIdx === 0 ? "border-[var(--accent)]" : "border-transparent opacity-70"}`}
               >
                 <img src={mainVideoPoster} alt="" className="h-full w-full object-cover" loading="lazy" />
                 <span className="absolute inset-0 flex items-center justify-center bg-black/35 text-white">
@@ -1391,7 +1391,7 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
                   onClick={() => setPhotoIdx(copyVideoSrc ? i + 1 : i)}
                   aria-label={t("store.seePhoto", { n: i + 1 })}
                   aria-pressed={photoIdx === (copyVideoSrc ? i + 1 : i)}
-                  className={`h-16 w-16 shrink-0 overflow-hidden rounded-lg border-2 ${photoIdx === (copyVideoSrc ? i + 1 : i) ? "border-[var(--accent)]" : "border-transparent opacity-70"}`}
+                  className={`h-12 w-12 shrink-0 overflow-hidden rounded-lg border-2 ${photoIdx === (copyVideoSrc ? i + 1 : i) ? "border-[var(--accent)]" : "border-transparent opacity-70"}`}
                 >
                   <img src={src} alt="" className="h-full w-full object-cover" loading="lazy" />
                 </button>
@@ -1401,8 +1401,8 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
           </div>
 
           {/* Buy box */}
-          <div className="min-w-0 bg-[var(--surface)] px-4 py-3 md:rounded-2xl md:shadow-sm">
-            <h1 className="text-lg font-bold leading-snug">
+          <div className="min-w-0 bg-[var(--surface)] px-3.5 py-2 md:rounded-2xl md:shadow-sm">
+            <h1 className="text-base font-bold leading-snug">
               {settings.productTitle}
             </h1>
             <p className="mt-1 text-sm text-[var(--dim)]">{settings.productSubtitle}</p>
@@ -1436,7 +1436,7 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
                 </p>
               )}
               <p className="flex flex-wrap items-center gap-2">
-                <span className="font-display text-[32px] font-black leading-none text-[var(--text)]">
+                <span className="font-display text-[28px] font-black leading-none text-[var(--text)]">
                   {money(displayUnit)}
                   {qty > 1 && (
                     <span className="text-base font-bold text-[var(--dim)]">
@@ -1508,6 +1508,8 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
                 e mostra o prazo do frete padrão do Admin. */}
             <DeliveryEstimate settings={settings} intlShippingIncluded={includedShippingCents > 0} />
 
+            {reviews.length > 0 && <ReviewSummaryTop reviews={reviews} avg={avg} />}
+
             {copyVariations.length > 0 ? (
               <div className="mt-2 space-y-2">
                 {copyVariations.map((v) => (
@@ -1532,17 +1534,6 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
             {/* Kits em quadradinhos estilo Velo, componente único. */}
             <KitSelector tiers={tiers} unitPriceCents={settings.priceCents} activeMinQty={activeTier.minQty} onSelect={setQty} money={money} locale={locale} includedShippingCents={includedShippingCents} />
 
-            <SwipeCarousel label={locale === "en" ? "Product highlights" : locale === "es" ? "Ventajas del producto" : "Destaques do produto"}>
-              {highlights.map((h) => (
-                <div key={h.label} className="flex w-[82%] max-w-[320px] shrink-0 snap-start items-center gap-2.5 rounded-xl border border-[var(--border)] px-3 py-2.5">
-                  <h.icon size={22} className="shrink-0 text-[var(--accent)]" />
-                  <span className="leading-tight">
-                    <span className="block text-sm font-bold">{h.label}</span>
-                    <span className="block text-xs text-[var(--dim)]">{h.sub}</span>
-                  </span>
-                </div>
-              ))}
-            </SwipeCarousel>
 
             <div className="mt-2 flex items-center gap-3">
               <span className="text-sm font-semibold">
@@ -1580,14 +1571,14 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
               type="button"
               onClick={startCheckout}
               style={buyButtonStyle(settings)}
-              className="font-display mt-3 flex min-h-14 w-full items-center justify-center gap-2 rounded-full bg-[#3483fa] text-lg font-black uppercase tracking-wide text-white shadow-md active:scale-[0.99]"
+              className="font-display mt-2 flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-[#3483fa] text-base font-black uppercase tracking-wide text-white shadow-md active:scale-[0.99]"
             >
               <Zap size={22} /> {buyButtonLabel(settings, locale, "buyNow", t("store.buyNow"))}
             </button>
             <button
               type="button"
               onClick={addToBag}
-              className="font-display mt-2 flex min-h-14 w-full items-center justify-center gap-2 rounded-full bg-[#d9e7fa] text-lg font-extrabold text-[#3483fa] active:scale-[0.99]"
+              className="font-display mt-1.5 flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-[#d9e7fa] text-base font-extrabold text-[#3483fa] active:scale-[0.99]"
             >
               <ShoppingBag size={21} /> {buyButtonLabel(settings, locale, "addToBag", t("store.addToBag"))}
             </button>
@@ -1609,6 +1600,18 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
                 <Package size={17} className="text-[var(--accent)]" /> {t("store.boxLine")}
               </li>
             </ul>
+
+            <SwipeCarousel label={locale === "en" ? "Product highlights" : locale === "es" ? "Ventajas del producto" : "Destaques do produto"}>
+              {highlights.map((h) => (
+                <div key={h.label} className="flex w-[82%] max-w-[320px] shrink-0 snap-start items-center gap-2.5 rounded-xl border border-[var(--border)] px-3 py-2.5">
+                  <h.icon size={22} className="shrink-0 text-[var(--accent)]" />
+                  <span className="leading-tight">
+                    <span className="block text-sm font-bold">{h.label}</span>
+                    <span className="block text-xs text-[var(--dim)]">{h.sub}</span>
+                  </span>
+                </div>
+              ))}
+            </SwipeCarousel>
           </div>
         </div>
 
@@ -1619,11 +1622,6 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
           {/* Cronômetro HH:MM:SS da mesma Oferta do Dia, logo acima do
               Antes e Depois (área circulada pelo dono em 2026-12-23). */}
           <OfferCountdownClock settings={settings} className="mb-2" />
-          {reviews.length > 0 && (
-            <div className="mx-auto max-w-3xl px-4">
-              <ReviewSummaryTop reviews={reviews} avg={avg} />
-            </div>
-          )}
           {copy?.clearedFields.includes("beforeAfter") ? null : <BeforeAfter settings={settings} />}
         </div>
 

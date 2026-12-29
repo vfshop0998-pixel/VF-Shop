@@ -617,7 +617,7 @@ export function ProductPage({
                       src={resolveMedia(variationPhoto)}
                       alt={dispTitle}
                       draggable={false}
-                      className="aspect-square w-full bg-white object-contain md:rounded-t-2xl"
+                      className="aspect-[5/4] w-full bg-white object-contain md:aspect-square md:rounded-t-2xl"
                     />
                   ) : media.length > 0 ? (
                     media[Math.min(photoIdx, media.length - 1)]?.type === "video" ? (
@@ -628,7 +628,7 @@ export function ProductPage({
                           allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                           allowFullScreen
                           loading="lazy"
-                          className="aspect-square w-full bg-black md:rounded-t-2xl"
+                          className="aspect-[5/4] w-full bg-black md:aspect-square md:rounded-t-2xl"
                         />
                       ) : (
                         <video
@@ -640,7 +640,7 @@ export function ProductPage({
                           loop={photoIdx === 0}
                           preload={photoIdx === 0 ? "auto" : "metadata"}
                           aria-label={tr("store.videoAria")}
-                          className="aspect-square w-full bg-black object-contain md:rounded-t-2xl"
+                          className="aspect-[5/4] w-full bg-black object-contain md:aspect-square md:rounded-t-2xl"
                         />
                       )
                     ) : (
@@ -648,11 +648,11 @@ export function ProductPage({
                         src={resolveMedia(media[Math.min(photoIdx, media.length - 1)]?.src ?? "")}
                         alt={dispTitle}
                         draggable={false}
-                        className="aspect-square w-full bg-white object-contain md:rounded-t-2xl"
+                        className="aspect-[5/4] w-full bg-white object-contain md:aspect-square md:rounded-t-2xl"
                       />
                     )
                   ) : (
-                    <div className="flex aspect-square w-full items-center justify-center bg-[var(--space-surface-alt)] text-[var(--dim)]">
+                    <div className="flex aspect-[5/4] w-full items-center md:aspect-square justify-center bg-[var(--space-surface-alt)] text-[var(--dim)]">
                       {tr("product.photoSoon")}
                     </div>
                   )}
@@ -702,7 +702,7 @@ export function ProductPage({
                             : tr("store.seePhoto", { n: i + 1 })
                         }
                         aria-pressed={photoIdx === i}
-                        className={`relative h-16 w-16 shrink-0 overflow-hidden rounded-lg border-2 ${photoIdx === i ? "border-[var(--accent)]" : "border-transparent opacity-70"}`}
+                        className={`relative h-12 w-12 shrink-0 overflow-hidden rounded-lg border-2 ${photoIdx === i ? "border-[var(--accent)]" : "border-transparent opacity-70"}`}
                       >
                         {m.type === "video" ? (
                           <>
@@ -737,7 +737,7 @@ export function ProductPage({
               </div>
 
               {/* Buy box */}
-              <div className="min-w-0 bg-[var(--surface)] px-4 py-3 md:rounded-2xl md:shadow-sm">
+              <div className="min-w-0 bg-[var(--surface)] px-3.5 py-2 md:rounded-2xl md:shadow-sm">
                 {categoryLabel && (
                   <span className="mb-1 inline-block rounded-full bg-[var(--space-surface-alt)] px-2.5 py-0.5 text-xs font-bold text-[var(--dim)]">
                     {categoryLabel}
@@ -752,7 +752,7 @@ export function ProductPage({
                     ))}
                   </p>
                 )}
-                <h1 className="text-lg font-bold leading-snug">{dispTitle}</h1>
+                <h1 className="text-base font-bold leading-snug">{dispTitle}</h1>
                 {isDepiladorBr ? (
                   <p className="mt-1 text-sm leading-snug text-[var(--dim)]">
                     <strong className="font-extrabold text-emerald-800">
@@ -792,7 +792,7 @@ export function ProductPage({
                     </p>
                   )}
                   <p className="flex flex-wrap items-center gap-2">
-                    <span className="font-display text-[32px] font-black leading-none text-[var(--text)]">
+                    <span className="font-display text-[28px] font-black leading-none text-[var(--text)]">
                       {unitPrice > 0
                         ? money(displayUnit)
                         : tr("product.pricePendingShort")}
@@ -856,6 +856,11 @@ export function ProductPage({
 
                 {/* Entrega estimada automática, igual à da escova. */}
                 <DeliveryEstimate settings={settings} />
+
+                {/* Resumo de avaliacoes estilo Shopee na primeira
+                    parte da pagina, junto de preco/entrega/compra
+                    (visao ampla ML/Shopee, pedido do dono). */}
+                {reviews.length > 0 && <ReviewSummaryTop reviews={reviews} avg={avg} />}
 
                 {/* Variações do produto (cor, voltagem, modelo, kit). */}
                 {dispVariations.length > 0 && (
@@ -931,14 +936,14 @@ export function ProductPage({
                       type="button"
                       onClick={startCheckout}
                       style={buyButtonStyle(settings)}
-              className="font-display mt-3 flex min-h-14 w-full items-center justify-center gap-2 rounded-full bg-[#3483fa] text-lg font-black uppercase tracking-wide text-white shadow-md active:scale-[0.99]"
+              className="font-display mt-2 flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-[#3483fa] text-base font-black uppercase tracking-wide text-white shadow-md active:scale-[0.99]"
                     >
                       <Zap size={22} /> {buyButtonLabel(settings, locale, "buyNow", tr("store.buyNow"))}
                     </button>
                     <button
                       type="button"
                       onClick={addToBag}
-                      className="font-display mt-2 flex min-h-14 w-full items-center justify-center gap-2 rounded-full bg-[#d9e7fa] text-lg font-extrabold text-[#3483fa] active:scale-[0.99]"
+                      className="font-display mt-1.5 flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-[#d9e7fa] text-base font-extrabold text-[#3483fa] active:scale-[0.99]"
                     >
                       <ShoppingBag size={21} /> {buyButtonLabel(settings, locale, "addToBag", tr("store.addToBag"))}
                     </button>
@@ -976,11 +981,6 @@ export function ProductPage({
               {/* Cronômetro HH:MM:SS da mesma Oferta do Dia, logo acima
                   do Antes e Depois, igual à escova. */}
               <OfferCountdownClock settings={settings} className="mb-2" />
-              {reviews.length > 0 && (
-                <div className="mx-auto max-w-3xl px-4">
-                  <ReviewSummaryTop reviews={reviews} avg={avg} />
-                </div>
-              )}
               {hasBeforeAfter && (
                 <section aria-label={tr("store.beforeAfterTitle")} className="mx-auto max-w-3xl px-4">
                   <h2 className="font-display text-center text-xl font-extrabold text-[var(--text)]">

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight, Play, X } from "lucide-react";
 import { photoList, resolveMedia, reviewBodyOf, reviewVideoOf, type Review } from "./lib";
-import { useLocale } from "./i18n";
+import { useLocale, type Locale } from "./i18n";
 
 /**
  * Padrão de página de venda da loja toda (29/12/2026): componentes
@@ -115,12 +115,110 @@ export function SwipeCarousel({
 }
 
 /**
- * Resumo de avaliações perto do comprar (29/12/2026, pedido do
- * dono): nota e total reais, carrossel só com foto/vídeo reais das
- * avaliações cadastradas e botão para descer direto às avaliações
- * completas. Clicando numa mídia, abre o leque grande com setinhas,
- * miniaturas e X para voltar de onde a cliente estava. Nada de
- * barra estilo Shopee nem cliente/foto/número inventado.
+ * Tópicos do resumo estilo Shopee (29/12/2026, molde do print do
+ * dono): tema em negrito + frase curta tirada da avaliação REAL
+ * cadastrada. O tema só entra se uma avaliação real com nota boa
+ * tiver uma frase com aquela palavra; a frase mostrada é trecho
+ * dessa avaliação, nunca elogio inventado. Sem frase que sustente,
+ * o tópico não aparece.
+ */
+const REVIEW_TOPICS: { label: Record<string, string>; words: RegExp }[] = [
+  {
+    label: { pt: "Eficiência", en: "Effectiveness", es: "Eficacia" },
+    words: /efici[êe]ncia|removeu|retira|tira bem|funciona|resultado|pot[êe]ncia|potente|limpa bem|removes|works well|effective|quita bien|funciona bien/i,
+  },
+  {
+    label: { pt: "Versatilidade", en: "Versatility", es: "Versatilidad" },
+    words: /bu[çc]o|sobrancelha|axila|pernas|v[áa]rias [áa]reas|vers[áa]til|rosto e|eyebrow|underarm|legs|cejas|axilas|piernas/i,
+  },
+  {
+    label: { pt: "Facilidade de uso", en: "Ease of use", es: "Facilidad de uso" },
+    words: /f[áa]cil|pr[áa]tic|simples de usar|r[áa]pido de usar|easy to use|practical|sencillo|f[áa]cil de usar/i,
+  },
+  {
+    label: { pt: "Conforto", en: "Comfort", es: "Comodidad" },
+    words: /n[ãa]o d[óo]i|indolor|n[ãa]o machuca|suave|pele lisinha|sem dor|painless|gentle|sin dolor|suave/i,
+  },
+  {
+    label: { pt: "Bateria", en: "Battery", es: "Batería" },
+    words: /bateria|carrega|carregamento|battery|charge|bater[íi]a|carga/i,
+  },
+  {
+    label: { pt: "Qualidade", en: "Quality", es: "Calidad" },
+    words: /qualidade|material|resistente|bem feito|acabamento|quality|well made|calidad|bien hecho/i,
+  },
+  {
+    label: { pt: "Entrega", en: "Delivery", es: "Entrega" },
+    words: /chegou|entrega|embalad|antes do prazo|delivered|shipping|packag|lleg[óo]|embalaje/i,
+  },
+  {
+    label: { pt: "Custo-benefício", en: "Value for money", es: "Relación calidad-precio" },
+    words: /custo.?benef[íi]cio|vale a pena|vale o pre[çc]o|barato|worth it|good value|vale la pena|buen precio/i,
+  },
+];
+
+function reviewTopicExcerpts(reviews: Review[], locale: Locale): { label: string; text: string }[] {
+  const clean = (s: string) => s.replace(/\s+/g, " ").trim();
+  const sentenceWith = (body: string, words: RegExp): string => {
+    const parts = body
+      .replace(
+        /\s*(Efici[êe]ncia|Versatilidade|Conforto|Qualidade|Entrega|Bateria|Custo-benef[íi]cio):/gi,
+        "\n$1:",
+      )
+      .split(/(?<=[.!?])\s+|\n+/)
+      .map(clean)
+      .filter((p) => p.length >= 12 && !/shopee|aliexpress|cj\s*dropshipping/i.test(p));
+    const hit = parts.find((p) => words.test(p));
+    if (!hit) return "";
+    // Tira rótulo repetido do começo ("Eficiência: ...") porque o
+    // tema já vai em negrito antes da frase.
+    const text = hit.replace(/^[^:]{3,24}:\s*/, "");
+    const capped = text.length > 115 ? `${text.slice(0, 112).trimEnd()}…` : text;
+    return capped.charAt(0).toUpperCase() + capped.slice(1);
+  };
+  const good = reviews.filter((r) => r.rating >= 4);
+  const pool = good.length > 0 ? good : reviews;
+  const topics: { label: string; text: string }[] = [];
+  const usedBodies = new Set<string>();
+  for (const topic of REVIEW_TOPICS) {
+    if (topics.length >= 3) break;
+    for (const r of pool) {
+      const body = reviewBodyOf(r, locale);
+      if (!body || usedBodies.has(body)) continue;
+      const text = sentenceWith(body, topic.words);
+      if (!text) continue;
+      topics.push({ label: topic.label[locale] ?? topic.label.pt ?? "", text });
+      usedBodies.add(body);
+      break;
+    }
+  }
+  // Poucas avaliações ou nenhum tema reconhecido: mostra só frases
+  // reais, sem tema inventado.
+  if (topics.length === 0) {
+    for (const r of pool) {
+      if (topics.length >= 2) break;
+      const body = reviewBodyOf(r, locale);
+      const text = body ? sentenceWith(body, /.+/) : "";
+      if (!text || usedBodies.has(body)) continue;
+      topics.push({
+        label: locale === "en" ? "What they said" : locale === "es" ? "Lo que dijeron" : "O que falaram",
+        text,
+      });
+      usedBodies.add(body);
+    }
+  }
+  return topics;
+}
+
+/**
+ * Resumo de avaliações estilo Shopee (29/12/2026, molde do print do
+ * dono), entre o contador da Oferta do Dia e o Antes e Depois,
+ * logo abaixo do bloco de compra: linha com nota e total reais e
+ * setinha para as avaliações completas, "Resumo das avaliações" com
+ * tópicos tirados das avaliações reais e fileira de foto/vídeo
+ * reais com +número real na última. Clicando, abre o leque grande
+ * com setinhas, miniaturas e X para voltar de onde estava. Nada de
+ * barra de distribuição por estrela nem número inventado.
  */
 export function ReviewSummaryTop({ reviews, avg }: { reviews: Review[]; avg: number }) {
   const { locale } = useLocale();
@@ -159,48 +257,99 @@ export function ReviewSummaryTop({ reviews, avg }: { reviews: Review[]; avg: num
   const move = (delta: number) =>
     setOpenIdx((i) => (i === null ? i : (i + delta + media.length) % media.length));
 
+  const topics = reviewTopicExcerpts(reviews, locale);
+  const shownMedia = media.slice(0, 3);
+  const extraMedia = media.length - shownMedia.length;
+  const goReviews = () =>
+    document.getElementById("avaliacoes")?.scrollIntoView({ behavior: "smooth" });
+
   return (
-    <section aria-label={locale === "en" ? "Feedback summary" : locale === "es" ? "Resumen de opiniones" : "Resumo de feedbacks"} className="mt-3 rounded-2xl border border-orange-100 bg-[#fff8f3] p-3">
-      <h2 className="font-display text-lg font-extrabold">{locale === "en" ? "Feedback summary" : locale === "es" ? "Resumen de opiniones" : "Resumo de feedbacks"}</h2>
-      <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
-        <p className="font-display text-base font-extrabold">
-          <span className="text-[#ee4d2d]">★ {avg.toFixed(1).replace(".", ",")}</span>{" "}
-          · {reviews.length} {locale === "en" ? "real reviews" : locale === "es" ? "opiniones reales" : "avaliações reais"}
-        </p>
-        <button
-          type="button"
-          onClick={() => document.getElementById("avaliacoes")?.scrollIntoView({ behavior: "smooth" })}
-          className="min-h-10 rounded-full border-2 border-[var(--accent)] px-4 font-display text-sm font-extrabold text-[var(--accent)]"
-        >
-          {locale === "en" ? "See reviews" : locale === "es" ? "Ver opiniones" : "Ver avaliações"}
-        </button>
-      </div>
-      {media.length > 0 && (
-        <div className="-mx-4 mt-3 flex snap-x gap-2.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none] [touch-action:pan-x_pan-y] [&::-webkit-scrollbar]:hidden">
-          {media.map((m, i) => (
-            <button
-              key={m.src}
-              type="button"
-              onClick={() => setOpenIdx(i)}
-              aria-label={m.kind === "video" ? (locale === "en" ? `Watch ${m.name}'s review video` : locale === "es" ? `Ver el video de la opinión de ${m.name}` : `Assistir vídeo da avaliação de ${m.name}`) : (locale === "en" ? `Enlarge ${m.name}'s review photo` : locale === "es" ? `Ampliar la foto de la opinión de ${m.name}` : `Ampliar foto da avaliação de ${m.name}`)}
-              className="relative h-24 w-24 shrink-0 snap-start overflow-hidden rounded-xl bg-black/5"
-            >
-              {m.thumb ? (
-                <img src={m.thumb} alt="" className="h-full w-full object-cover" loading="lazy" />
-              ) : (
-                <video src={m.src} preload="metadata" muted playsInline className="h-full w-full object-cover" />
-              )}
-              {m.kind === "video" && (
-                <span className="absolute inset-0 flex items-center justify-center bg-black/25 text-white">
-                  <span className="flex h-9 w-9 items-center justify-center rounded-full bg-black/55">
-                    <Play size={16} className="fill-white" />
-                  </span>
+    <section
+      aria-label={locale === "en" ? "Product reviews" : locale === "es" ? "Opiniones del producto" : "Avaliações do produto"}
+      className="mt-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-2.5"
+    >
+      <button
+        type="button"
+        onClick={goReviews}
+        className="flex min-h-10 w-full items-center gap-1.5 text-left"
+        aria-label={locale === "en" ? "See all reviews" : locale === "es" ? "Ver todas las opiniones" : "Ver todas as avaliações"}
+      >
+        <span className="font-display text-lg font-extrabold">{avg.toFixed(1).replace(".", ",")}</span>
+        <span className="text-lg text-amber-500" aria-hidden="true">★</span>
+        <span className="font-display text-base font-bold">
+          {locale === "en" ? "Product reviews" : locale === "es" ? "Opiniones del producto" : "Avaliações do produto"}{" "}
+          <span className="font-semibold text-[var(--dim)]">({reviews.length})</span>
+        </span>
+        <ChevronRight size={20} className="ml-auto shrink-0 text-[var(--dim)]" />
+      </button>
+      <div className="mt-1.5 rounded-lg bg-black/[0.04] p-2.5">
+        <h2 className="font-display text-base font-extrabold">
+          {locale === "en" ? "Review summary" : locale === "es" ? "Resumen de las opiniones" : "Resumo das avaliações"}
+        </h2>
+        {topics.length > 0 && (
+          <ul className="mt-1.5 space-y-1 text-sm leading-snug">
+            {topics.map((t) => (
+              <li key={`${t.label}-${t.text}`} className="flex gap-2">
+                <span aria-hidden="true">•</span>
+                <span>
+                  <strong className="font-extrabold">{t.label}:</strong> {t.text}
                 </span>
-              )}
-            </button>
-          ))}
-        </div>
-      )}
+              </li>
+            ))}
+          </ul>
+        )}
+        {shownMedia.length > 0 && (
+          <div className="mt-2 flex gap-1.5">
+            {shownMedia.map((m, i) => (
+              <button
+                key={m.src}
+                type="button"
+                onClick={() => setOpenIdx(i)}
+                aria-label={
+                  i === shownMedia.length - 1 && extraMedia > 0
+                    ? locale === "en"
+                      ? `See ${extraMedia} more review photos and videos`
+                      : locale === "es"
+                        ? `Ver ${extraMedia} fotos y videos más de las opiniones`
+                        : `Ver mais ${extraMedia} fotos e vídeos das avaliações`
+                    : m.kind === "video"
+                      ? locale === "en"
+                        ? `Watch ${m.name}'s review video`
+                        : locale === "es"
+                          ? `Ver el video de la opinión de ${m.name}`
+                          : `Assistir vídeo da avaliação de ${m.name}`
+                      : locale === "en"
+                        ? `Enlarge ${m.name}'s review photo`
+                        : locale === "es"
+                          ? `Ampliar la foto de la opinión de ${m.name}`
+                          : `Ampliar foto da avaliação de ${m.name}`
+                }
+                className="relative h-20 min-w-0 flex-1 overflow-hidden rounded-lg bg-black/5"
+              >
+                {m.thumb ? (
+                  <img src={m.thumb} alt="" className="h-full w-full object-cover" loading="lazy" />
+                ) : (
+                  <video src={m.src} preload="metadata" muted playsInline className="h-full w-full object-cover" />
+                )}
+                {m.kind === "video" && !(i === shownMedia.length - 1 && extraMedia > 0) && (
+                  <span className="absolute inset-0 flex items-center justify-center bg-black/20 text-white">
+                    <span className="flex h-9 w-9 items-center justify-center rounded-full bg-black/55">
+                      <Play size={16} className="fill-white" />
+                    </span>
+                  </span>
+                )}
+                {i === shownMedia.length - 1 && extraMedia > 0 && (
+                  <span className="absolute inset-0 flex items-center justify-center bg-black/35">
+                    <span className="rounded-full bg-black/65 px-2.5 py-1 font-display text-sm font-extrabold text-white">
+                      +{extraMedia}
+                    </span>
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
       {current && openIdx !== null && (
         <div
           className="fixed inset-0 z-[70] flex flex-col bg-black/90 p-4"

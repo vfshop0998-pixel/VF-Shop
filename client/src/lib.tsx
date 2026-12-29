@@ -282,7 +282,7 @@ export function KitSelector({
                 u: translate(locale, t.minQty === 1 ? "store.unit" : "store.units"),
                 p: t.percent,
               })}
-              className={`relative flex min-h-[96px] flex-col items-center justify-center rounded-2xl border-2 px-1.5 pb-2 pt-3 text-center transition ${
+              className={`relative flex min-h-[82px] flex-col items-center justify-center rounded-xl border-2 px-1.5 pb-1.5 pt-2.5 text-center transition ${
                 selected
                   ? "border-[var(--accent)] bg-[var(--accent)]/10 shadow-sm"
                   : "border-[var(--border)] bg-[var(--surface,#fff)]"
@@ -301,7 +301,7 @@ export function KitSelector({
               >
                 <Check size={12} strokeWidth={3.5} />
               </span>
-              <span className="font-display text-lg font-black leading-tight">
+              <span className="font-display text-base font-black leading-tight">
                 {translate(locale, "store.kitTake", { n: t.minQty })}
               </span>
               <span className="text-[11px] font-semibold text-[var(--dim)]">
