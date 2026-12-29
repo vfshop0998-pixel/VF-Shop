@@ -777,7 +777,7 @@ function ReviewMediaCarousel({
 
 type ReviewFilter = "all" | "media" | 5 | 4 | 3 | 2 | 1;
 
-export function ReviewsSection({ reviews, summaryRating, variant = "list" }: { reviews: Review[]; summaryRating?: number; variant?: "cards" | "list" }) {
+export function ReviewsSection({ reviews, summaryRating, variant = "list", title }: { reviews: Review[]; summaryRating?: number; variant?: "cards" | "list"; title?: string }) {
   const list = variant === "list";
   const { t, dateOnly, locale } = useLocale();
   const [preview, setPreview] = useState<{ kind: "photo" | "video"; src: string } | null>(null);
@@ -831,7 +831,7 @@ export function ReviewsSection({ reviews, summaryRating, variant = "list" }: { r
   ];
   return (
     <section aria-label={t("reviews.sectionAria")} className="mx-auto max-w-3xl px-4">
-      <h2 className={list ? "font-display text-xl font-extrabold" : "text-center font-display text-2xl font-extrabold"}>{list && locale === "pt" ? "Avaliações do produto" : locale === "pt" ? <>Confiado por <span className="text-[var(--accent)]">nossos clientes</span></> : t("reviews.title")}</h2>
+      <h2 className={list ? "font-display text-xl font-extrabold" : "text-center font-display text-2xl font-extrabold"}>{title ?? (list && locale === "pt" ? "Avaliações do produto" : locale === "pt" ? <>Confiado por <span className="text-[var(--accent)]">nossos clientes</span></> : t("reviews.title"))}</h2>
       {locale !== "pt" && reviews.some((r) => !(locale === "es" ? (r.bodyEs ?? r.bodyEn ?? "") : (r.bodyEn ?? "")).trim()) && t("reviews.originalNote") ? (
         <p className="mt-1 text-sm text-[var(--dim)]">{t("reviews.originalNote")}</p>
       ) : null}

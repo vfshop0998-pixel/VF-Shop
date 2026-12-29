@@ -33,7 +33,7 @@ import {
   tierPercentFor,
     type Review,
   type Settings,
-  withNoTranslate, buyButtonLabel, buyButtonStyle, KitSelector, ColorSwatch, resolveMediaLocale } from "./lib";
+  withNoTranslate, buyButtonLabel, buyButtonStyle, KitSelector, ColorSwatch, resolveMediaLocale, photoList, reviewVideoOf } from "./lib";
 import { ReviewsSection, StoryBubble } from "./StorePage";
 import { useLocale } from "./i18n";
 import { readBagDraft, readProductChoice, saveBagDraft, saveProductChoice } from "./draft";
@@ -182,6 +182,187 @@ function SwipeCarousel({
 }
 
 /**
+ * Resumo de avaliações perto do comprar (29/12/2026, pedido do
+ * dono): nota e total reais, carrossel só com foto/vídeo reais das
+ * avaliações cadastradas e botão para descer direto às avaliações
+ * completas. Clicando numa mídia, abre o leque grande com setinhas,
+ * miniaturas e X para voltar de onde a cliente estava. Nada de
+ * barra estilo Shopee nem cliente/foto/número inventado.
+ */
+function DepiladorReviewSummaryTop({ reviews, avg }: { reviews: Review[]; avg: number }) {
+  const [openIdx, setOpenIdx] = useState<number | null>(null);
+  const media = useMemo(() => {
+    const items: { kind: "photo" | "video"; src: string; thumb: string; name: string; rating: number; body: string }[] = [];
+    const seen = new Set<string>();
+    for (const r of reviews) {
+      for (const p of photoList(r.photoUrl)) {
+        const src = resolveMedia(p);
+        if (!src || seen.has(src)) continue;
+        seen.add(src);
+        items.push({ kind: "photo", src, thumb: src, name: r.name, rating: r.rating, body: r.body });
+      }
+      for (const v of (r.videoUrl || "").split("|")) {
+        const vid = reviewVideoOf(v.trim());
+        if (!vid || seen.has(vid.src)) continue;
+        seen.add(vid.src);
+        items.push({ kind: "video", src: vid.src, thumb: vid.poster, name: r.name, rating: r.rating, body: r.body });
+      }
+    }
+    return items;
+  }, [reviews]);
+
+  useEffect(() => {
+    if (openIdx === null) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [openIdx]);
+
+  if (reviews.length === 0) return null;
+  const current = openIdx !== null ? media[openIdx] : null;
+  const move = (delta: number) =>
+    setOpenIdx((i) => (i === null ? i : (i + delta + media.length) % media.length));
+
+  return (
+    <section aria-label="Resumo das avaliações" className="mt-4 rounded-2xl border border-orange-100 bg-[#fff8f3] p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="font-display text-base font-extrabold">
+          <span className="text-[#ee4d2d]">★ {avg.toFixed(1).replace(".", ",")}</span>{" "}
+          · {reviews.length} avaliações reais
+        </p>
+        <button
+          type="button"
+          onClick={() => document.getElementById("avaliacoes")?.scrollIntoView({ behavior: "smooth" })}
+          className="min-h-10 rounded-full border-2 border-[var(--accent)] px-4 font-display text-sm font-extrabold text-[var(--accent)]"
+        >
+          Ver avaliações
+        </button>
+      </div>
+      {media.length > 0 && (
+        <div className="-mx-4 mt-3 flex snap-x gap-2.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none] [touch-action:pan-x_pan-y] [&::-webkit-scrollbar]:hidden">
+          {media.map((m, i) => (
+            <button
+              key={m.src}
+              type="button"
+              onClick={() => setOpenIdx(i)}
+              aria-label={m.kind === "video" ? `Assistir vídeo da avaliação de ${m.name}` : `Ampliar foto da avaliação de ${m.name}`}
+              className="relative h-24 w-24 shrink-0 snap-start overflow-hidden rounded-xl bg-black/5"
+            >
+              {m.thumb ? (
+                <img src={m.thumb} alt="" className="h-full w-full object-cover" loading="lazy" />
+              ) : (
+                <video src={m.src} preload="metadata" muted playsInline className="h-full w-full object-cover" />
+              )}
+              {m.kind === "video" && (
+                <span className="absolute inset-0 flex items-center justify-center bg-black/25 text-white">
+                  <span className="flex h-9 w-9 items-center justify-center rounded-full bg-black/55">
+                    <Play size={16} className="fill-white" />
+                  </span>
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
+      )}
+      {current && openIdx !== null && (
+        <div
+          className="fixed inset-0 z-[70] flex flex-col bg-black/90 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Fotos e vídeos das avaliações"
+          onClick={() => setOpenIdx(null)}
+        >
+          <button
+            type="button"
+            onClick={() => setOpenIdx(null)}
+            aria-label="Fechar e voltar para a página"
+            className="absolute right-4 top-4 z-10 flex h-11 w-11 items-center justify-center rounded-full bg-white text-black"
+          >
+            <X size={22} />
+          </button>
+          <div
+            className="flex min-h-0 flex-1 items-center justify-center gap-2"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => move(-1)}
+              aria-label="Anterior"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/90 text-black"
+            >
+              <ChevronLeft size={22} />
+            </button>
+            {current.kind === "video" ? (
+              <video
+                key={current.src}
+                src={current.src}
+                poster={current.thumb || undefined}
+                controls
+                autoPlay
+                playsInline
+                className="max-h-[62vh] min-w-0 flex-1 bg-black object-contain"
+              />
+            ) : (
+              <img
+                src={current.src}
+                alt={`Foto da avaliação de ${current.name}`}
+                className="max-h-[62vh] min-w-0 flex-1 object-contain"
+              />
+            )}
+            <button
+              type="button"
+              onClick={() => move(1)}
+              aria-label="Próxima"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/90 text-black"
+            >
+              <ChevronRight size={22} />
+            </button>
+          </div>
+          <div className="mx-auto w-full max-w-2xl text-white" onClick={(e) => e.stopPropagation()}>
+            <p className="font-display font-extrabold">
+              {current.name}
+              {current.rating > 0 && (
+                <span className="ml-2 text-amber-400">{"★".repeat(Math.round(current.rating))}</span>
+              )}
+              <span className="ml-2 text-sm font-semibold text-white/70">
+                {openIdx + 1} de {media.length}
+              </span>
+            </p>
+            {current.body && (
+              <p className="mt-1 line-clamp-3 text-sm leading-relaxed text-white/85">{current.body}</p>
+            )}
+            <div className="mt-3 flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              {media.map((m, i) => (
+                <button
+                  key={m.src}
+                  type="button"
+                  onClick={() => setOpenIdx(i)}
+                  aria-label={`Ver mídia ${i + 1} das avaliações`}
+                  className={`relative h-14 w-14 shrink-0 overflow-hidden rounded-lg ${i === openIdx ? "ring-2 ring-white" : "opacity-70"}`}
+                >
+                  {m.thumb ? (
+                    <img src={m.thumb} alt="" className="h-full w-full object-cover" loading="lazy" />
+                  ) : (
+                    <video src={m.src} preload="metadata" muted playsInline className="h-full w-full object-cover" />
+                  )}
+                  {m.kind === "video" && (
+                    <span className="absolute inset-0 flex items-center justify-center bg-black/30 text-white">
+                      <Play size={14} className="fill-white" />
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/**
  * Experiência premium do depilador (27/12/2026): benefícios, passo
  * a passo e dúvidas em acordeão. O explorador das 4 cabeças saiu em
  * 28/12/2026 a pedido do dono (imagens não batiam e qualidade fraca).
@@ -199,18 +380,19 @@ function DepiladorPremium() {
     "Terminando, desligue, limpe a cabeça e guarde em local seco.",
     "Quando a bateria acabar, recarregue no USB e use de novo.",
   ];
+  // Limpeza de repetições (29/12/2026): saíram as dúvidas e os
+  // cartões que repetiam subtexto, preço e entrega (4 cabeças, USB,
+  // áreas de uso e frete grátis já estão na parte de cima e nas
+  // características). Fica só o que acrescenta informação.
   const faqs = [
     { q: "Pode usar com a pele molhada?", a: "Pode usar com a pele úmida ou fora do banho. Só não mergulhe o aparelho na água." },
-    { q: "Como ele carrega?", a: "Ele é recarregável por USB, com bateria de 500mAh. Acabou a carga, é só plugar e recarregar." },
-    { q: "Serve para quais áreas?", a: "Pernas, axilas, buço, rosto, sobrancelha, nariz e orelha — é só trocar a cabeça para cada área." },
     { q: "Quais cores tem?", a: "Rosê e dourado. Escolha a cor na seleção acima, antes de comprar." },
     { q: "E se eu não gostar?", a: "A compra é protegida, com devolução garantida em até 7 dias, e o suporte da VF Shop atende no WhatsApp." },
   ];
   const benefits = [
-    { icon: Sparkles, title: "4 em 1 de verdade", text: "Um aparelho só para corpo, rosto, sobrancelha e nariz." },
-    { icon: BatteryCharging, title: "Recarregável USB", text: "Bateria de 500mAh, sem gastar com pilha." },
+    { icon: BatteryCharging, title: "Bateria de 500mAh", text: "Sem gastar com pilha: acabou a carga, é só recarregar e usar de novo." },
     { icon: ShieldCheck, title: "Seco e molhado", text: "Use com a pele úmida, sem mergulhar o aparelho." },
-    { icon: Truck, title: "Frete grátis", text: "Entrega padrão gratuita para todo o Brasil." },
+    { icon: Sparkles, title: "Portátil de verdade", text: "Formato leve para guardar na bolsa e levar em viagem." },
   ];
   return (
     <section aria-label="Conheça o depilador 4 em 1" className="vf-premium mx-auto mt-8 max-w-3xl px-4">
@@ -352,6 +534,9 @@ export function ProductPage({
   // Variação escolhida pelo cliente: nome da variação → rótulo da opção.
   // Sem escolha, a opção padrão é a primeira de cada variação.
   const [selectedVariation, setSelectedVariation] = useState<Record<string, string>>(() => savedChoice?.selectedVariation ?? {});
+  // Características do depilador (29/12/2026): fechadas com setinha
+  // para abrir o leque, sem ocupar a tela inteira de uma vez.
+  const [specsOpen, setSpecsOpen] = useState(false);
 
   // A escova tem a página dela (a inicial da loja) — nunca esta.
   useEffect(() => {
@@ -906,10 +1091,20 @@ export function ProductPage({
                   </p>
                 )}
                 <h1 className="text-lg font-bold leading-snug">{dispTitle}</h1>
-                {dispSubtitle && (
-                  <p className="mt-1 text-sm text-[var(--dim)]">{dispSubtitle}</p>
+                {isDepiladorBr ? (
+                  <p className="mt-1 text-sm leading-snug text-[var(--dim)]">
+                    <strong className="font-extrabold text-emerald-800">
+                      Pele lisinha sem lâmina e sem cera.
+                    </strong>{" "}
+                    4 cabeças em um aparelho só: corpo, rosto, sobrancelhas e
+                    nariz. Recarregável por USB.
+                  </p>
+                ) : (
+                  dispSubtitle && (
+                    <p className="mt-1 text-sm text-[var(--dim)]">{dispSubtitle}</p>
+                  )
                 )}
-                {avg > 0 && (
+                {avg > 0 && !isDepiladorBr && (
                   <button
                     type="button"
                     onClick={() => document.getElementById("avaliacoes")?.scrollIntoView({ behavior: "smooth" })}
@@ -991,32 +1186,11 @@ export function ProductPage({
                   )}
                 </div>
 
-                {/* Depilador: benefício prático e confiança logo
-                    abaixo do preço, sem promessa nova — só o que a
-                    página já afirma (4 cabeças, USB, frete grátis,
-                    compra protegida e avaliações reais). */}
-                {isDepiladorBr && unitPrice > 0 && (
-                  <div className="mt-3 rounded-2xl bg-emerald-50 px-4 py-3">
-                    <p className="font-display text-base font-extrabold leading-snug text-emerald-900">
-                      Pele lisinha sem lâmina e sem cera
-                    </p>
-                    <p className="mt-0.5 text-sm leading-snug text-emerald-900/80">
-                      4 cabeças em um aparelho só: corpo, rosto, sobrancelhas
-                      e nariz. Recarregável por USB.
-                    </p>
-                    <ul className="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[13px] font-semibold text-emerald-900">
-                      {avg > 0 && reviews.length > 0 && (
-                        <li>
-                          ★ {avg.toFixed(1).replace(".", ",")} · {reviews.length}{" "}
-                          avaliações reais
-                        </li>
-                      )}
-                      <li>Frete grátis para todo o Brasil</li>
-                      <li>Pix ou cartão em até 12x</li>
-                      <li>Compra protegida VF Shop</li>
-                    </ul>
-                  </div>
-                )}
+                {/* Limpeza de repetições (29/12/2026): o bloco verde
+                    de selos saiu porque nota/avaliações ficam no
+                    resumo com imagens perto do comprar, Pix/12x já
+                    estão no preço, frete grátis na entrega estimada
+                    e compra protegida na lista abaixo dos botões. */}
 
                 {/* Entrega estimada automática, igual à da escova. */}
                 <DeliveryEstimate settings={settings} />
@@ -1113,6 +1287,10 @@ export function ProductPage({
                   </p>
                 )}
 
+                {isDepiladorBr && unitPrice > 0 && (
+                  <DepiladorReviewSummaryTop reviews={reviews} avg={avg} />
+                )}
+
                 {/* Vendedor/loja: quem vende, direto ao ponto. */}
                 <p className="mt-4 flex items-center gap-1.5 text-sm">
                   <BadgeCheck size={16} className="shrink-0 text-[var(--accent)]" />
@@ -1120,10 +1298,12 @@ export function ProductPage({
                 </p>
 
                 <ul className="mt-5 space-y-2 text-sm">
-                  <li className="flex items-center gap-2">
-                    <Truck size={17} className="text-[var(--accent)]" />{" "}
-                    {intl ? tr("store.intlShippingLine") : tr("store.freeShippingLine")}
-                  </li>
+                  {!isDepiladorBr && (
+                    <li className="flex items-center gap-2">
+                      <Truck size={17} className="text-[var(--accent)]" />{" "}
+                      {intl ? tr("store.intlShippingLine") : tr("store.freeShippingLine")}
+                    </li>
+                  )}
                   <li className="flex items-center gap-2">
                     <ShieldCheck size={17} className="text-[var(--accent)]" /> {tr("store.protectedLine")}
                   </li>
@@ -1134,10 +1314,13 @@ export function ProductPage({
               </div>
             </div>
 
-            {/* Parcele suas compras nas melhores bandeiras, igual à escova */}
-            <div className="mx-auto mt-6 max-w-3xl px-4">
-              <InstallmentBrands intl={intl} />
-            </div>
+            {/* Parcele suas compras nas melhores bandeiras, igual à escova.
+                No depilador sai: Pix e 12x já estão junto do preço. */}
+            {!isDepiladorBr && (
+              <div className="mx-auto mt-6 max-w-3xl px-4">
+                <InstallmentBrands intl={intl} />
+              </div>
+            )}
 
             {/* Antes e Depois em slider de arrastar, igual ao da escova.
                 Sem antes/depois, a descrição vira o gatilho da barra
@@ -1237,17 +1420,50 @@ export function ProductPage({
             {/* Características do produto */}
             {dispSpecs.length > 0 && (
               <section aria-label={tr("product.specsTitle")} className="mx-auto mt-10 max-w-3xl px-4">
-                <h2 className="font-display text-xl font-extrabold">{tr("product.specsTitle")}</h2>
-                <dl className="mt-3 divide-y divide-[var(--border)] rounded-2xl bg-[var(--surface)] px-5 shadow-sm">
-                  {dispSpecs.map((s, i) => (
-                    <div key={i} className="flex gap-3 py-2.5 text-sm">
-                      <dt className="w-2/5 shrink-0 font-semibold text-[var(--dim)]">
-                        {s.label}
-                      </dt>
-                      <dd className="min-w-0 flex-1 font-semibold">{s.value}</dd>
-                    </div>
-                  ))}
-                </dl>
+                {isDepiladorBr ? (
+                  <div className="overflow-hidden rounded-2xl bg-[var(--surface)] shadow-sm">
+                    <button
+                      type="button"
+                      aria-expanded={specsOpen}
+                      onClick={() => setSpecsOpen((open) => !open)}
+                      className="flex min-h-14 w-full items-center justify-between gap-3 px-5 py-3 text-left"
+                    >
+                      <span className="font-display text-xl font-extrabold">
+                        {tr("product.specsTitle")}
+                      </span>
+                      <ChevronDown
+                        size={24}
+                        className={`shrink-0 text-[var(--accent)] transition-transform ${specsOpen ? "rotate-180" : ""}`}
+                      />
+                    </button>
+                    {specsOpen && (
+                      <dl className="divide-y divide-[var(--border)] border-t border-[var(--border)] px-5">
+                        {dispSpecs.map((s, i) => (
+                          <div key={i} className="flex gap-3 py-2.5 text-sm">
+                            <dt className="w-2/5 shrink-0 font-semibold text-[var(--dim)]">
+                              {s.label}
+                            </dt>
+                            <dd className="min-w-0 flex-1 font-semibold">{s.value}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                    )}
+                  </div>
+                ) : (
+                  <>
+                    <h2 className="font-display text-xl font-extrabold">{tr("product.specsTitle")}</h2>
+                    <dl className="mt-3 divide-y divide-[var(--border)] rounded-2xl bg-[var(--surface)] px-5 shadow-sm">
+                      {dispSpecs.map((s, i) => (
+                        <div key={i} className="flex gap-3 py-2.5 text-sm">
+                          <dt className="w-2/5 shrink-0 font-semibold text-[var(--dim)]">
+                            {s.label}
+                          </dt>
+                          <dd className="min-w-0 flex-1 font-semibold">{s.value}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </>
+                )}
               </section>
             )}
 
@@ -1259,37 +1475,41 @@ export function ProductPage({
             {/* Avaliações com foto/vídeo, mesma seção da escova */}
             {reviews.length > 0 && (
               <div id="avaliacoes" className="mt-10 scroll-mt-20">
-                <ReviewsSection reviews={reviews} summaryRating={avg} variant="list" />
+                <ReviewsSection
+                  reviews={reviews}
+                  summaryRating={avg}
+                  variant="list"
+                  title={isDepiladorBr ? "Feedback real de quem já está usando" : undefined}
+                />
               </div>
             )}
             {product && <ProductReviewForm slug={slug} locale={locale} />}
 
-            {/* Selos de confiança, iguais aos da escova */}
-            <section className="mx-auto mt-10 max-w-3xl px-4" aria-label={tr("checkout.trustAria")}>
-              {(() => {
-                const trustCards = [
-                  { icon: ShieldCheck, title: tr("store.trust1Title"), text: isIntl ? tr("store.trust1TextIntl") : tr("store.trust1Text", { gateway: settings.brGateway === "appmax" ? "Appmax" : settings.brGateway === "pagarme" ? "Pagar.me" : "Mercado Pago" }) },
-                  { icon: Timer, title: tr("store.trust2Title"), text: tr("store.trust2Text") },
-                  { icon: Truck, title: tr("store.trust3Title"), text: tr("store.trust3Text") },
-                ];
-                const card = (c: (typeof trustCards)[number], carousel: boolean) => (
-                  <div key={c.title} className={`${carousel ? "w-[82%] max-w-[340px] shrink-0 snap-start p-5" : "p-4"} rounded-2xl bg-[var(--surface)] text-center shadow-sm`}>
-                    <c.icon size={26} className="mx-auto text-[var(--accent)]" />
-                    <p className="font-display mt-2 font-bold">{c.title}</p>
-                    <p className="text-sm text-[var(--dim)]">{c.text}</p>
-                  </div>
-                );
-                return isDepiladorBr ? (
-                  <SwipeCarousel label={tr("checkout.trustAria")}>
-                    {trustCards.map((c) => card(c, true))}
-                  </SwipeCarousel>
-                ) : (
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                    {trustCards.map((c) => card(c, false))}
-                  </div>
-                );
-              })()}
-            </section>
+            {/* Selos de confiança, iguais aos da escova. No depilador
+                saem na limpeza de repetições: compra protegida,
+                postagem e frete já estão na parte de cima. */}
+            {!isDepiladorBr && (
+              <section className="mx-auto mt-10 max-w-3xl px-4" aria-label={tr("checkout.trustAria")}>
+                {(() => {
+                  const trustCards = [
+                    { icon: ShieldCheck, title: tr("store.trust1Title"), text: isIntl ? tr("store.trust1TextIntl") : tr("store.trust1Text", { gateway: settings.brGateway === "appmax" ? "Appmax" : settings.brGateway === "pagarme" ? "Pagar.me" : "Mercado Pago" }) },
+                    { icon: Timer, title: tr("store.trust2Title"), text: tr("store.trust2Text") },
+                    { icon: Truck, title: tr("store.trust3Title"), text: tr("store.trust3Text") },
+                  ];
+                  return (
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                      {trustCards.map((c) => (
+                        <div key={c.title} className="rounded-2xl bg-[var(--surface)] p-4 text-center shadow-sm">
+                          <c.icon size={26} className="mx-auto text-[var(--accent)]" />
+                          <p className="font-display mt-2 font-bold">{c.title}</p>
+                          <p className="text-sm text-[var(--dim)]">{c.text}</p>
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })()}
+              </section>
+            )}
           </>
         )}
       </main>
