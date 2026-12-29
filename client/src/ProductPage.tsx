@@ -30,11 +30,13 @@ import {
   Stars,
   WhatsAppSupport,
   resolveMedia,
+  photoList,
+  reviewVideoOf,
   tierPercentFor,
     type Review,
   type Settings,
   withNoTranslate, buyButtonLabel, buyButtonStyle, KitSelector, ColorSwatch, resolveMediaLocale } from "./lib";
-import { ReviewsSection } from "./StorePage";
+import { ReviewsSection, StoryBubble } from "./StorePage";
 import { useLocale } from "./i18n";
 import { readBagDraft, readProductChoice, saveBagDraft, saveProductChoice } from "./draft";
 import { trackFunnelEvent, useAllAdPixels, useCookieConsentAccepted } from "./pixels";
@@ -482,6 +484,20 @@ export function ProductPage({
     Number.parseFloat((product?.rating ?? "").replace(",", ".")) ||
     (reviews.length ? reviews.reduce((a, r) => a + r.rating, 0) / reviews.length : 0);
   const reviewsTotal = Math.max(reviews.length, product?.reviewsCount || 0);
+  // Resumo de avaliações estilo Shopee no topo (29/12/2026): só
+  // números calculados das avaliações reais cadastradas e legíveis
+  // logo abaixo na página. Produto sem avaliação real não ganha
+  // resumo. A contagem do resumo é a das avaliações legíveis
+  // (reviews.length), nunca um total maior que o cliente não vê.
+  const ratedReviews = reviews.filter((r) => r.rating > 0);
+  const reviewDist = [5, 4, 3, 2, 1].map((star) => ({
+    star,
+    count: reviews.filter((r) => r.rating === star).length,
+  }));
+  const reviewsWithMedia = reviews.filter(
+    (r) => photoList(r.photoUrl).length > 0 || reviewVideoOf(r.videoUrl) !== null,
+  ).length;
+  const reviewsWithComment = reviews.filter((r) => (r.body ?? "").trim().length > 0).length;
   // Preço efetivo: preço do produto + acréscimo das opções de variação
   // escolhidas. A foto da opção escolhida (quando tem) vira a foto
   // principal da página.
@@ -879,6 +895,65 @@ export function ProductPage({
                   )}
                 </div>
 
+                {/* Resumo de avaliações estilo Shopee na parte de
+                    cima (29/12/2026), só no Brasil e só com avaliação
+                    real cadastrada: nota grande, estrelas, total real,
+                    distribuição real por nota e atalhos com foto/vídeo
+                    e com comentário. Tocar rola até as avaliações
+                    completas lá embaixo, que continuam do mesmo jeito. */}
+                {locale === "pt" && !intl && reviews.length > 0 && avg > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => document.getElementById("avaliacoes")?.scrollIntoView({ behavior: "smooth" })}
+                    aria-label="Ver avaliações do produto"
+                    className="mt-3 block w-full rounded-md border border-orange-100 bg-[#fff8f3] px-4 py-3 text-left"
+                  >
+                    <span className="flex items-center gap-4">
+                      <span className="shrink-0 text-center">
+                        <span className="font-display block text-4xl font-black leading-none text-[#ee4d2d]">
+                          {avg.toFixed(1).replace(".", ",")}
+                        </span>
+                        <span className="mt-1 flex justify-center">
+                          <Stars value={avg} size={15} />
+                        </span>
+                        <span className="mt-1 block text-xs font-semibold text-[var(--dim)]">
+                          {reviews.length} {reviews.length === 1 ? "avaliação real" : "avaliações reais"}
+                        </span>
+                      </span>
+                      <span className="min-w-0 flex-1 space-y-1">
+                        {reviewDist.map((d) => (
+                          <span key={d.star} className="flex items-center gap-2 text-xs">
+                            <span className="w-7 shrink-0 font-semibold">{d.star} ★</span>
+                            <span className="h-2 flex-1 overflow-hidden rounded-full bg-gray-200">
+                              <span
+                                className="block h-full rounded-full bg-amber-400"
+                                style={{ width: `${ratedReviews.length ? (d.count / ratedReviews.length) * 100 : 0}%` }}
+                              />
+                            </span>
+                            <span className="w-7 shrink-0 text-right text-[var(--dim)]">{d.count}</span>
+                          </span>
+                        ))}
+                      </span>
+                    </span>
+                    <span className="mt-2.5 flex flex-wrap gap-1.5 text-xs font-semibold">
+                      <span className="rounded-md border border-[#ee4d2d]/40 bg-white px-2.5 py-1 text-[#ee4d2d]">
+                        Todas ({reviews.length})
+                      </span>
+                      {reviewsWithMedia > 0 && (
+                        <span className="rounded-md border border-[var(--border)] bg-white px-2.5 py-1">
+                          Com foto/vídeo ({reviewsWithMedia})
+                        </span>
+                      )}
+                      {reviewsWithComment > 0 && (
+                        <span className="rounded-md border border-[var(--border)] bg-white px-2.5 py-1">
+                          Com comentário ({reviewsWithComment})
+                        </span>
+                      )}
+                      <span className="ml-auto self-center font-bold text-[var(--accent)]">Ver avaliações ›</span>
+                    </span>
+                  </button>
+                )}
+
                 {/* Depilador: benefício prático e confiança logo
                     abaixo do preço, sem promessa nova — só o que a
                     página já afirma (4 cabeças, USB, frete grátis,
@@ -893,9 +968,9 @@ export function ProductPage({
                       e nariz. Recarregável por USB.
                     </p>
                     <ul className="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[13px] font-semibold text-emerald-900">
-                      {avg > 0 && reviewsTotal > 0 && (
+                      {avg > 0 && reviews.length > 0 && (
                         <li>
-                          ★ {avg.toFixed(1).replace(".", ",")} · {reviewsTotal}{" "}
+                          ★ {avg.toFixed(1).replace(".", ",")} · {reviews.length}{" "}
                           avaliações reais
                         </li>
                       )}
@@ -1173,6 +1248,16 @@ export function ProductPage({
       </main>
 
       <Footer settings={settings} market={intl ? "intl" : "br"} branding={product ? { storeName: product.storeName, logoUrl: product.logoUrl } : undefined} />
+
+      {/* Bolinha de stories dos clientes (29/12/2026), só no Brasil
+          e só com avaliações reais do produto: foto/vídeo real quando
+          existe, nome, nota e trechinho real do texto, rotacionando.
+          Nada de popup de compra inventado, cidade ou horário. Ela é
+          arrastável, aparece por alguns segundos, some para a
+          gavetinha no canto e volta a aparecer sozinha. */}
+      {product && locale === "pt" && !intl && reviews.length > 0 && !bagOpen && (
+        <StoryBubble reviews={reviews} settings={settings} fallback={false} cycle />
+      )}
 
       {/* Suporte no WhatsApp: sobe quando a barra inferior aparece */}
       <WhatsAppSupport lifted={barVisible} genericIcon />

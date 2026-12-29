@@ -250,12 +250,19 @@ export function StoryBubble({
   reviews,
   settings,
   fallback = true,
+  cycle = false,
 }: {
   reviews: Review[];
   settings: Settings;
   // Produto importado sem avaliações NÃO mostra os depoimentos de
   // reserva da escova — a bolinha simplesmente não aparece.
   fallback?: boolean;
+  // Página do produto (29/12/2026): a bolinha aparece por 3 a 5
+  // segundos, some para a gavetinha no canto e volta a aparecer
+  // sozinha com outra avaliação real, nesse ciclo. Arrastar ou
+  // abrir o story pausa o ciclo; fechar no X deixa só a gavetinha
+  // até a cliente clicar nela para abrir de novo.
+  cycle?: boolean;
 }) {
   const { t, locale } = useLocale();
   // Candidatas: avaliações com foto/vídeo primeiro (a bolinha mostra a
@@ -290,11 +297,13 @@ export function StoryBubble({
   const movedRef = useRef(false);
   const tabDragX = useRef<number | null>(null);
   const [open, setOpen] = useState(false);
+  const [cycleHidden, setCycleHidden] = useState(false);
+  const [dragging, setDragging] = useState(false);
   const [scrollDown, setScrollDown] = useState(false);
   const [ioDown, setIoDown] = useState(false);
   const topRef = useRef<HTMLSpanElement>(null);
   const current = candidates[Math.min(idx, Math.max(0, candidates.length - 1))];
-  const down = scrollDown || ioDown;
+  const down = cycle ? false : scrollDown || ioDown;
 
   // Flutuante de verdade: acompanha a viewport (fixed). Rolou um
   // pouquinho para baixo → a bolinha some e vira a gavetinha (só a
@@ -365,6 +374,7 @@ export function StoryBubble({
     };
     const up = () => {
       dragRef.current = null;
+      setDragging(false);
     };
     window.addEventListener("pointermove", move, { passive: true });
     window.addEventListener("pointerup", up);
@@ -378,6 +388,7 @@ export function StoryBubble({
 
   const onBubblePointerDown = (e: { clientX: number; clientY: number }) => {
     movedRef.current = false;
+    setDragging(true);
     dragRef.current = {
       startX: e.clientX,
       startY: e.clientY,
@@ -387,7 +398,27 @@ export function StoryBubble({
     };
   };
 
+  // Ciclo aparecer/sumir da página do produto: visível por cerca de
+  // 4,5 segundos, recolhida na gavetinha por cerca de 6 segundos e
+  // volta com a próxima avaliação real. Não roda com o story aberto,
+  // arrastando, ou depois de fechar no X (aí só a gavetinha reabre).
   useEffect(() => {
+    if (!cycle || open || dragging || userClosed || candidates.length === 0) return;
+    if (typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const id = window.setTimeout(() => {
+      if (cycleHidden) {
+        setIdx((i) => (candidates.length > 1 ? (i + 1) % candidates.length : i));
+        setCycleHidden(false);
+      } else {
+        setForceOpen(false);
+        setCycleHidden(true);
+      }
+    }, cycleHidden ? 6000 : 4500);
+    return () => window.clearTimeout(id);
+  }, [cycle, open, dragging, userClosed, cycleHidden, candidates.length]);
+
+  useEffect(() => {
+    if (cycle) return;
     if (((userClosed || down) && !forceOpen) || candidates.length <= 1) return;
     if (typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const id = setInterval(() => {
@@ -404,7 +435,7 @@ export function StoryBubble({
 
   // A bolinha só some se o dono desligou no Admin (showStoryBubble
   // false). Um valor ausente não esconde a bolinha.
-  if (settings.showStoryBubble === false || !current) return null;
+  if ((!cycle && settings.showStoryBubble === false) || !current) return null;
 
   const thumbOf = (r: Review): string => {
     const photo = photoList(r.photoUrl)[0];
@@ -415,10 +446,11 @@ export function StoryBubble({
 
   // Gavetinha aparece quando: fechou no X OU rolou um pouquinho para
   // baixo — a menos que o cliente tenha puxado a gavetinha de volta.
-  const showTab = !forceOpen && (userClosed || down);
+  const showTab = !forceOpen && (userClosed || down || (cycle && cycleHidden));
   const bubbleVisible = !showTab && !open;
   const reopen = () => {
     setUserClosed(false);
+    setCycleHidden(false);
     setForceOpen(true);
   };
   return (
