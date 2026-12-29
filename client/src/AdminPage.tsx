@@ -3111,7 +3111,7 @@ function PushNotificationsPanel({ pin }: { pin: string }) {
   );
 }
 
-type AdminTab = "dashboard" | "whatsapp" | "assistant" | "pages" | "orders" | "affiliates" | "imports" | "settings" | "reviews";
+type AdminTab = "dashboard" | "cadastros" | "whatsapp" | "assistant" | "pages" | "orders" | "affiliates" | "imports" | "settings" | "reviews";
 
 const STATUS_LABELS: Record<string, string> = {
   pendente: "Aguardando pagamento",
@@ -3165,6 +3165,63 @@ function PendingReviewsPanel({ pin }: { pin: string }) {
   );
 }
 
+function SignupsPanel({ pin }: { pin: string }) {
+  const dash = useQuery({
+    queryKey: ["admin-signups", pin],
+    queryFn: () => api.getDashboard({ pin, from: "", to: "" }),
+    refetchInterval: 30_000,
+  });
+  const m = dash.data?.metrics;
+  return (
+    <section className={sectionCls}>
+      <h2 className={`${h2Cls} flex items-center gap-2`}>
+        <Users size={20} className="text-[var(--accent)]" /> Cadastros de clientes
+      </h2>
+      <p className="mt-1 text-sm text-[var(--dim)]">
+        Quem se cadastrou e pegou o cupom antes do checkout, mesmo sem comprar. Mostrando todos os cadastros, do mais recente para o mais antigo. Só chame no WhatsApp/e-mail para oferta quem marcou consentimento de contato.
+      </p>
+      {dash.isPending && <p className="py-6 text-center text-[var(--dim)]">Carregando cadastros…</p>}
+      {dash.isError && (
+        <p role="alert" className="mt-3 rounded-xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">
+          Não foi possível carregar os cadastros agora. Tente de novo em instantes.
+        </p>
+      )}
+      {m && m.signupSessions.length === 0 && (
+        <p className="mt-3 rounded-xl bg-[var(--space-surface-alt)] px-4 py-3 text-sm text-[var(--dim)]">
+          Nenhum cadastro ainda. Assim que alguém se cadastrar no popup de cupom, nome, contato, cupom, origem e horário aparecem aqui.
+        </p>
+      )}
+      {m && m.signupSessions.length > 0 && (
+        <>
+          <p className="mt-3 text-sm font-bold">{m.leadsTotal} cadastro(s) no total</p>
+          <ul className="mt-2 divide-y divide-[var(--border)]">
+            {m.signupSessions.map((l) => (
+              <li key={l.id} className="py-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-display font-black">{l.name}</span>
+                  <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-800">Cupom {l.couponCode}</span>
+                  <span className="rounded-full bg-[var(--space-surface-alt)] px-2.5 py-1 text-xs font-bold">{l.hasPaidOrder ? "Já comprou" : l.hasOrder ? "Gerou pedido" : "Ainda não comprou"}</span>
+                  <span className="ml-auto text-xs text-[var(--dim)]">{fmtDateTime(l.updatedAt)}</span>
+                </div>
+                <p className="mt-1 break-all text-sm font-semibold">{l.email}{l.whatsapp ? ` · WhatsApp ${l.whatsapp}` : ""}</p>
+                <p className="mt-0.5 text-xs text-[var(--dim)]">
+                  Origem: {l.sourceLabel}{l.sourceDetail ? ` · ${l.sourceDetail}` : ""}
+                  {l.landingPage ? ` · Entrou em ${l.landingPage}` : ""}
+                  {" · "}{l.market === "intl" ? "Fora do Brasil" : "Brasil"}
+                  {" · "}{l.contactConsent ? "Consentiu contato" : "Sem consentimento de contato"}
+                </p>
+              </li>
+            ))}
+          </ul>
+          {m.leadsTotal > m.signupSessions.length && (
+            <p className="mt-2 text-xs text-[var(--dim)]">Mostrando os {m.signupSessions.length} cadastros mais recentes de {m.leadsTotal} no total.</p>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
 function DashboardPanel({ pin, onNavigate }: { pin: string; onNavigate: (tab: AdminTab) => void }) {
   const { locale } = useLocale();
   const [preset, setPreset] = useState<"hoje" | "ontem" | "7d" | "30d" | "mes" | "tudo" | "custom">("30d");
@@ -3207,6 +3264,7 @@ function DashboardPanel({ pin, onNavigate }: { pin: string; onNavigate: (tab: Ad
     if (m.pendingOrders > 0) warnings.push({ text: `${m.pendingOrders} pedido(s) aguardando pagamento no período (${fmtBRL(m.pendingRevenueCents)}). Vale chamar no WhatsApp com a mensagem pronta de recuperação.`, tab: "whatsapp", action: "Mensagens prontas" });
   }
   const shortcuts: Array<{ label: string; tab?: AdminTab; hash?: string }> = [
+    { label: "Cadastros de clientes", tab: "cadastros" },
     { label: "Páginas editáveis", tab: "pages" },
     { label: "Importar produto", tab: "imports" },
     { label: "Pedidos", tab: "orders" },
@@ -6192,6 +6250,7 @@ export function AdminPage() {
           {(
             [
               { id: "dashboard", label: "Dashboard" },
+              { id: "cadastros", label: "Cadastros" },
               { id: "whatsapp", label: "WhatsApp" },
               { id: "assistant", label: "Assistente" },
               { id: "pages", label: "Páginas editáveis" },
@@ -6225,6 +6284,7 @@ export function AdminPage() {
         </div>
         {tab === "assistant" && <AssistantBox pin={pin} />}
         {tab === "dashboard" && <DashboardPanel pin={pin} onNavigate={setTab} />}
+        {tab === "cadastros" && <SignupsPanel pin={pin} />}
         {tab === "whatsapp" && <WhatsAppPanel pin={pin} settings={login.data.settings} />}
         {tab === "affiliates" && <AffiliatesPanel pin={pin} />}
         {tab === "pages" && (
