@@ -443,6 +443,16 @@ export function StoryBubble({
     return reviewVideoOf(r.videoUrl)?.poster ?? "";
   };
   const thumb = thumbOf(current);
+  // Trechinho curto da avaliação real no cartãozinho da bolinha
+  // (correção do dono em 29/12/2026): nada de textão cobrindo a
+  // página. O corte é feito no texto, não só no visual, e o texto
+  // completo continua nas avaliações lá embaixo e no story aberto.
+  const snippetRaw = (reviewBodyOf(current, locale) || reviewTitleOf(current, locale) || "")
+    .replace(/\s+/g, " ")
+    .trim();
+  const snippetWords = snippetRaw.split(" ").filter(Boolean);
+  const snippet =
+    snippetWords.length > 8 ? `${snippetWords.slice(0, 8).join(" ")}…` : snippetRaw;
 
   // Gavetinha aparece quando: fechou no X OU rolou um pouquinho para
   // baixo — a menos que o cliente tenha puxado a gavetinha de volta.
@@ -537,18 +547,27 @@ export function StoryBubble({
             if (!movedRef.current) setOpen(true);
           }}
           aria-label={t("store.storyOpen", { name: current.name })}
-          className="min-w-0 max-w-[158px] rounded-xl bg-white/95 px-2 py-1.5 text-left shadow-lg backdrop-blur sm:max-w-[190px]"
+          className="min-w-0 overflow-hidden rounded-xl bg-white/95 px-2 py-1.5 text-left shadow-lg backdrop-blur"
+          style={{ width: 132, maxWidth: 132 }}
         >
           <span className="flex items-center gap-1 text-[9px] font-black uppercase tracking-wide text-emerald-600">
             <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" />
             <span className="truncate">{t("store.storyNew")}</span>
           </span>
           <span className="mt-0.5 flex min-w-0 items-center gap-1">
-            <span className="truncate text-xs font-bold leading-tight">{current.name}</span>
+            <span className="truncate text-[11px] font-bold leading-tight">{current.name}</span>
             <Stars value={current.rating} size={9} />
           </span>
-          <span className="mt-0.5 line-clamp-1 block text-[11px] leading-snug text-[var(--dim)]">
-            {reviewTitleOf(current, locale) || reviewBodyOf(current, locale)}
+          <span
+            className="mt-0.5 block overflow-hidden text-[11px] leading-snug text-[var(--dim)]"
+            style={{
+              display: "-webkit-box",
+              WebkitLineClamp: 2,
+              WebkitBoxOrient: "vertical",
+              maxHeight: 30,
+            }}
+          >
+            {snippet}
           </span>
         </button>
       </div>
