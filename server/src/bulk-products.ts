@@ -31,7 +31,7 @@ export type BulkProduct = {
   videoUrl?: string;
   onlyVersion?: number;
 };
-export const BULK_CATALOG_VERSION = 22;
+export const BULK_CATALOG_VERSION = 23;
 export const DEPILADOR_4EM1_UPDATE_2026_12_27 = {
   slug: "conjunto-de-depilador-eletrico-feminino-recarregavel-4-em-1",
   photos: [
@@ -47,6 +47,19 @@ export const DEPILADOR_4EM1_UPDATE_2026_12_27 = {
     "https://www.revivicare.com/cdn/shop/files/Kit_de_Depilacao_Elegante_no_Banheiro.png?v=1790862379&width=1024",
     "https://ae-pic-a1.aliexpress-media.com/kf/Sa25d36f0ecbc4017847f9562d0f5ec91a.jpg",
     "https://ae-pic-a1.aliexpress-media.com/kf/S1786c74012e84500aebde4f372bd78fea.jpg",
+    "/depilador-avaliacao/real-1.jpg?v=qualidade-29-12",
+    "/depilador-avaliacao/real-2.jpg?v=qualidade-29-12",
+    "/depilador-avaliacao/real-3.jpg?v=qualidade-29-12",
+    "/depilador-avaliacao/real-4.jpg?v=qualidade-29-12",
+    "/depilador-avaliacao/real-5.jpg?v=qualidade-29-12",
+    "/depilador-avaliacao/real-6.jpg?v=qualidade-29-12",
+    "/depilador-avaliacao/real-7.jpg?v=qualidade-29-12",
+    "/depilador-avaliacao/real-8.jpg?v=qualidade-29-12",
+    "/depilador-avaliacao/real-9.jpg?v=qualidade-29-12",
+    "/depilador-avaliacao/real-10.jpg?v=qualidade-29-12",
+    "/depilador-avaliacao/real-11.jpg?v=qualidade-29-12",
+    "/depilador-avaliacao/real-12.jpg?v=qualidade-29-12",
+    "/depilador-avaliacao/real-13.jpg?v=qualidade-29-12",
   ],
   videoUrl: "https://www.youtube.com/shorts/VbpqU5h-nGk",
   // Avaliações reais: 5 brasileiras dos prints enviados pelo dono em

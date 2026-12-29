@@ -43,6 +43,7 @@ import {
 import { CASH_REGISTER_MP3_BASE64 } from "./cash-register-sound";
 import { DEPILADOR_4EM1_GIF } from "./bulk-products";
 import { DEPILADOR_REVIEW_PHOTOS } from "./depilador-review-photos";
+import { DEPILADOR_REAL_PHOTOS } from "./depilador-real-photos";
 import { DEPILADOR_REVIEW_VIDEOS } from "./depilador-review-videos";
 import { EMAIL_LOGO_JPG_BASE64 } from "./email-logo";
 import {
@@ -263,7 +264,7 @@ const server = createServer(async (req, res) => {
     }
     if (req.method === "GET" && url.pathname.startsWith("/depilador-avaliacao/")) {
       const key = url.pathname.slice("/depilador-avaliacao/".length).replace(/\.jpg$/, "");
-      const photo = DEPILADOR_REVIEW_PHOTOS[key];
+      const photo = DEPILADOR_REVIEW_PHOTOS[key] ?? DEPILADOR_REAL_PHOTOS[key];
       if (photo) {
         res.writeHead(200, { "Content-Type": "image/jpeg", "Cache-Control": "public, max-age=86400" });
         res.end(Buffer.from(photo, "base64"));

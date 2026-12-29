@@ -10382,6 +10382,17 @@ async function ensureBulkProductsSeeded(ctx: Ctx): Promise<void> {
         }).where(eq(schema.catalogProducts.slug, p.slug));
       }
     }
+    // Versão 23 (2026-12-29): 13 fotos reais do depilador enviadas
+    // pelo dono entram no fim da galeria, com qualidade reforçada.
+    // Sem nome/texto de avaliação atribuído; preço e avaliações ficam.
+    if (prevVersion >= 1 && prevVersion < 23) {
+      const p = DEPILADOR_4EM1_UPDATE_2026_12_27;
+      if (existingSlugs.has(p.slug)) {
+        await db.update(schema.catalogProducts).set({
+          photos: JSON.stringify(p.photos),
+        }).where(eq(schema.catalogProducts.slug, p.slug));
+      }
+    }
     let nextSort = existing.reduce((m, r) => Math.max(m, r.sortOrder), 0);
     const usdRate = s.usdRate > 0 ? s.usdRate : 5;
     for (const rawP of prevVersion >= 1 ? (prevVersion < 7 ? NEW_PRODUCTS_2026_12_26 : []) : [...BULK_PRODUCTS, ...NEW_PRODUCTS_2026_12_26]) {
