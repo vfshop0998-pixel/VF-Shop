@@ -2271,6 +2271,7 @@ export function Footer({ settings, branding, market, localeOverride }: { setting
   const intl = market ? market === "intl" : localeIntl;
   const cnpj = settings?.footerCnpj?.trim() ?? "";
   const officialBranding = !branding || branding.storeName === "VF Shop";
+  const [footerInfo, setFooterInfo] = useState<"protected" | "refund" | null>(null);
   return (
     <footer
       className="mt-10 px-4 pb-10 pt-8 text-center text-white"
@@ -2286,11 +2287,11 @@ export function Footer({ settings, branding, market, localeOverride }: { setting
           <p>Rua Hannemann, 415 - Canindé, São Paulo - SP, 03031-040</p>
           <p>
             Atendimento pelo{" "}
-            <a href="https://wa.me/message/54QPUFUTYUZAE1" target="_blank" rel="noreferrer" className="font-semibold text-white underline underline-offset-2">
+            <a href="https://wa.me/message/54QPUFUTYUZAE1" target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center px-1 font-semibold text-white underline underline-offset-2">
               WhatsApp
             </a>{" "}
             e{" "}
-            <a href="mailto:suporte.vfshop@gmail.com" className="font-semibold text-white underline underline-offset-2">
+            <a href="mailto:suporte.vfshop@gmail.com" className="inline-flex min-h-11 items-center px-1 font-semibold text-white underline underline-offset-2">
               e-mail
             </a>
           </p>
@@ -2322,16 +2323,42 @@ export function Footer({ settings, branding, market, localeOverride }: { setting
       ) : null}
       <div className="mx-auto mt-7 flex max-w-md flex-col items-center gap-3">
         <div className="flex w-full flex-wrap items-stretch justify-center gap-3">
-          <span className="flex min-w-[150px] flex-1 items-center justify-center gap-2 rounded-lg border border-white/30 bg-white/10 px-3 py-2.5 text-xs font-semibold text-white/90">
+          <button
+            type="button"
+            aria-expanded={footerInfo === "protected"}
+            onClick={() => setFooterInfo((v) => (v === "protected" ? null : "protected"))}
+            className="flex min-h-12 min-w-[150px] flex-1 items-center justify-center gap-2 rounded-lg border border-white/30 bg-white/10 px-3 py-2.5 text-xs font-semibold text-white/90 active:bg-white/20"
+          >
             <ShieldCheck size={18} className="text-white/80" /> {t("footer.protected")}
-          </span>
-          <span className="flex min-w-[150px] flex-1 items-center justify-center gap-2 rounded-lg border border-white/30 bg-white/10 px-3 py-2.5 text-xs font-semibold text-white/90">
+          </button>
+          <button
+            type="button"
+            aria-expanded={footerInfo === "refund"}
+            onClick={() => setFooterInfo((v) => (v === "refund" ? null : "refund"))}
+            className="flex min-h-12 min-w-[150px] flex-1 items-center justify-center gap-2 rounded-lg border border-white/30 bg-white/10 px-3 py-2.5 text-xs font-semibold text-white/90 active:bg-white/20"
+          >
             <BadgeCheck size={18} className="text-white/80" /> {t("footer.refund")}
-          </span>
+          </button>
         </div>
         <span className="flex items-center justify-center gap-2 rounded-lg border border-white/30 bg-white/10 px-4 py-2.5 text-xs font-semibold text-white/90">
           <Lock size={18} className="text-white/80" /> {t("footer.ssl")}
         </span>
+        {footerInfo ? (
+          <div className="w-full rounded-lg border border-white/25 bg-white/10 px-4 py-3 text-left text-xs leading-relaxed text-white/90">
+            <p className="mb-1 font-display text-sm font-bold text-white">{t(footerInfo === "protected" ? "footer.protected" : "footer.refund")}</p>
+            <p>{t(footerInfo === "protected" ? "footer.protectedInfo" : "footer.refundInfo")}</p>
+            {!intl ? (
+              <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+                <a href="https://wa.me/message/54QPUFUTYUZAE1" target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center font-semibold text-white underline underline-offset-2">WhatsApp</a>
+                <a href="mailto:suporte.vfshop@gmail.com" className="inline-flex min-h-11 items-center font-semibold text-white underline underline-offset-2">suporte.vfshop@gmail.com</a>
+              </p>
+            ) : (
+              <p className="mt-2">
+                <a href="mailto:suporte.vfshop@gmail.com" className="inline-flex min-h-11 items-center font-semibold text-white underline underline-offset-2">suporte.vfshop@gmail.com</a>
+              </p>
+            )}
+          </div>
+        ) : null}
       </div>
       <InstallAppButton settings={settings} localeOverride={localeOverride} />
       <button
@@ -2339,7 +2366,7 @@ export function Footer({ settings, branding, market, localeOverride }: { setting
         onClick={() =>
           window.dispatchEvent(new CustomEvent("vf:cookie-preferences"))
         }
-        className="mt-4 text-xs font-semibold text-white/75 underline underline-offset-2"
+        className="mt-2 inline-flex min-h-12 items-center px-3 text-xs font-semibold text-white/75 underline underline-offset-2"
       >
         {t("cookie.preferences")}
       </button>
