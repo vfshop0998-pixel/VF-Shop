@@ -31,7 +31,7 @@ export type BulkProduct = {
   videoUrl?: string;
   onlyVersion?: number;
 };
-export const BULK_CATALOG_VERSION = 23;
+export const BULK_CATALOG_VERSION = 24;
 export const DEPILADOR_4EM1_UPDATE_2026_12_27 = {
   slug: "conjunto-de-depilador-eletrico-feminino-recarregavel-4-em-1",
   photos: [
@@ -60,6 +60,27 @@ export const DEPILADOR_4EM1_UPDATE_2026_12_27 = {
     "/depilador-avaliacao/real-11.jpg?v=qualidade-29-12",
     "/depilador-avaliacao/real-12.jpg?v=qualidade-29-12",
     "/depilador-avaliacao/real-13.jpg?v=qualidade-29-12",
+    "/depilador-avaliacao/real-14.jpg?v=qualidade-29-12b",
+    "/depilador-avaliacao/real-15.jpg?v=qualidade-29-12b",
+    "/depilador-avaliacao/real-16.jpg?v=qualidade-29-12b",
+    "/depilador-avaliacao/real-17.jpg?v=qualidade-29-12b",
+    "/depilador-avaliacao/real-18.jpg?v=qualidade-29-12b",
+    "/depilador-avaliacao/real-19.jpg?v=qualidade-29-12b",
+    "/depilador-avaliacao/real-20.jpg?v=qualidade-29-12b",
+    "/depilador-avaliacao/real-21.jpg?v=qualidade-29-12b",
+    "/depilador-avaliacao/real-22.jpg?v=qualidade-29-12b",
+    "/depilador-avaliacao/real-23.jpg?v=qualidade-29-12b",
+    "/depilador-avaliacao/real-24.jpg?v=qualidade-29-12b",
+    "/depilador-avaliacao/real-25.jpg?v=qualidade-29-12b",
+    "/depilador-avaliacao/real-26.jpg?v=qualidade-29-12b",
+    "/depilador-avaliacao/real-27.jpg?v=qualidade-29-12b",
+    "/depilador-avaliacao/real-28.jpg?v=qualidade-29-12b",
+    "/depilador-avaliacao/real-29.jpg?v=qualidade-29-12b",
+    "/depilador-avaliacao/real-30.jpg?v=qualidade-29-12b",
+    "/depilador-avaliacao/real-31.jpg?v=qualidade-29-12b",
+    "/depilador-avaliacao/real-32.jpg?v=qualidade-29-12b",
+    "/depilador-avaliacao/real-33.jpg?v=qualidade-29-12b",
+    "/depilador-avaliacao/real-34.jpg?v=qualidade-29-12b",
   ],
   videoUrl: "https://www.youtube.com/shorts/VbpqU5h-nGk",
   // Avaliações reais: 5 brasileiras dos prints enviados pelo dono em
