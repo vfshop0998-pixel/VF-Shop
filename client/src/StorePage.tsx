@@ -6,6 +6,7 @@ BadgeCheck,
 BadgePercent,
 BatteryCharging,
 CheckCircle2,
+ChevronDown,
 ChevronLeft,
 ChevronRight,
 Clock3,
@@ -17,15 +18,12 @@ ShieldCheck,
 ShoppingBag,
 Sparkles,
 Star,
-Timer,
-Truck,
 X,
 Zap,
 } from "lucide-react";
 import {
 DeliveryEstimate,
 Footer,
-InstallmentBrands,
 WhatsAppSupport,
 PRODUCT_VIDEO,
 PRODUCT_VIDEO_POSTER,
@@ -51,6 +49,7 @@ type Review,
 type Settings,
 withNoTranslate, buyButtonLabel, buyButtonStyle, KitSelector, ColorSwatch, brushIntlIncludedCents, reviewTitleOf, reviewBodyOf } from "./lib";
 import { useLocale } from "./i18n";
+import { ReviewSummaryTop, SwipeCarousel } from "./ProductPattern";
 import { readBagDraft, readProductChoice, saveBagDraft, saveProductChoice } from "./draft";
 import { trackFunnelEvent, useAllAdPixels, useCookieConsentAccepted } from "./pixels";
 
@@ -1193,11 +1192,10 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
     () => setPhotoIdx((i) => (i + 1) % mediaCount),
   );
   const [qty, setQty] = useState(() => savedChoice?.qty ?? 1);
-  const [reachedBA, setReachedBA] = useState(false);
-  const [ioReachedBA, setIoReachedBA] = useState(false);
   const topRef = useRef<HTMLDivElement>(null);
   const beforeAfterRef = useRef<HTMLDivElement>(null);
   const [bagOpen, setBagOpen] = useState(false);
+  const [specsOpen, setSpecsOpen] = useState(false);
   const [inBag, setInBag] = useState(() => { const b = readBagDraft(); return !!b && (b.slug === "" || b.slug === "escova"); });
 
   const pixPrice = settings.pixDiscountPercent > 0
@@ -1233,50 +1231,7 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
   );
   const avg = reviews.length ? reviews.reduce((a, r) => a + r.rating, 0) / reviews.length : 0;
 
-  // A barra inferior (Comprar Agora + sacolinha) aparece
-  // automaticamente assim que o cliente CHEGA na seção "Antes e
-  // Depois" (quando ela entra na tela ao rolar) e continua aparecendo
-  // ao rolar para baixo depois disso. Ao voltar para cima, antes dessa
-  // seção, ela some de novo — sem precisar voltar ao topo.
-  useEffect(() => {
-    const check = () => {
-      const el = beforeAfterRef.current;
-      if (!el) return;
-      const rect = el.getBoundingClientRect();
-      setReachedBA(rect.top <= window.innerHeight * 0.9);
-    };
-    check();
-    window.addEventListener("scroll", check, { passive: true });
-    window.addEventListener("resize", check);
-    return () => {
-      window.removeEventListener("scroll", check);
-      window.removeEventListener("resize", check);
-    };
-  }, []);
-
-  // Observador da seção Antes e Depois: percebe a chegada mesmo
-  // quando quem rola é um contêiner externo (a janela da loja),
-  // caso em que o scroll da janela não dispara.
-  useEffect(() => {
-    const el = beforeAfterRef.current;
-    if (!el || typeof IntersectionObserver === "undefined") return;
-    const obs = new IntersectionObserver(
-      (entries) => {
-        const e = entries[0];
-        if (e) {
-          setIoReachedBA(
-            e.isIntersecting ||
-              e.boundingClientRect.top <= window.innerHeight * 0.9,
-          );
-        }
-      },
-      { threshold: 0 },
-    );
-    obs.observe(el);
-    return () => obs.disconnect();
-  }, []);
-
-  const barVisible = (reachedBA || ioReachedBA) && !bagOpen;
+  const barVisible = !bagOpen;
 
   // Gavetinha da sacola: fecha com Esc e trava a rolagem do fundo.
   useEffect(() => {
@@ -1377,7 +1332,10 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
                   poster={mainVideoPoster}
                   controls
                   playsInline
-                  preload="metadata"
+                  autoPlay
+                  muted
+                  loop
+                  preload="auto"
                   aria-label={t("store.videoAria")}
                   className="aspect-square w-full bg-black object-cover md:rounded-t-2xl"
                 />
@@ -1451,6 +1409,7 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
             {copy && copy.badges.length > 0 ? (
               <div className="mt-2 flex flex-wrap gap-1.5">{copy.badges.map((b) => <span key={b} className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700">{b}</span>)}</div>
             ) : null}
+            {reviews.length === 0 && (
             <button
               type="button"
               onClick={() => document.getElementById("avaliacoes")?.scrollIntoView({ behavior: "smooth" })}
@@ -1464,6 +1423,7 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
                   : t("store.beFirstReview")}
               </span>
             </button>
+            )}
 
             {/* Preço estilo Mercado Livre: direto ao ponto — preço "de"
                 riscado pequeno, preço atual grande com o selo % OFF em
@@ -1572,9 +1532,9 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
             {/* Kits em quadradinhos estilo Velo, componente único. */}
             <KitSelector tiers={tiers} unitPriceCents={settings.priceCents} activeMinQty={activeTier.minQty} onSelect={setQty} money={money} locale={locale} includedShippingCents={includedShippingCents} />
 
-            <div className="mt-4 grid grid-cols-2 gap-2.5">
+            <SwipeCarousel label={locale === "en" ? "Product highlights" : locale === "es" ? "Ventajas del producto" : "Destaques do produto"}>
               {highlights.map((h) => (
-                <div key={h.label} className="flex items-center gap-2.5 rounded-xl border border-[var(--border)] px-3 py-2.5">
+                <div key={h.label} className="flex w-[82%] max-w-[320px] shrink-0 snap-start items-center gap-2.5 rounded-xl border border-[var(--border)] px-3 py-2.5">
                   <h.icon size={22} className="shrink-0 text-[var(--accent)]" />
                   <span className="leading-tight">
                     <span className="block text-sm font-bold">{h.label}</span>
@@ -1582,7 +1542,7 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
                   </span>
                 </div>
               ))}
-            </div>
+            </SwipeCarousel>
 
             <div className="mt-4 flex items-center gap-3">
               <span className="text-sm font-semibold">
@@ -1632,6 +1592,8 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
               <ShoppingBag size={21} /> {buyButtonLabel(settings, locale, "addToBag", t("store.addToBag"))}
             </button>
 
+            {reviews.length > 0 && <ReviewSummaryTop reviews={reviews} avg={avg} />}
+
             {/* Vendedor/loja: quem vende, direto ao ponto. */}
             <p className="mt-4 flex items-center gap-1.5 text-sm">
               <BadgeCheck size={16} className="shrink-0 text-[var(--accent)]" />
@@ -1639,10 +1601,6 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
             </p>
 
             <ul className="mt-5 space-y-2 text-sm">
-              <li className="flex items-center gap-2">
-                <Truck size={17} className="text-[var(--accent)]" />{" "}
-                {isIntl ? t(includedShippingCents > 0 ? "store.intlFreeShippingLine" : "store.intlShippingLine") : t("store.freeShippingLine")}
-              </li>
               <li className="flex items-center gap-2">
                 <ShieldCheck size={17} className="text-[var(--accent)]" /> {t("store.protectedLine")}
               </li>
@@ -1656,10 +1614,6 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
           </div>
         </div>
 
-        {/* Parcele suas compras nas melhores bandeiras (estilo da referência) */}
-        <div className="mx-auto mt-6 max-w-3xl px-4">
-          <InstallmentBrands intl={isIntl} />
-        </div>
 
         {/* Gatilho da barra inferior: ao chegar aqui (Antes e Depois),
             o Comprar Agora + sacolinha aparecem no rodapé. */}
@@ -1716,37 +1670,30 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
           <section className="mx-auto mt-10 max-w-3xl px-4">
             {copyDescription ? <div className="rounded-2xl bg-[var(--surface)] p-5 shadow-sm"><p className="whitespace-pre-wrap text-sm leading-relaxed">{copyDescription}</p>{copy.descriptionImage ? <img src={resolveMedia(copy.descriptionImage)} alt="" className="mx-auto mt-4 block w-full max-w-[430px] rounded-xl" loading="lazy" /> : null}</div> : null}
             {copySpecs.length > 0 ? (
-              <div className="mt-4 rounded-2xl bg-[var(--surface)] p-5 shadow-sm">
-                <h2 className="font-display text-xl font-extrabold">{t("product.specsTitle")}</h2>
-                <dl className="mt-3 divide-y divide-[var(--border)]">{copySpecs.map((sp) => <div key={sp.label} className="flex justify-between gap-4 py-2 text-sm"><dt className="font-semibold">{sp.label}</dt><dd className="text-right text-[var(--dim)]">{sp.value}</dd></div>)}</dl>
+              <div className="mt-4 overflow-hidden rounded-2xl bg-[var(--surface)] shadow-sm">
+                <button type="button" aria-expanded={specsOpen} onClick={() => setSpecsOpen((open) => !open)} className="flex min-h-14 w-full items-center justify-between gap-3 px-5 py-3 text-left">
+                  <span className="font-display text-xl font-extrabold">{t("product.specsTitle")}</span>
+                  <ChevronDown size={24} className={`shrink-0 text-[var(--accent)] transition-transform ${specsOpen ? "rotate-180" : ""}`} />
+                </button>
+                {specsOpen && (
+                  <dl className="divide-y divide-[var(--border)] border-t border-[var(--border)] px-5">{copySpecs.map((sp) => <div key={sp.label} className="flex justify-between gap-4 py-2.5 text-sm"><dt className="font-semibold">{sp.label}</dt><dd className="text-right text-[var(--dim)]">{sp.value}</dd></div>)}</dl>
+                )}
               </div>
             ) : null}
           </section>
         ) : null}
 
         <div id="avaliacoes" className="mt-10 scroll-mt-20">
-          <ReviewsSection reviews={reviews} />
+          <ReviewsSection reviews={reviews} variant="list" title={locale === "en" ? "Real feedback from people already using it" : locale === "es" ? "Opiniones reales de quienes ya lo usan" : "Feedback real de quem já está usando"} />
         </div>
 
-        {/* Trust strip */}
-        <section className="mx-auto mt-10 max-w-3xl px-4" aria-label={t("checkout.trustAria")}>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            {[
-              { icon: ShieldCheck, title: t("store.trust1Title"), text: isIntl ? t("store.trust1TextIntl") : t("store.trust1Text", { gateway: settings.brGateway === "appmax" ? "Appmax" : settings.brGateway === "pagarme" ? "Pagar.me" : "Mercado Pago" }) },
-              { icon: Timer, title: t("store.trust2Title"), text: t("store.trust2Text") },
-              { icon: Truck, title: t("store.trust3Title"), text: t("store.trust3Text") },
-            ].map((c) => (
-              <div key={c.title} className="rounded-2xl bg-[var(--surface)] p-4 text-center shadow-sm">
-                <c.icon size={26} className="mx-auto text-[var(--accent)]" />
-                <p className="font-display mt-2 font-bold">{c.title}</p>
-                <p className="text-sm text-[var(--dim)]">{c.text}</p>
-              </div>
-            ))}
-          </div>
-        </section>
       </main>
 
       <Footer settings={settings} market={isIntl ? "intl" : "br"} branding={copy ? { storeName: copy.storeName, logoUrl: copy.logoUrl } : undefined} />
+
+      {locale === "pt" && !isIntl && reviews.length > 0 && !bagOpen && (
+        <StoryBubble reviews={reviews} settings={settings} fallback={false} cycle />
+      )}
 
       {/* Suporte no WhatsApp: sobe quando a barra inferior aparece */}
       <WhatsAppSupport lifted={barVisible} genericIcon />
@@ -1754,7 +1701,7 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
       {/* Barra inferior: aparece só depois de passar da seção de
           bandeiras — sacolinha do lado + Comprar Agora direto ao checkout */}
       {barVisible && (
-        <div className="vf-slide-up fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border)] bg-[var(--surface)] px-3 pb-safe pt-2.5 shadow-[0_-4px_20px_rgba(0,0,0,0.12)]">
+        <div className="vf-slide-up fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border)] bg-[var(--surface)] px-3 pb-safe pt-2.5 shadow-[0_-4px_20px_rgba(0,0,0,0.12)] md:hidden">
           <div className="mx-auto flex max-w-3xl items-center gap-2.5">
             <button
               type="button"

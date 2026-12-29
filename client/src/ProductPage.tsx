@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   BadgeCheck,
@@ -12,8 +12,6 @@ import {
   ShieldCheck,
   ShoppingBag,
   Sparkles,
-  Timer,
-  Truck,
   X,
   Zap,
 } from "lucide-react";
@@ -22,8 +20,7 @@ import {
   BeforeAfterSlider,
   DeliveryEstimate,
   Footer,
-  InstallmentBrands,
-  OfferTopBar,
+    OfferTopBar,
   OfferRedStrip,
   OfferCountdownClock,
   useGallerySwipe,
@@ -33,8 +30,9 @@ import {
   tierPercentFor,
     type Review,
   type Settings,
-  withNoTranslate, buyButtonLabel, buyButtonStyle, KitSelector, ColorSwatch, resolveMediaLocale, photoList, reviewVideoOf } from "./lib";
+  withNoTranslate, buyButtonLabel, buyButtonStyle, KitSelector, ColorSwatch, resolveMediaLocale } from "./lib";
 import { ReviewsSection, StoryBubble } from "./StorePage";
+import { ReviewSummaryTop, SwipeCarousel } from "./ProductPattern";
 import { useLocale } from "./i18n";
 import { readBagDraft, readProductChoice, saveBagDraft, saveProductChoice } from "./draft";
 import { trackFunnelEvent, useAllAdPixels, useCookieConsentAccepted } from "./pixels";
@@ -75,292 +73,6 @@ const APPMAX_TEST_SLUG = "produto-de-teste-interno-appmax-pix-5";
  */
 
 const DEPILADOR_SLUG = "conjunto-de-depilador-eletrico-feminino-recarregavel-4-em-1";
-
-/**
- * Carrossel horizontal de cartões (29/12/2026, pedido do dono):
- * desliza com o dedo, um cartão grande por vez com o próximo
- * espiando na lateral, bolinhas de posição e setinhas discretas.
- * A rolagem vertical da página continua livre.
- */
-function SwipeCarousel({
-  label,
-  children,
-  index,
-  onIndexChange,
-}: {
-  label: string;
-  children: ReactNode[];
-  index?: number;
-  onIndexChange?: (index: number) => void;
-}) {
-  const trackRef = useRef<HTMLDivElement>(null);
-  const [internalIndex, setInternalIndex] = useState(0);
-  const active = index ?? internalIndex;
-
-  const setActive = (next: number) => {
-    const clamped = Math.max(0, Math.min(children.length - 1, next));
-    if (index === undefined) setInternalIndex(clamped);
-    onIndexChange?.(clamped);
-  };
-
-  const goTo = (next: number) => {
-    const track = trackRef.current;
-    const clamped = Math.max(0, Math.min(children.length - 1, next));
-    const card = track?.children[clamped] as HTMLElement | undefined;
-    if (track && card) {
-      track.scrollTo({ left: card.offsetLeft - 16, behavior: "smooth" });
-    }
-    setActive(clamped);
-  };
-
-  useEffect(() => {
-    const track = trackRef.current;
-    const card = track?.children[active] as HTMLElement | undefined;
-    if (!track || !card) return;
-    const target = card.offsetLeft - 16;
-    if (Math.abs(track.scrollLeft - target) > 24) {
-      track.scrollTo({ left: target, behavior: "smooth" });
-    }
-  }, [active]);
-
-  const onScroll = () => {
-    const track = trackRef.current;
-    if (!track) return;
-    let nearest = 0;
-    let nearestDistance = Number.POSITIVE_INFINITY;
-    Array.from(track.children).forEach((child, i) => {
-      const distance = Math.abs((child as HTMLElement).offsetLeft - 16 - track.scrollLeft);
-      if (distance < nearestDistance) {
-        nearestDistance = distance;
-        nearest = i;
-      }
-    });
-    if (nearest !== active) setActive(nearest);
-  };
-
-  return (
-    <div>
-      <div
-        ref={trackRef}
-        role="region"
-        aria-label={label}
-        onScroll={onScroll}
-        className="-mx-4 mt-3 flex snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain px-4 pb-2 [scrollbar-width:none] [touch-action:pan-x_pan-y] [&::-webkit-scrollbar]:hidden"
-      >
-        {children}
-      </div>
-      <div className="mt-1 flex items-center justify-center gap-2">
-        <button
-          type="button"
-          aria-label="Anterior"
-          onClick={() => goTo(active - 1)}
-          disabled={active === 0}
-          className="flex h-9 w-9 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)] disabled:opacity-35"
-        >
-          <ChevronLeft size={18} />
-        </button>
-        <div className="flex items-center gap-1.5" aria-hidden="true">
-          {children.map((_, i) => (
-            <span
-              key={i}
-              className={`h-2 rounded-full transition-all ${i === active ? "w-6 bg-[#f5821f]" : "w-2 bg-[var(--border)]"}`}
-            />
-          ))}
-        </div>
-        <button
-          type="button"
-          aria-label="Próximo"
-          onClick={() => goTo(active + 1)}
-          disabled={active === children.length - 1}
-          className="flex h-9 w-9 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)] disabled:opacity-35"
-        >
-          <ChevronRight size={18} />
-        </button>
-      </div>
-    </div>
-  );
-}
-
-/**
- * Resumo de avaliações perto do comprar (29/12/2026, pedido do
- * dono): nota e total reais, carrossel só com foto/vídeo reais das
- * avaliações cadastradas e botão para descer direto às avaliações
- * completas. Clicando numa mídia, abre o leque grande com setinhas,
- * miniaturas e X para voltar de onde a cliente estava. Nada de
- * barra estilo Shopee nem cliente/foto/número inventado.
- */
-function DepiladorReviewSummaryTop({ reviews, avg }: { reviews: Review[]; avg: number }) {
-  const [openIdx, setOpenIdx] = useState<number | null>(null);
-  const media = useMemo(() => {
-    const items: { kind: "photo" | "video"; src: string; thumb: string; name: string; rating: number; body: string }[] = [];
-    const seen = new Set<string>();
-    for (const r of reviews) {
-      for (const p of photoList(r.photoUrl)) {
-        const src = resolveMedia(p);
-        if (!src || seen.has(src)) continue;
-        seen.add(src);
-        items.push({ kind: "photo", src, thumb: src, name: r.name, rating: r.rating, body: r.body });
-      }
-      for (const v of (r.videoUrl || "").split("|")) {
-        const vid = reviewVideoOf(v.trim());
-        if (!vid || seen.has(vid.src)) continue;
-        seen.add(vid.src);
-        items.push({ kind: "video", src: vid.src, thumb: vid.poster, name: r.name, rating: r.rating, body: r.body });
-      }
-    }
-    return items;
-  }, [reviews]);
-
-  useEffect(() => {
-    if (openIdx === null) return;
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = prev;
-    };
-  }, [openIdx]);
-
-  if (reviews.length === 0) return null;
-  const current = openIdx !== null ? media[openIdx] : null;
-  const move = (delta: number) =>
-    setOpenIdx((i) => (i === null ? i : (i + delta + media.length) % media.length));
-
-  return (
-    <section aria-label="Resumo das avaliações" className="mt-4 rounded-2xl border border-orange-100 bg-[#fff8f3] p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="font-display text-base font-extrabold">
-          <span className="text-[#ee4d2d]">★ {avg.toFixed(1).replace(".", ",")}</span>{" "}
-          · {reviews.length} avaliações reais
-        </p>
-        <button
-          type="button"
-          onClick={() => document.getElementById("avaliacoes")?.scrollIntoView({ behavior: "smooth" })}
-          className="min-h-10 rounded-full border-2 border-[var(--accent)] px-4 font-display text-sm font-extrabold text-[var(--accent)]"
-        >
-          Ver avaliações
-        </button>
-      </div>
-      {media.length > 0 && (
-        <div className="-mx-4 mt-3 flex snap-x gap-2.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none] [touch-action:pan-x_pan-y] [&::-webkit-scrollbar]:hidden">
-          {media.map((m, i) => (
-            <button
-              key={m.src}
-              type="button"
-              onClick={() => setOpenIdx(i)}
-              aria-label={m.kind === "video" ? `Assistir vídeo da avaliação de ${m.name}` : `Ampliar foto da avaliação de ${m.name}`}
-              className="relative h-24 w-24 shrink-0 snap-start overflow-hidden rounded-xl bg-black/5"
-            >
-              {m.thumb ? (
-                <img src={m.thumb} alt="" className="h-full w-full object-cover" loading="lazy" />
-              ) : (
-                <video src={m.src} preload="metadata" muted playsInline className="h-full w-full object-cover" />
-              )}
-              {m.kind === "video" && (
-                <span className="absolute inset-0 flex items-center justify-center bg-black/25 text-white">
-                  <span className="flex h-9 w-9 items-center justify-center rounded-full bg-black/55">
-                    <Play size={16} className="fill-white" />
-                  </span>
-                </span>
-              )}
-            </button>
-          ))}
-        </div>
-      )}
-      {current && openIdx !== null && (
-        <div
-          className="fixed inset-0 z-[70] flex flex-col bg-black/90 p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Fotos e vídeos das avaliações"
-          onClick={() => setOpenIdx(null)}
-        >
-          <button
-            type="button"
-            onClick={() => setOpenIdx(null)}
-            aria-label="Fechar e voltar para a página"
-            className="absolute right-4 top-4 z-10 flex h-11 w-11 items-center justify-center rounded-full bg-white text-black"
-          >
-            <X size={22} />
-          </button>
-          <div
-            className="flex min-h-0 flex-1 items-center justify-center gap-2"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <button
-              type="button"
-              onClick={() => move(-1)}
-              aria-label="Anterior"
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/90 text-black"
-            >
-              <ChevronLeft size={22} />
-            </button>
-            {current.kind === "video" ? (
-              <video
-                key={current.src}
-                src={current.src}
-                poster={current.thumb || undefined}
-                controls
-                autoPlay
-                playsInline
-                className="max-h-[62vh] min-w-0 flex-1 bg-black object-contain"
-              />
-            ) : (
-              <img
-                src={current.src}
-                alt={`Foto da avaliação de ${current.name}`}
-                className="max-h-[62vh] min-w-0 flex-1 object-contain"
-              />
-            )}
-            <button
-              type="button"
-              onClick={() => move(1)}
-              aria-label="Próxima"
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/90 text-black"
-            >
-              <ChevronRight size={22} />
-            </button>
-          </div>
-          <div className="mx-auto w-full max-w-2xl text-white" onClick={(e) => e.stopPropagation()}>
-            <p className="font-display font-extrabold">
-              {current.name}
-              {current.rating > 0 && (
-                <span className="ml-2 text-amber-400">{"★".repeat(Math.round(current.rating))}</span>
-              )}
-              <span className="ml-2 text-sm font-semibold text-white/70">
-                {openIdx + 1} de {media.length}
-              </span>
-            </p>
-            {current.body && (
-              <p className="mt-1 line-clamp-3 text-sm leading-relaxed text-white/85">{current.body}</p>
-            )}
-            <div className="mt-3 flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-              {media.map((m, i) => (
-                <button
-                  key={m.src}
-                  type="button"
-                  onClick={() => setOpenIdx(i)}
-                  aria-label={`Ver mídia ${i + 1} das avaliações`}
-                  className={`relative h-14 w-14 shrink-0 overflow-hidden rounded-lg ${i === openIdx ? "ring-2 ring-white" : "opacity-70"}`}
-                >
-                  {m.thumb ? (
-                    <img src={m.thumb} alt="" className="h-full w-full object-cover" loading="lazy" />
-                  ) : (
-                    <video src={m.src} preload="metadata" muted playsInline className="h-full w-full object-cover" />
-                  )}
-                  {m.kind === "video" && (
-                    <span className="absolute inset-0 flex items-center justify-center bg-black/30 text-white">
-                      <Play size={14} className="fill-white" />
-                    </span>
-                  )}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
-    </section>
-  );
-}
 
 /**
  * Experiência premium do depilador (27/12/2026): benefícios, passo
@@ -528,13 +240,11 @@ export function ProductPage({
   const qty = isAppmaxTestProduct ? 1 : qtyChoice;
   const [bagOpen, setBagOpen] = useState(false);
   const [inBag, setInBag] = useState(() => readBagDraft()?.slug === slug);
-  const [reachedBA, setReachedBA] = useState(false);
-  const [ioReachedBA, setIoReachedBA] = useState(false);
   const beforeAfterRef = useRef<HTMLDivElement>(null);
   // Variação escolhida pelo cliente: nome da variação → rótulo da opção.
   // Sem escolha, a opção padrão é a primeira de cada variação.
   const [selectedVariation, setSelectedVariation] = useState<Record<string, string>>(() => savedChoice?.selectedVariation ?? {});
-  // Características do depilador (29/12/2026): fechadas com setinha
+  // Características de todos os produtos (29/12/2026): fechadas com setinha
   // para abrir o leque, sem ocupar a tela inteira de uma vez.
   const [specsOpen, setSpecsOpen] = useState(false);
 
@@ -598,53 +308,7 @@ export function ProductPage({
     }
   }, [product, locale, currency, setLocaleSession]);
 
-  // Barra inferior (Comprar Agora + sacolinha) igual à da escova:
-  // aparece quando o cliente chega na seção Antes e Depois (ou na
-  // descrição, quando o produto não tem antes/depois) e continua ao
-  // rolar para baixo; voltando para cima dela, some de novo.
-  useEffect(() => {
-    const check = () => {
-      const el = beforeAfterRef.current;
-      if (!el) return;
-      const rect = el.getBoundingClientRect();
-      setReachedBA(rect.top <= window.innerHeight * 0.9);
-    };
-    check();
-    window.addEventListener("scroll", check, { passive: true });
-    window.addEventListener("resize", check);
-    return () => {
-      window.removeEventListener("scroll", check);
-      window.removeEventListener("resize", check);
-    };
-  }, [product]);
-
-  useEffect(() => {
-    const el = beforeAfterRef.current;
-    if (!el || typeof IntersectionObserver === "undefined") return;
-    const obs = new IntersectionObserver(
-      (entries) => {
-        const e = entries[0];
-        if (e) {
-          setIoReachedBA(
-            e.isIntersecting ||
-              e.boundingClientRect.top <= window.innerHeight * 0.9,
-          );
-        }
-      },
-      { threshold: 0 },
-    );
-    obs.observe(el);
-    return () => obs.disconnect();
-  }, [product]);
-
-  // Depilador em campanha (29/12/2026): a barra de Comprar Agora
-  // fica visível desde a primeira tela no celular, para quem chega
-  // do anúncio não precisar rolar a página inteira para achar o
-  // botão. Nos demais produtos, continua aparecendo só ao rolar.
-  const barVisible =
-    (reachedBA || ioReachedBA || (slug === DEPILADOR_SLUG && locale === "pt")) &&
-    !bagOpen &&
-    !!product;
+  const barVisible = !bagOpen && !!product;
 
   // Gavetinha da sacola: fecha com Esc e trava a rolagem do fundo.
   useEffect(() => {
@@ -799,9 +463,8 @@ export function ProductPage({
     product?.market === "intl" ||
     (product?.market === "both" && isIntl) ||
     false;
-  // Ajuste de conversão do depilador (29/12/2026), só no Brasil:
-  // benefício e confiança perto do preço e vídeo se mexendo na
-  // primeira tela. Fora do Brasil, nada muda (sem R$/Pix/parcela).
+  // Só o subtexto específico do depilador continua restrito a ele;
+  // o restante do padrão vale para a loja toda.
   const isDepiladorBr = slug === DEPILADOR_SLUG && locale === "pt" && !intl;
   // Preço próprio em dólar: no mercado internacional ele manda (em R$
   // pela taxa do Admin só para a formatação/conversão fechar no US$
@@ -946,7 +609,6 @@ export function ProductPage({
                       toca numa cor. */}
                   {variationPhoto &&
                   !(
-                    isDepiladorBr &&
                     photoIdx === 0 &&
                     product?.videoUrl &&
                     Object.keys(selectedVariation).length === 0
@@ -973,10 +635,10 @@ export function ProductPage({
                           src={resolveMedia(media[Math.min(photoIdx, media.length - 1)]!.src)}
                           controls
                           playsInline
-                          autoPlay={isDepiladorBr && photoIdx === 0}
-                          muted={isDepiladorBr && photoIdx === 0}
-                          loop={isDepiladorBr && photoIdx === 0}
-                          preload={isDepiladorBr && photoIdx === 0 ? "auto" : "metadata"}
+                          autoPlay={photoIdx === 0}
+                          muted={photoIdx === 0}
+                          loop={photoIdx === 0}
+                          preload={photoIdx === 0 ? "auto" : "metadata"}
                           aria-label={tr("store.videoAria")}
                           className="aspect-square w-full bg-black object-contain md:rounded-t-2xl"
                         />
@@ -1104,7 +766,7 @@ export function ProductPage({
                     <p className="mt-1 text-sm text-[var(--dim)]">{dispSubtitle}</p>
                   )
                 )}
-                {avg > 0 && !isDepiladorBr && (
+                {avg > 0 && reviews.length === 0 && (
                   <button
                     type="button"
                     onClick={() => document.getElementById("avaliacoes")?.scrollIntoView({ behavior: "smooth" })}
@@ -1287,8 +949,8 @@ export function ProductPage({
                   </p>
                 )}
 
-                {isDepiladorBr && unitPrice > 0 && (
-                  <DepiladorReviewSummaryTop reviews={reviews} avg={avg} />
+                {unitPrice > 0 && reviews.length > 0 && (
+                  <ReviewSummaryTop reviews={reviews} avg={avg} />
                 )}
 
                 {/* Vendedor/loja: quem vende, direto ao ponto. */}
@@ -1298,12 +960,6 @@ export function ProductPage({
                 </p>
 
                 <ul className="mt-5 space-y-2 text-sm">
-                  {!isDepiladorBr && (
-                    <li className="flex items-center gap-2">
-                      <Truck size={17} className="text-[var(--accent)]" />{" "}
-                      {intl ? tr("store.intlShippingLine") : tr("store.freeShippingLine")}
-                    </li>
-                  )}
                   <li className="flex items-center gap-2">
                     <ShieldCheck size={17} className="text-[var(--accent)]" /> {tr("store.protectedLine")}
                   </li>
@@ -1314,13 +970,8 @@ export function ProductPage({
               </div>
             </div>
 
-            {/* Parcele suas compras nas melhores bandeiras, igual à escova.
-                No depilador sai: Pix e 12x já estão junto do preço. */}
-            {!isDepiladorBr && (
-              <div className="mx-auto mt-6 max-w-3xl px-4">
-                <InstallmentBrands intl={intl} />
-              </div>
-            )}
+            {/* Bandeiras de parcelamento saem da loja toda na limpeza
+                de repetições: Pix e 12x já estão junto do preço. */}
 
             {/* Antes e Depois em slider de arrastar, igual ao da escova.
                 Sem antes/depois, a descrição vira o gatilho da barra
@@ -1420,7 +1071,7 @@ export function ProductPage({
             {/* Características do produto */}
             {dispSpecs.length > 0 && (
               <section aria-label={tr("product.specsTitle")} className="mx-auto mt-10 max-w-3xl px-4">
-                {isDepiladorBr ? (
+                {
                   <div className="overflow-hidden rounded-2xl bg-[var(--surface)] shadow-sm">
                     <button
                       type="button"
@@ -1449,21 +1100,7 @@ export function ProductPage({
                       </dl>
                     )}
                   </div>
-                ) : (
-                  <>
-                    <h2 className="font-display text-xl font-extrabold">{tr("product.specsTitle")}</h2>
-                    <dl className="mt-3 divide-y divide-[var(--border)] rounded-2xl bg-[var(--surface)] px-5 shadow-sm">
-                      {dispSpecs.map((s, i) => (
-                        <div key={i} className="flex gap-3 py-2.5 text-sm">
-                          <dt className="w-2/5 shrink-0 font-semibold text-[var(--dim)]">
-                            {s.label}
-                          </dt>
-                          <dd className="min-w-0 flex-1 font-semibold">{s.value}</dd>
-                        </div>
-                      ))}
-                    </dl>
-                  </>
-                )}
+                }
               </section>
             )}
 
@@ -1479,37 +1116,14 @@ export function ProductPage({
                   reviews={reviews}
                   summaryRating={avg}
                   variant="list"
-                  title={isDepiladorBr ? "Feedback real de quem já está usando" : undefined}
+                  title={locale === "en" ? "Real feedback from people already using it" : locale === "es" ? "Opiniones reales de quienes ya lo usan" : "Feedback real de quem já está usando"}
                 />
               </div>
             )}
             {product && <ProductReviewForm slug={slug} locale={locale} />}
 
-            {/* Selos de confiança, iguais aos da escova. No depilador
-                saem na limpeza de repetições: compra protegida,
-                postagem e frete já estão na parte de cima. */}
-            {!isDepiladorBr && (
-              <section className="mx-auto mt-10 max-w-3xl px-4" aria-label={tr("checkout.trustAria")}>
-                {(() => {
-                  const trustCards = [
-                    { icon: ShieldCheck, title: tr("store.trust1Title"), text: isIntl ? tr("store.trust1TextIntl") : tr("store.trust1Text", { gateway: settings.brGateway === "appmax" ? "Appmax" : settings.brGateway === "pagarme" ? "Pagar.me" : "Mercado Pago" }) },
-                    { icon: Timer, title: tr("store.trust2Title"), text: tr("store.trust2Text") },
-                    { icon: Truck, title: tr("store.trust3Title"), text: tr("store.trust3Text") },
-                  ];
-                  return (
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                      {trustCards.map((c) => (
-                        <div key={c.title} className="rounded-2xl bg-[var(--surface)] p-4 text-center shadow-sm">
-                          <c.icon size={26} className="mx-auto text-[var(--accent)]" />
-                          <p className="font-display mt-2 font-bold">{c.title}</p>
-                          <p className="text-sm text-[var(--dim)]">{c.text}</p>
-                        </div>
-                      ))}
-                    </div>
-                  );
-                })()}
-              </section>
-            )}
+            {/* Selos de confiança repetidos saem da loja toda:
+                compra protegida e postagem já estão perto do comprar. */}
           </>
         )}
       </main>
@@ -1531,7 +1145,7 @@ export function ProductPage({
 
       {/* Barra inferior móvel igual à da escova: sacolinha + Comprar Agora */}
       {product && unitPrice > 0 && barVisible && (
-        <div className={`vf-slide-up fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border)] bg-[var(--surface)] px-3 pb-safe pt-2.5 shadow-[0_-4px_20px_rgba(0,0,0,0.12)] ${isDepiladorBr ? "md:hidden" : ""}`}>
+        <div className={`vf-slide-up fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border)] bg-[var(--surface)] px-3 pb-safe pt-2.5 shadow-[0_-4px_20px_rgba(0,0,0,0.12)] md:hidden`}>
           <div className="mx-auto flex max-w-3xl items-center gap-2.5">
             <button
               type="button"
