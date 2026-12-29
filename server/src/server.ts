@@ -55,7 +55,6 @@ import { DEPILADOR_REAL_PHOTOS } from "./depilador-real-photos";
 import { DEPILADOR_REAL_PHOTOS_2 } from "./depilador-real-photos-2";
 import { DEPILADOR_REAL_PHOTOS_3 } from "./depilador-real-photos-3";
 import { DEPILADOR_REAL_PHOTOS_4 } from "./depilador-real-photos-4";
-import { DEPILADOR_REVIEW_VIDEOS } from "./depilador-review-videos";
 import { DEPILADOR_VIDEO_MARIANA_VIDEO_0 } from "./depilador-mariana-video-0";
 import { DEPILADOR_VIDEO_MARIANA_VIDEO_1A } from "./depilador-mariana-video-1";
 import { DEPILADOR_VIDEO_MARIANA_VIDEO_1B } from "./depilador-mariana-video-1b";
@@ -292,7 +291,7 @@ const server = createServer(async (req, res) => {
     }
     if (req.method === "GET" && url.pathname.startsWith("/depilador-avaliacao-video/")) {
       const key = url.pathname.slice("/depilador-avaliacao-video/".length).replace(/\.mp4$/, "");
-      const video = DEPILADOR_VIDEO_MARIANA_VIDEO_0[key] ?? (key === "mariana-video-1" ? DEPILADOR_VIDEO_MARIANA_VIDEO_1A + DEPILADOR_VIDEO_MARIANA_VIDEO_1B : undefined) ?? DEPILADOR_VIDEO_LOTE1_VIDEO_0[key] ?? DEPILADOR_VIDEO_LOTE1_VIDEO_1[key] ?? DEPILADOR_VIDEO_LOTE1_VIDEO_2[key] ?? DEPILADOR_VIDEO_ANTONELLA_VIDEO_0[key] ?? DEPILADOR_VIDEO_ANTONELLA_VIDEO_1[key] ?? DEPILADOR_REVIEW_VIDEOS[key];
+      const video = DEPILADOR_VIDEO_MARIANA_VIDEO_0[key] ?? (key === "mariana-video-1" ? DEPILADOR_VIDEO_MARIANA_VIDEO_1A + DEPILADOR_VIDEO_MARIANA_VIDEO_1B : undefined) ?? DEPILADOR_VIDEO_LOTE1_VIDEO_0[key] ?? DEPILADOR_VIDEO_LOTE1_VIDEO_1[key] ?? DEPILADOR_VIDEO_LOTE1_VIDEO_2[key] ?? DEPILADOR_VIDEO_ANTONELLA_VIDEO_0[key] ?? DEPILADOR_VIDEO_ANTONELLA_VIDEO_1[key];
       if (video) {
         const buf = Buffer.from(video, "base64");
         const range = req.headers.range;
