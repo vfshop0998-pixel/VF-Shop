@@ -475,8 +475,24 @@ CREATE TABLE IF NOT EXISTS funnel_events (
   content_name text NOT NULL DEFAULT '',
   value_cents integer NOT NULL DEFAULT 0,
   currency text NOT NULL DEFAULT 'BRL',
+  source_type text NOT NULL DEFAULT '',
+  utm_source text NOT NULL DEFAULT '',
+  utm_medium text NOT NULL DEFAULT '',
+  utm_campaign text NOT NULL DEFAULT '',
+  utm_content text NOT NULL DEFAULT '',
+  has_click_id integer NOT NULL DEFAULT 0,
+  referrer_host text NOT NULL DEFAULT '',
+  landing_page text NOT NULL DEFAULT '',
   created_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE funnel_events ADD COLUMN IF NOT EXISTS source_type text NOT NULL DEFAULT '';
+ALTER TABLE funnel_events ADD COLUMN IF NOT EXISTS utm_source text NOT NULL DEFAULT '';
+ALTER TABLE funnel_events ADD COLUMN IF NOT EXISTS utm_medium text NOT NULL DEFAULT '';
+ALTER TABLE funnel_events ADD COLUMN IF NOT EXISTS utm_campaign text NOT NULL DEFAULT '';
+ALTER TABLE funnel_events ADD COLUMN IF NOT EXISTS utm_content text NOT NULL DEFAULT '';
+ALTER TABLE funnel_events ADD COLUMN IF NOT EXISTS has_click_id integer NOT NULL DEFAULT 0;
+ALTER TABLE funnel_events ADD COLUMN IF NOT EXISTS referrer_host text NOT NULL DEFAULT '';
+ALTER TABLE funnel_events ADD COLUMN IF NOT EXISTS landing_page text NOT NULL DEFAULT '';
 `;
 
 export const PG_TABLES = [

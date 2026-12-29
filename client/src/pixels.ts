@@ -25,6 +25,7 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "./api";
+import { captureAttribution, readAttribution } from "./attribution";
 
 export type AdPixels = {
   metaPixelId: string;
@@ -238,13 +239,35 @@ export function initAdPixels(pixels: AdPixels | AdPixels[]): void {
 }
 
 
+export function isAdminDevice(): boolean {
+  try {
+    return window.location.hash.startsWith("#/admin") || !!sessionStorage.getItem("vf-admin-pin") || localStorage.getItem("vf-admin-device") === "1";
+  } catch { return false; }
+}
+
 function recordFunnelMetric(event: "PageView"|"ViewContent"|"AddToCart"|"InitiateCheckout"|"Purchase"|"Lead", contentId="", contentName="", valueCents=0, currency="BRL") {
-  try { void api.trackFunnelMetric({ event, contentId, contentName, valueCents: Math.max(0, Math.round(valueCents)), currency }); } catch {}
+  try {
+    const attr = captureAttribution();
+    const saved = readAttribution();
+    const a = attr.utmSource || attr.utmCampaign || attr.clickId ? attr : saved;
+    let referrerHost = "";
+    try { if (a.referrer) referrerHost = new URL(a.referrer).hostname.replace(/^www\./, ""); } catch {}
+    void api.trackFunnelMetric({
+      event, contentId, contentName,
+      valueCents: Math.max(0, Math.round(valueCents)), currency,
+      isAdmin: isAdminDevice(),
+      utmSource: a.utmSource, utmMedium: a.utmMedium,
+      utmCampaign: a.utmCampaign, utmContent: a.utmContent,
+      hasClickId: !!a.clickId, referrerHost,
+      landingPage: a.landingPage || window.location.hash || "/",
+    });
+  } catch {}
 }
 
 /** PageView em todos os pixels configurados (cada mudança de página). */
 export function trackPageView(pixels: AdPixels | AdPixels[]): void {
   try {
+    if (isAdminDevice()) { recordFunnelMetric("PageView", window.location.hash || "/"); return; }
     if (!hasCookieConsent()) return;
     initAdPixels(pixels);
     const list = asPixelList(pixels);
@@ -267,6 +290,7 @@ export function trackPurchase(
   opts: { valueBRL: number; currency?: string; transactionId: string },
 ): void {
   try {
+    if (isAdminDevice()) { recordFunnelMetric("Purchase", opts.transactionId, "", Math.round(opts.valueBRL * 100), opts.currency ?? "BRL"); return; }
     if (!hasCookieConsent()) return;
     initAdPixels(pixels);
     const list = asPixelList(pixels);
@@ -303,6 +327,7 @@ export function trackPurchase(
  *  Só dispara com aceite de cookies (initAdPixels é a trava). */
 export function trackLead(pixels: AdPixels | AdPixels[]): void {
   try {
+    if (isAdminDevice()) { recordFunnelMetric("Lead"); return; }
     if (!hasCookieConsent()) return;
     initAdPixels(pixels);
     const list = asPixelList(pixels);
@@ -373,6 +398,7 @@ export function trackFunnelEvent(
   },
 ): void {
   try {
+    if (isAdminDevice()) { recordFunnelMetric(event, opts.contentId, opts.contentName ?? "", opts.valueCentsBRL, opts.currency); return; }
     if (!hasCookieConsent()) return;
     initAdPixels(pixels);
     const list = asPixelList(pixels);

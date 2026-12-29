@@ -3225,6 +3225,7 @@ function SignupsPanel({ pin }: { pin: string }) {
 function DashboardPanel({ pin, onNavigate }: { pin: string; onNavigate: (tab: AdminTab) => void }) {
   const { locale } = useLocale();
   const [preset, setPreset] = useState<"hoje" | "ontem" | "7d" | "30d" | "mes" | "tudo" | "custom">("30d");
+  const [funnelSource, setFunnelSource] = useState("anuncio");
   const [customFrom, setCustomFrom] = useState(dayStr(6));
   const [customTo, setCustomTo] = useState(dayStr(0));
   const monthStart = (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`; })();
@@ -3366,27 +3367,47 @@ function DashboardPanel({ pin, onNavigate }: { pin: string; onNavigate: (tab: Ad
       {m && (
         <section className={sectionCls}>
           <h2 className={h2Cls}>Funil / Meta Pixel na loja</h2>
-          <p className="mt-1 text-sm text-[var(--dim)]">PageView, ViewContent, AddToCart, InitiateCheckout, Purchase e Lead contados na própria VF Shop, no período escolhido acima. Começou a contar nesta versão; eventos antigos da Meta não entram retroativamente aqui.</p>
-          <div className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-3">
-            {m.funnel.map((x) => (
-              <div key={x.event} className="rounded-xl bg-[var(--space-surface-alt)] p-4 text-center">
-                <p className="font-display text-2xl font-black">{x.count}</p>
-                <p className="mt-1 text-xs font-bold text-[var(--dim)]">{x.label}</p>
-                {x.valueCents > 0 && <p className="mt-1 text-xs font-semibold">{fmtBRL(x.valueCents)}</p>}
-              </div>
-            ))}
-          </div>
-          <h3 className="font-display mt-5 font-extrabold">Funil por produto</h3>
-          {m.funnelProducts.length === 0 ? <p className="mt-2 text-sm text-[var(--dim)]">Nenhum produto com evento do funil neste período ainda.</p> : (
-            <ul className="mt-2 divide-y divide-[var(--border)]">
-              {m.funnelProducts.map((x) => (
-                <li key={x.contentId} className="py-2.5">
-                  <p className="font-semibold">{x.contentName}</p>
-                  <p className="mt-0.5 text-xs text-[var(--dim)]">Visto {x.viewContent} · Sacola/Comprar {x.addToCart} · Checkout {x.initiateCheckout} · Compra {x.purchase}</p>
-                </li>
-              ))}
-            </ul>
-          )}
+          <p className="mt-1 text-sm text-[var(--dim)]">Separado por origem, no período escolhido acima. <strong>Somente anúncio</strong> é quem veio com UTM ou fbclid. Orgânico/direto, Admin/teste e eventos antigos sem origem ficam fora desse número.</p>
+          {(() => {
+            const groups = m.funnelSources?.length ? m.funnelSources : [{ sourceType: "anuncio", label: "Somente anúncio", detail: "", funnel: m.funnel, funnelProducts: m.funnelProducts, campaigns: [] }];
+            const selected = groups.find((g) => g.sourceType === funnelSource) ?? groups[0]!;
+            return (
+              <>
+                <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Origem do funil">
+                  {groups.map((g) => (
+                    <button key={g.sourceType} type="button" aria-pressed={selected.sourceType === g.sourceType} onClick={() => setFunnelSource(g.sourceType)}
+                      className={`min-h-11 rounded-full border-2 px-3.5 font-display text-sm font-bold ${selected.sourceType === g.sourceType ? "border-[var(--accent)] bg-[var(--accent)] text-white" : "border-[var(--border)] text-[var(--dim)]"}`}>
+                      {g.label}
+                    </button>
+                  ))}
+                </div>
+                <p className="mt-2 text-sm font-semibold">{selected.detail}</p>
+                {selected.campaigns.length > 0 && (
+                  <p className="mt-1 text-xs text-[var(--dim)]">Origem registrada: {selected.campaigns.map((c) => `${c.label} (${c.count})`).join(" · ")}</p>
+                )}
+                <div className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-3">
+                  {selected.funnel.map((x) => (
+                    <div key={x.event} className="rounded-xl bg-[var(--space-surface-alt)] p-4 text-center">
+                      <p className="font-display text-2xl font-black">{x.count}</p>
+                      <p className="mt-1 text-xs font-bold text-[var(--dim)]">{x.label}</p>
+                      {x.valueCents > 0 && <p className="mt-1 text-xs font-semibold">{fmtBRL(x.valueCents)}</p>}
+                    </div>
+                  ))}
+                </div>
+                <h3 className="font-display mt-5 font-extrabold">Funil por produto — {selected.label}</h3>
+                {selected.funnelProducts.length === 0 ? <p className="mt-2 text-sm text-[var(--dim)]">Nenhum produto com evento nesta origem e neste período ainda.</p> : (
+                  <ul className="mt-2 divide-y divide-[var(--border)]">
+                    {selected.funnelProducts.map((x) => (
+                      <li key={x.contentId} className="py-2.5">
+                        <p className="font-semibold">{x.contentName}</p>
+                        <p className="mt-0.5 text-xs text-[var(--dim)]">Visto {x.viewContent} · Sacola/Comprar {x.addToCart} · Checkout {x.initiateCheckout} · Compra {x.purchase}</p>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </>
+            );
+          })()}
         </section>
       )}
 
@@ -6111,6 +6132,7 @@ export function AdminPage() {
     mutationFn: (p: string) => api.adminLogin({ pin: p }),
     onSuccess: (_r, p) => {
       sessionStorage.setItem("vf-admin-pin", p);
+      try { localStorage.setItem("vf-admin-device", "1"); } catch {}
       setPin(p);
       setLoginError("");
     },

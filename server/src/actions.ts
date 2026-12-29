@@ -16528,16 +16528,34 @@ export const Actions = {
       contentName: z.string().max(200).default(""),
       valueCents: z.number().int().min(0).max(100000000).default(0),
       currency: z.string().max(10).default("BRL"),
+      isAdmin: z.boolean().default(false),
+      utmSource: z.string().max(200).default(""),
+      utmMedium: z.string().max(200).default(""),
+      utmCampaign: z.string().max(200).default(""),
+      utmContent: z.string().max(200).default(""),
+      hasClickId: z.boolean().default(false),
+      referrerHost: z.string().max(200).default(""),
+      landingPage: z.string().max(300).default(""),
     }),
     response: z.object({ ok: z.literal(true) }),
     handler: async (ctx, args): Promise<{ ok: true }> => {
       const db = ctx.db<typeof schema>();
+      const hasUtm = !!(args.utmSource.trim() || args.utmMedium.trim() || args.utmCampaign.trim() || args.utmContent.trim());
+      const sourceType = args.isAdmin ? "admin" : (args.hasClickId || hasUtm) ? "anuncio" : "organico";
       await db.insert(schema.funnelEvents).values({
         event: args.event,
         contentId: args.contentId.trim(),
         contentName: args.contentName.trim(),
         valueCents: args.valueCents,
         currency: args.currency.trim() || "BRL",
+        sourceType,
+        utmSource: args.utmSource.trim(),
+        utmMedium: args.utmMedium.trim(),
+        utmCampaign: args.utmCampaign.trim(),
+        utmContent: args.utmContent.trim(),
+        hasClickId: args.hasClickId ? 1 : 0,
+        referrerHost: args.referrerHost.trim(),
+        landingPage: args.landingPage.trim(),
       });
       return { ok: true as const };
     },
@@ -16623,6 +16641,12 @@ export const Actions = {
         visitSources: z.array(z.object({ label: z.string(), sessions: z.number() })),
         funnel: z.array(z.object({ event: z.string(), label: z.string(), count: z.number(), valueCents: z.number() })),
         funnelProducts: z.array(z.object({ contentId: z.string(), contentName: z.string(), viewContent: z.number(), addToCart: z.number(), initiateCheckout: z.number(), purchase: z.number() })),
+        funnelSources: z.array(z.object({
+          sourceType: z.string(), label: z.string(), detail: z.string(),
+          funnel: z.array(z.object({ event: z.string(), label: z.string(), count: z.number(), valueCents: z.number() })),
+          funnelProducts: z.array(z.object({ contentId: z.string(), contentName: z.string(), viewContent: z.number(), addToCart: z.number(), initiateCheckout: z.number(), purchase: z.number() })),
+          campaigns: z.array(z.object({ label: z.string(), count: z.number() })),
+        })),
         config: z.object({
           mpConfigured: z.boolean(),
           mpTokenKind: z.enum(["none", "test", "access", "public_key", "unknown"]),
@@ -16771,22 +16795,42 @@ export const Actions = {
         return true;
       });
       const funnelLabels: Record<string,string> = { PageView:"PageView — páginas vistas", ViewContent:"ViewContent — produto visto", AddToCart:"AddToCart — sacola / Comprar Agora", InitiateCheckout:"InitiateCheckout — checkout iniciado", Purchase:"Purchase — compra paga", Lead:"Lead — cadastro" };
-      const funnel = Object.keys(funnelLabels).map((event) => {
-        const list = funnelRows.filter((x) => x.event === event);
-        return { event, label: funnelLabels[event], count: list.length, valueCents: list.reduce((a,x)=>a+x.valueCents,0) };
+      const buildFunnel = (rowsIn: typeof funnelRows) => Object.keys(funnelLabels).map((event) => {
+        const list = rowsIn.filter((x) => x.event === event);
+        return { event, label: funnelLabels[event] ?? event, count: list.length, valueCents: list.reduce((a,x)=>a+x.valueCents,0) };
       });
-      const funnelProdMap = new Map<string, {contentId:string;contentName:string;viewContent:number;addToCart:number;initiateCheckout:number;purchase:number}>();
-      for (const x of funnelRows) {
-        if (!x.contentId) continue;
-        const cur = funnelProdMap.get(x.contentId) ?? { contentId:x.contentId, contentName:x.contentName || x.contentId, viewContent:0, addToCart:0, initiateCheckout:0, purchase:0 };
-        if (x.contentName) cur.contentName = x.contentName;
-        if (x.event === "ViewContent") cur.viewContent++;
-        if (x.event === "AddToCart") cur.addToCart++;
-        if (x.event === "InitiateCheckout") cur.initiateCheckout++;
-        if (x.event === "Purchase") cur.purchase++;
-        funnelProdMap.set(x.contentId, cur);
-      }
-      const funnelProducts = [...funnelProdMap.values()].sort((a,b)=>(b.initiateCheckout+b.addToCart+b.viewContent)-(a.initiateCheckout+a.addToCart+a.viewContent)).slice(0,12);
+      const buildFunnelProducts = (rowsIn: typeof funnelRows) => {
+        const map = new Map<string, {contentId:string;contentName:string;viewContent:number;addToCart:number;initiateCheckout:number;purchase:number}>();
+        for (const x of rowsIn) {
+          if (!x.contentId || x.event === "PageView" || x.event === "Lead") continue;
+          const cur = map.get(x.contentId) ?? { contentId:x.contentId, contentName:x.contentName || x.contentId, viewContent:0, addToCart:0, initiateCheckout:0, purchase:0 };
+          if (x.contentName) cur.contentName = x.contentName;
+          if (x.event === "ViewContent") cur.viewContent++;
+          if (x.event === "AddToCart") cur.addToCart++;
+          if (x.event === "InitiateCheckout") cur.initiateCheckout++;
+          if (x.event === "Purchase") cur.purchase++;
+          map.set(x.contentId, cur);
+        }
+        return [...map.values()].sort((a,b)=>(b.initiateCheckout+b.addToCart+b.viewContent)-(a.initiateCheckout+a.addToCart+a.viewContent)).slice(0,12);
+      };
+      const funnelSourceDefs = [
+        { sourceType: "anuncio", label: "Somente anúncio", detail: "Quem veio com UTM ou fbclid do anúncio. É este número que vale para a campanha." },
+        { sourceType: "organico", label: "Orgânico / direto", detail: "Quem entrou sem UTM e sem fbclid: não veio do anúncio." },
+        { sourceType: "admin", label: "Admin / teste", detail: "Você navegando ou testando neste aparelho depois de entrar no Admin. Não mistura com cliente." },
+        { sourceType: "sem_origem", label: "Sem origem antiga", detail: "Eventos de antes desta separação: não dá para saber se eram anúncio, orgânico ou teste." },
+      ];
+      const funnelSources = funnelSourceDefs.map((def) => {
+        const rowsIn = funnelRows.filter((x) => (x.sourceType || "sem_origem") === def.sourceType);
+        const campMap = new Map<string, number>();
+        for (const x of rowsIn) {
+          const label = [x.utmSource, x.utmMedium, x.utmCampaign, x.utmContent].filter(Boolean).join(" · ") || (x.hasClickId ? "fbclid sem UTM" : x.referrerHost || "");
+          if (label) campMap.set(label, (campMap.get(label) ?? 0) + 1);
+        }
+        return { ...def, funnel: buildFunnel(rowsIn), funnelProducts: buildFunnelProducts(rowsIn), campaigns: [...campMap.entries()].map(([label,count])=>({label,count})).sort((a,b)=>b.count-a.count).slice(0,8) };
+      });
+      const adFunnelRows = funnelRows.filter((x) => x.sourceType === "anuncio");
+      const funnel = buildFunnel(adFunnelRows);
+      const funnelProducts = buildFunnelProducts(adFunnelRows);
       const sourceLabel = (o: OrderRow): { label: string; detail: string } => {
         if (o.affiliateCode) return { label: `Afiliado ${affByCode.get(o.affiliateCode)?.name ?? o.affiliateCode}`, detail: o.affiliateCode };
         if (o.utmSource || o.utmCampaign) return { label: o.utmSource || "Campanha", detail: [o.utmMedium, o.utmCampaign, o.utmContent].filter(Boolean).join(" · ") };
@@ -16908,6 +16952,7 @@ export const Actions = {
           cities: [...cityMap.values()].sort((a, b) => b.ordersCount - a.ordersCount).slice(0, 12),
           funnel,
           funnelProducts,
+          funnelSources,
           visitSources: [...visitSrcMap.entries()].map(([label, sessions]) => ({ label, sessions })).sort((a, b) => b.sessions - a.sessions).slice(0, 12),
           config: {
             mpConfigured: s.mpAccessToken.trim().length > 0,

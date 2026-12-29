@@ -638,5 +638,13 @@ export const funnelEvents = pgTable("funnel_events", {
   contentName: text("content_name").notNull().default(""),
   valueCents: integer("value_cents").notNull().default(0),
   currency: text("currency").notNull().default("BRL"),
+  sourceType: text("source_type").notNull().default(""),
+  utmSource: text("utm_source").notNull().default(""),
+  utmMedium: text("utm_medium").notNull().default(""),
+  utmCampaign: text("utm_campaign").notNull().default(""),
+  utmContent: text("utm_content").notNull().default(""),
+  hasClickId: integer("has_click_id").notNull().default(0),
+  referrerHost: text("referrer_host").notNull().default(""),
+  landingPage: text("landing_page").notNull().default(""),
   createdAt: timestamp("created_at", { mode: "date", withTimezone: true }).notNull().defaultNow(),
 });

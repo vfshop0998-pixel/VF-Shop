@@ -1,6 +1,53 @@
 // GERADO por scripts/gen-fields.ts — não edite à mão.
 // Atributos de formulário derivados dos schemas Zod de server/src/actions.ts.
 export const FIELDS = {
+  "submitProductReview": {
+    "slug": {
+      "name": "slug",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 80
+    },
+    "name": {
+      "name": "name",
+      "minLength": 2,
+      "required": true,
+      "maxLength": 60
+    },
+    "rating": {
+      "name": "rating",
+      "type": "number",
+      "step": 1,
+      "required": true,
+      "min": 1,
+      "max": 5
+    },
+    "body": {
+      "name": "body",
+      "minLength": 5,
+      "required": true,
+      "maxLength": 1000
+    }
+  },
+  "listPendingProductReviews": {
+    "pin": {
+      "name": "pin",
+      "maxLength": 40
+    }
+  },
+  "moderateProductReview": {
+    "pin": {
+      "name": "pin",
+      "maxLength": 40
+    },
+    "id": {
+      "name": "id",
+      "maxLength": 80
+    },
+    "approve": {
+      "name": "approve"
+    }
+  },
   "getStore": {
     "refCode": {
       "name": "refCode",
@@ -2798,6 +2845,60 @@ export const FIELDS = {
     "referrer": {
       "name": "referrer",
       "maxLength": 500
+    },
+    "landingPage": {
+      "name": "landingPage",
+      "maxLength": 300
+    }
+  },
+  "trackFunnelMetric": {
+    "event": {
+      "name": "event"
+    },
+    "contentId": {
+      "name": "contentId",
+      "maxLength": 200
+    },
+    "contentName": {
+      "name": "contentName",
+      "maxLength": 200
+    },
+    "valueCents": {
+      "name": "valueCents",
+      "type": "number",
+      "step": 1,
+      "min": 0,
+      "max": 100000000
+    },
+    "currency": {
+      "name": "currency",
+      "maxLength": 10
+    },
+    "isAdmin": {
+      "name": "isAdmin"
+    },
+    "utmSource": {
+      "name": "utmSource",
+      "maxLength": 200
+    },
+    "utmMedium": {
+      "name": "utmMedium",
+      "maxLength": 200
+    },
+    "utmCampaign": {
+      "name": "utmCampaign",
+      "maxLength": 200
+    },
+    "utmContent": {
+      "name": "utmContent",
+      "maxLength": 200
+    },
+    "hasClickId": {
+      "name": "hasClickId"
+    },
+    "referrerHost": {
+      "name": "referrerHost",
+      "maxLength": 200
     },
     "landingPage": {
       "name": "landingPage",
