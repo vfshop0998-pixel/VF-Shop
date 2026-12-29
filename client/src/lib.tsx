@@ -367,6 +367,11 @@ export function resolveMedia(content: string): string {
   if (content.startsWith("asset:")) {
     return ASSETS[content.slice(6)] ?? heroImg;
   }
+  // Fotos das avaliações do depilador ganharam nitidez em 2026-12-29;
+  // a versão na URL evita o celular mostrar a cópia antiga do cache.
+  if (content.startsWith("/depilador-avaliacao/") && !content.includes("?")) {
+    return `${content}?v=qualidade-29-12`;
+  }
   return content;
 }
 
