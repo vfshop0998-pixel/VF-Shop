@@ -10511,6 +10511,89 @@ async function ensureBulkProductsSeeded(ctx: Ctx): Promise<void> {
         }).where(eq(schema.catalogProducts.slug, p.slug));
       }
     }
+    // Versao 31 (2026-12-29): imagem de especificacoes do depilador
+    // passa a ser a terceira do carrossel (video principal primeiro,
+    // ela e a segunda foto) e a pagina passa a dizer o que
+    // acompanha o produto: cabo de carregamento e as quatro
+    // cabecas inclusas, a pedido do dono. Preco, video e
+    // avaliacoes ficam como estao.
+    if (prevVersion >= 1 && prevVersion < 31) {
+      const p = DEPILADOR_4EM1_UPDATE_2026_12_27;
+      if (existingSlugs.has(p.slug)) {
+        const specs = [
+          "Tipo de aparelho: conjunto de depilador elétrico feminino 4 em 1",
+          "Cabeças intercambiáveis: 4 cabeças para corpo, rosto, nariz e sobrancelhas",
+          "Áreas de uso: rosto, nariz, pernas, axilas e sobrancelhas",
+          "Alimentação do aparelho: bateria recarregável de 500mAh",
+          "Carregamento do aparelho: via cabo USB",
+          "Uso seco e molhado: pele seca ou úmida, sem mergulhar o aparelho",
+          "Cor do aparelho: branco com detalhes rosé",
+          "Formato do aparelho: portátil, para bolsa e viagem",
+          "O que acompanha: aparelho depilador 4 em 1",
+          "O que acompanha: cabo de carregamento USB incluso",
+          "O que acompanha: as quatro cabeças inclusas (corpo, rosto, nariz e sobrancelhas)",
+        ];
+        const specsEn = [
+          "Device type: 4-in-1 rechargeable women's electric shaver set",
+          "Interchangeable heads: 4 heads for body, face, nose and eyebrows",
+          "Areas of use: face, nose, legs, underarms and eyebrows",
+          "Device power: 500mAh rechargeable battery",
+          "Device charging: via USB cable",
+          "Dry and wet use: dry or damp skin, without submerging the device",
+          "Device colour: white with rose-gold details",
+          "Device format: portable, for bag and travel",
+          "What's included: 4-in-1 electric shaver device",
+          "What's included: USB charging cable included",
+          "What's included: all four heads included (body, face, nose and eyebrows)",
+        ];
+        const blocks = [
+          { type: "heading", content: "Depilador elétrico 4 em 1" },
+          { type: "text", content: "Um só aparelho para cuidar de várias áreas do corpo, sem trocar de equipamento e sem fio atrapalhando. É recarregável e portátil: cabe na bolsa, funciona no uso seco e também no molhado, e serve para rosto, nariz, pernas, axilas e sobrancelhas. É só trocar a cabeça, ligar e usar." },
+          { type: "image", content: "/depilador-4em1.gif" },
+          { type: "image", content: p.photos[0] },
+          { type: "heading", content: "Por que você vai gostar" },
+          { type: "text", content: "• 4 em 1: um aparelho para rosto, nariz, pernas, axilas e sobrancelhas" },
+          { type: "text", content: "• Recarregável via USB, sem gastar com pilha" },
+          { type: "text", content: "• Seco e molhado: use fora do banho ou com a pele úmida, sem mergulhar o aparelho" },
+          { type: "text", content: "• Portátil: pequeno e leve para levar na bolsa ou na viagem" },
+          { type: "image", content: p.photos[2] },
+          { type: "image", content: p.photos[3] },
+          { type: "heading", content: "Especificações" },
+          { type: "text", content: "Quatro cabeças intercambiáveis para corpo, rosto, nariz e sobrancelhas. Cor branco com detalhes rosé. Uso em pele seca ou úmida, sem mergulhar o aparelho. Carregamento via USB." },
+          { type: "image", content: p.photos[1] },
+          { type: "image", content: p.photos[4] },
+          { type: "heading", content: "O que acompanha o produto" },
+          { type: "text", content: "• 1 aparelho depilador elétrico 4 em 1" },
+          { type: "text", content: "• Cabo de carregamento USB incluso" },
+          { type: "text", content: "• As quatro cabeças inclusas: corpo, rosto, nariz e sobrancelhas" },
+          { type: "image", content: p.photos[5] },
+          { type: "heading", content: "Como usar" },
+          { type: "text", content: "1. Escolha a cabeça adequada para a área. 2. Ligue e deslize suavemente sobre a pele, sem forçar. 3. Depois do uso, desligue, limpe a cabeça e guarde em local seco. 4. Quando a bateria acabar, recarregue com o cabo de carregamento USB incluso e use de novo." },
+        ];
+        const blocksEn = [
+          { type: "heading", content: "4-in-1 electric shaver" },
+          { type: "text", content: "One device for several areas, rechargeable and portable for face, nose, legs, underarms and eyebrows. Switch the head, turn it on and use it." },
+          { type: "image", content: "/depilador-4em1.gif" },
+          { type: "heading", content: "Why you will like it" },
+          { type: "text", content: "• 4 in 1 for face, nose, legs, underarms and eyebrows" },
+          { type: "text", content: "• Rechargeable 500mAh battery via USB" },
+          { type: "text", content: "• Dry or wet use, without submerging the device" },
+          { type: "text", content: "• Portable for bag and travel" },
+          { type: "heading", content: "What's included" },
+          { type: "text", content: "• 1 x 4-in-1 electric shaver device" },
+          { type: "text", content: "• USB charging cable included" },
+          { type: "text", content: "• All four heads included: body, face, nose and eyebrows" },
+        ];
+        await db.update(schema.catalogProducts).set({
+          photos: JSON.stringify(p.photos),
+          descriptionImage: p.photos[0],
+          specs: JSON.stringify(bulkSpecItems(specs)),
+          specsEn: JSON.stringify(bulkSpecItems(specsEn)),
+          descriptionBlocks: JSON.stringify(blocks),
+          descriptionBlocksEn: JSON.stringify(blocksEn),
+        }).where(eq(schema.catalogProducts.slug, p.slug));
+      }
+    }
     let nextSort = existing.reduce((m, r) => Math.max(m, r.sortOrder), 0);
     const usdRate = s.usdRate > 0 ? s.usdRate : 5;
     for (const rawP of prevVersion >= 1 ? (prevVersion < 7 ? NEW_PRODUCTS_2026_12_26 : []) : [...BULK_PRODUCTS, ...NEW_PRODUCTS_2026_12_26]) {

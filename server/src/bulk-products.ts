@@ -31,15 +31,17 @@ export type BulkProduct = {
   videoUrl?: string;
   onlyVersion?: number;
 };
-export const BULK_CATALOG_VERSION = 30;
+export const BULK_CATALOG_VERSION = 31;
 export const DEPILADOR_4EM1_UPDATE_2026_12_27 = {
   slug: "conjunto-de-depilador-eletrico-feminino-recarregavel-4-em-1",
   photos: [
     "/depilador-midia/beleza-completa.webp?v=detalhada-29-12",
+    // Terceira do carrossel (o video principal e o primeiro item,
+    // esta e a segunda foto), pedido do dono em 2026-12-29.
+    "/depilador-midia/especificacoes.webp?v=detalhada-29-12",
     "/depilador-midia/conheca-detalhe.webp?v=detalhada-29-12",
     "/depilador-midia/lamina-precisao.webp?v=detalhada-29-12",
     "/depilador-midia/quatro-areas.webp?v=detalhada-29-12",
-    "/depilador-midia/especificacoes.webp?v=detalhada-29-12",
     "/depilador-midia/cabecas-uso.webp?v=detalhada-29-12",
     "https://lojamorela.com/cdn/shop/files/depilador-multifuncional-4-em-1-beneficios-loja-morela.webp?v=1774988240&width=1500",
     "https://lojamorela.com/cdn/shop/files/tecnologia-laminas-depilacao-corpo-loja-morela.webp?v=1774988309&width=1500",
