@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   BadgeCheck,
@@ -77,6 +77,111 @@ const APPMAX_TEST_SLUG = "produto-de-teste-interno-appmax-pix-5";
 const DEPILADOR_SLUG = "conjunto-de-depilador-eletrico-feminino-recarregavel-4-em-1";
 
 /**
+ * Carrossel horizontal de cartões (29/12/2026, pedido do dono):
+ * desliza com o dedo, um cartão grande por vez com o próximo
+ * espiando na lateral, bolinhas de posição e setinhas discretas.
+ * A rolagem vertical da página continua livre.
+ */
+function SwipeCarousel({
+  label,
+  children,
+  index,
+  onIndexChange,
+}: {
+  label: string;
+  children: ReactNode[];
+  index?: number;
+  onIndexChange?: (index: number) => void;
+}) {
+  const trackRef = useRef<HTMLDivElement>(null);
+  const [internalIndex, setInternalIndex] = useState(0);
+  const active = index ?? internalIndex;
+
+  const setActive = (next: number) => {
+    const clamped = Math.max(0, Math.min(children.length - 1, next));
+    if (index === undefined) setInternalIndex(clamped);
+    onIndexChange?.(clamped);
+  };
+
+  const goTo = (next: number) => {
+    const track = trackRef.current;
+    const clamped = Math.max(0, Math.min(children.length - 1, next));
+    const card = track?.children[clamped] as HTMLElement | undefined;
+    if (track && card) {
+      track.scrollTo({ left: card.offsetLeft - 16, behavior: "smooth" });
+    }
+    setActive(clamped);
+  };
+
+  useEffect(() => {
+    const track = trackRef.current;
+    const card = track?.children[active] as HTMLElement | undefined;
+    if (!track || !card) return;
+    const target = card.offsetLeft - 16;
+    if (Math.abs(track.scrollLeft - target) > 24) {
+      track.scrollTo({ left: target, behavior: "smooth" });
+    }
+  }, [active]);
+
+  const onScroll = () => {
+    const track = trackRef.current;
+    if (!track) return;
+    let nearest = 0;
+    let nearestDistance = Number.POSITIVE_INFINITY;
+    Array.from(track.children).forEach((child, i) => {
+      const distance = Math.abs((child as HTMLElement).offsetLeft - 16 - track.scrollLeft);
+      if (distance < nearestDistance) {
+        nearestDistance = distance;
+        nearest = i;
+      }
+    });
+    if (nearest !== active) setActive(nearest);
+  };
+
+  return (
+    <div>
+      <div
+        ref={trackRef}
+        role="region"
+        aria-label={label}
+        onScroll={onScroll}
+        className="-mx-4 mt-3 flex snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain px-4 pb-2 [scrollbar-width:none] [touch-action:pan-x_pan-y] [&::-webkit-scrollbar]:hidden"
+      >
+        {children}
+      </div>
+      <div className="mt-1 flex items-center justify-center gap-2">
+        <button
+          type="button"
+          aria-label="Anterior"
+          onClick={() => goTo(active - 1)}
+          disabled={active === 0}
+          className="flex h-9 w-9 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)] disabled:opacity-35"
+        >
+          <ChevronLeft size={18} />
+        </button>
+        <div className="flex items-center gap-1.5" aria-hidden="true">
+          {children.map((_, i) => (
+            <span
+              key={i}
+              className={`h-2 rounded-full transition-all ${i === active ? "w-6 bg-[#f5821f]" : "w-2 bg-[var(--border)]"}`}
+            />
+          ))}
+        </div>
+        <button
+          type="button"
+          aria-label="Próximo"
+          onClick={() => goTo(active + 1)}
+          disabled={active === children.length - 1}
+          className="flex h-9 w-9 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)] disabled:opacity-35"
+        >
+          <ChevronRight size={18} />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/**
  * Experiência premium do depilador (27/12/2026): benefícios, passo
  * a passo e dúvidas em acordeão. O explorador das 4 cabeças saiu em
  * 28/12/2026 a pedido do dono (imagens não batiam e qualidade fraca).
@@ -111,17 +216,17 @@ function DepiladorPremium() {
     <section aria-label="Conheça o depilador 4 em 1" className="vf-premium mx-auto mt-8 max-w-3xl px-4">
       <div id="depilador-beneficios" className="scroll-mt-6">
         <h3 className="font-display text-xl font-extrabold">Por que ele vende tanto</h3>
-        <div className="mt-3 grid grid-cols-2 gap-3">
+        <SwipeCarousel label="Por que ele vende tanto">
           {benefits.map((b) => (
-            <div key={b.title} className="rounded-2xl bg-[var(--surface)] p-4 shadow-sm">
-              <span className="flex h-10 w-10 items-center justify-center rounded-full bg-orange-100 text-[#f5821f]">
-                <b.icon size={20} />
+            <div key={b.title} className="w-[82%] max-w-[340px] shrink-0 snap-start rounded-2xl bg-[var(--surface)] p-5 shadow-sm">
+              <span className="flex h-12 w-12 items-center justify-center rounded-full bg-orange-100 text-[#f5821f]">
+                <b.icon size={24} />
               </span>
-              <p className="font-display mt-2 font-extrabold leading-tight">{b.title}</p>
-              <p className="mt-1 text-sm leading-snug text-[var(--dim)]">{b.text}</p>
+              <p className="font-display mt-3 text-lg font-extrabold leading-tight">{b.title}</p>
+              <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">{b.text}</p>
             </div>
           ))}
-        </div>
+        </SwipeCarousel>
       </div>
 
       <div id="depilador-como-usar" className="mt-6 scroll-mt-6 rounded-[24px] bg-[var(--surface)] p-5 shadow-sm">
@@ -137,9 +242,16 @@ function DepiladorPremium() {
             style={{ width: `${((step + 1) / steps.length) * 100}%` }}
           />
         </div>
-        <p key={step} className="vf-premium-in mt-4 min-h-12 text-base font-semibold leading-relaxed">
-          {steps[step]}
-        </p>
+        <SwipeCarousel label="Como usar, passo a passo" index={step} onIndexChange={setStep}>
+          {steps.map((text, i) => (
+            <div key={text} className="w-[86%] max-w-[360px] shrink-0 snap-start rounded-2xl bg-[var(--space-surface-alt)] p-5">
+              <p className="text-xs font-black uppercase tracking-wide text-[var(--accent)]">
+                Passo {i + 1}
+              </p>
+              <p className="mt-2 min-h-12 text-base font-semibold leading-relaxed">{text}</p>
+            </div>
+          ))}
+        </SwipeCarousel>
         <div className="mt-3 flex gap-2">
           <button
             type="button"
@@ -1154,19 +1266,29 @@ export function ProductPage({
 
             {/* Selos de confiança, iguais aos da escova */}
             <section className="mx-auto mt-10 max-w-3xl px-4" aria-label={tr("checkout.trustAria")}>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                {[
+              {(() => {
+                const trustCards = [
                   { icon: ShieldCheck, title: tr("store.trust1Title"), text: isIntl ? tr("store.trust1TextIntl") : tr("store.trust1Text", { gateway: settings.brGateway === "appmax" ? "Appmax" : settings.brGateway === "pagarme" ? "Pagar.me" : "Mercado Pago" }) },
                   { icon: Timer, title: tr("store.trust2Title"), text: tr("store.trust2Text") },
                   { icon: Truck, title: tr("store.trust3Title"), text: tr("store.trust3Text") },
-                ].map((c) => (
-                  <div key={c.title} className="rounded-2xl bg-[var(--surface)] p-4 text-center shadow-sm">
+                ];
+                const card = (c: (typeof trustCards)[number], carousel: boolean) => (
+                  <div key={c.title} className={`${carousel ? "w-[82%] max-w-[340px] shrink-0 snap-start p-5" : "p-4"} rounded-2xl bg-[var(--surface)] text-center shadow-sm`}>
                     <c.icon size={26} className="mx-auto text-[var(--accent)]" />
                     <p className="font-display mt-2 font-bold">{c.title}</p>
                     <p className="text-sm text-[var(--dim)]">{c.text}</p>
                   </div>
-                ))}
-              </div>
+                );
+                return isDepiladorBr ? (
+                  <SwipeCarousel label={tr("checkout.trustAria")}>
+                    {trustCards.map((c) => card(c, true))}
+                  </SwipeCarousel>
+                ) : (
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    {trustCards.map((c) => card(c, false))}
+                  </div>
+                );
+              })()}
             </section>
           </>
         )}
