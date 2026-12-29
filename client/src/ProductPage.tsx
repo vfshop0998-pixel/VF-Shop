@@ -340,7 +340,14 @@ export function ProductPage({
     return () => obs.disconnect();
   }, [product]);
 
-  const barVisible = (reachedBA || ioReachedBA) && !bagOpen && !!product;
+  // Depilador em campanha (29/12/2026): a barra de Comprar Agora
+  // fica visível desde a primeira tela no celular, para quem chega
+  // do anúncio não precisar rolar a página inteira para achar o
+  // botão. Nos demais produtos, continua aparecendo só ao rolar.
+  const barVisible =
+    (reachedBA || ioReachedBA || (slug === DEPILADOR_SLUG && locale === "pt")) &&
+    !bagOpen &&
+    !!product;
 
   // Gavetinha da sacola: fecha com Esc e trava a rolagem do fundo.
   useEffect(() => {
@@ -495,6 +502,10 @@ export function ProductPage({
     product?.market === "intl" ||
     (product?.market === "both" && isIntl) ||
     false;
+  // Ajuste de conversão do depilador (29/12/2026), só no Brasil:
+  // benefício e confiança perto do preço e vídeo se mexendo na
+  // primeira tela. Fora do Brasil, nada muda (sem R$/Pix/parcela).
+  const isDepiladorBr = slug === DEPILADOR_SLUG && locale === "pt" && !intl;
   // Preço próprio em dólar: no mercado internacional ele manda (em R$
   // pela taxa do Admin só para a formatação/conversão fechar no US$
   // exibido — o checkout cobra esse mesmo valor via PayPal).
@@ -632,7 +643,17 @@ export function ProductPage({
                 {/* Galeria num quadradinho menor e centralizado (máx.
                     540 px, 1:1), vídeo primeiro e miniaturas abaixo. */}
                 <div className="relative mx-auto w-full max-w-[540px] touch-pan-y select-none" {...gallerySwipe}>
-                  {variationPhoto ? (
+                  {/* Depilador: o vídeo de demonstração abre a página
+                      (produto funcionando na primeira tela); a foto da
+                      cor escolhida volta a aparecer quando a cliente
+                      toca numa cor. */}
+                  {variationPhoto &&
+                  !(
+                    isDepiladorBr &&
+                    photoIdx === 0 &&
+                    product?.videoUrl &&
+                    Object.keys(selectedVariation).length === 0
+                  ) ? (
                     <img
                       src={resolveMedia(variationPhoto)}
                       alt={dispTitle}
@@ -655,7 +676,10 @@ export function ProductPage({
                           src={resolveMedia(media[Math.min(photoIdx, media.length - 1)]!.src)}
                           controls
                           playsInline
-                          preload="metadata"
+                          autoPlay={isDepiladorBr && photoIdx === 0}
+                          muted={isDepiladorBr && photoIdx === 0}
+                          loop={isDepiladorBr && photoIdx === 0}
+                          preload={isDepiladorBr && photoIdx === 0 ? "auto" : "metadata"}
                           aria-label={tr("store.videoAria")}
                           className="aspect-square w-full bg-black object-contain md:rounded-t-2xl"
                         />
@@ -854,6 +878,33 @@ export function ProductPage({
                     </p>
                   )}
                 </div>
+
+                {/* Depilador: benefício prático e confiança logo
+                    abaixo do preço, sem promessa nova — só o que a
+                    página já afirma (4 cabeças, USB, frete grátis,
+                    compra protegida e avaliações reais). */}
+                {isDepiladorBr && unitPrice > 0 && (
+                  <div className="mt-3 rounded-2xl bg-emerald-50 px-4 py-3">
+                    <p className="font-display text-base font-extrabold leading-snug text-emerald-900">
+                      Pele lisinha sem lâmina e sem cera
+                    </p>
+                    <p className="mt-0.5 text-sm leading-snug text-emerald-900/80">
+                      4 cabeças em um aparelho só: corpo, rosto, sobrancelhas
+                      e nariz. Recarregável por USB.
+                    </p>
+                    <ul className="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[13px] font-semibold text-emerald-900">
+                      {avg > 0 && reviewsTotal > 0 && (
+                        <li>
+                          ★ {avg.toFixed(1).replace(".", ",")} · {reviewsTotal}{" "}
+                          avaliações reais
+                        </li>
+                      )}
+                      <li>Frete grátis para todo o Brasil</li>
+                      <li>Pix ou cartão em até 12x</li>
+                      <li>Compra protegida VF Shop</li>
+                    </ul>
+                  </div>
+                )}
 
                 {/* Entrega estimada automática, igual à da escova. */}
                 <DeliveryEstimate settings={settings} />
@@ -1128,7 +1179,7 @@ export function ProductPage({
 
       {/* Barra inferior móvel igual à da escova: sacolinha + Comprar Agora */}
       {product && unitPrice > 0 && barVisible && (
-        <div className="vf-slide-up fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border)] bg-[var(--surface)] px-3 pb-safe pt-2.5 shadow-[0_-4px_20px_rgba(0,0,0,0.12)]">
+        <div className={`vf-slide-up fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border)] bg-[var(--surface)] px-3 pb-safe pt-2.5 shadow-[0_-4px_20px_rgba(0,0,0,0.12)] ${isDepiladorBr ? "md:hidden" : ""}`}>
           <div className="mx-auto flex max-w-3xl items-center gap-2.5">
             <button
               type="button"
