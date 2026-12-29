@@ -10475,6 +10475,42 @@ async function ensureBulkProductsSeeded(ctx: Ctx): Promise<void> {
         }).where(eq(schema.catalogProducts.slug, p.slug));
       }
     }
+    // Versao 30 (2026-12-29): video principal enviado pelo dono
+    // entra na pagina do depilador; fotos sem detalhe/descricao
+    // saem da galeria e entram as fotos detalhadas enviadas por
+    // ele (beleza completa, detalhe, lamina, areas, especificacoes
+    // e cabecas). Descricao passa a usar as fotos detalhadas.
+    // Preco, avaliacoes e videos das avaliacoes ficam.
+    if (prevVersion >= 1 && prevVersion < 30) {
+      const p = DEPILADOR_4EM1_UPDATE_2026_12_27;
+      if (existingSlugs.has(p.slug)) {
+        const blocks = [
+          { type: "heading", content: "Depilador elétrico 4 em 1" },
+          { type: "text", content: "Um só aparelho para cuidar de várias áreas do corpo, sem trocar de equipamento e sem fio atrapalhando. É recarregável e portátil: cabe na bolsa, funciona no uso seco e também no molhado, e serve para rosto, nariz, pernas, axilas e sobrancelhas. É só trocar a cabeça, ligar e usar." },
+          { type: "image", content: "/depilador-4em1.gif" },
+          { type: "image", content: p.photos[0] },
+          { type: "heading", content: "Por que você vai gostar" },
+          { type: "text", content: "• 4 em 1: um aparelho para rosto, nariz, pernas, axilas e sobrancelhas" },
+          { type: "text", content: "• Recarregável via USB, sem gastar com pilha" },
+          { type: "text", content: "• Seco e molhado: use fora do banho ou com a pele úmida, sem mergulhar o aparelho" },
+          { type: "text", content: "• Portátil: pequeno e leve para levar na bolsa ou na viagem" },
+          { type: "image", content: p.photos[1] },
+          { type: "image", content: p.photos[2] },
+          { type: "heading", content: "Especificações" },
+          { type: "text", content: "Quatro cabeças intercambiáveis para corpo, rosto, nariz e sobrancelhas. Cor branco com detalhes rosé. Uso em pele seca ou úmida, sem mergulhar o aparelho. Carregamento via USB." },
+          { type: "image", content: p.photos[3] },
+          { type: "image", content: p.photos[4] },
+          { type: "heading", content: "Como usar" },
+          { type: "text", content: "1. Escolha a cabeça adequada para a área. 2. Ligue e deslize suavemente sobre a pele, sem forçar. 3. Depois do uso, desligue, limpe a cabeça e guarde em local seco. 4. Quando a bateria acabar, recarregue via USB e use de novo." },
+        ];
+        await db.update(schema.catalogProducts).set({
+          photos: JSON.stringify(p.photos),
+          descriptionImage: p.photos[0],
+          videoUrl: p.videoUrl,
+          descriptionBlocks: JSON.stringify(blocks),
+        }).where(eq(schema.catalogProducts.slug, p.slug));
+      }
+    }
     let nextSort = existing.reduce((m, r) => Math.max(m, r.sortOrder), 0);
     const usdRate = s.usdRate > 0 ? s.usdRate : 5;
     for (const rawP of prevVersion >= 1 ? (prevVersion < 7 ? NEW_PRODUCTS_2026_12_26 : []) : [...BULK_PRODUCTS, ...NEW_PRODUCTS_2026_12_26]) {

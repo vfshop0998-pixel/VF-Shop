@@ -53,6 +53,7 @@ import { DEPILADOR_VIDEO_LOTE1_VIDEO_2 } from "./depilador-lote1-video-2";
 import { DEPILADOR_VIDEO_ANTONELLA_VIDEO_0 } from "./depilador-antonella-video-0";
 import { DEPILADOR_VIDEO_ANTONELLA_VIDEO_1 } from "./depilador-antonella-video-1";
 import { EMAIL_LOGO_JPG_BASE64 } from "./email-logo";
+import { DEPILADOR_MIDIA_DETALHADA, DEPILADOR_VIDEO_PRINCIPAL } from "./depilador-midia-detalhada";
 import {
   appmaxWebhookRegistrationStatus,
   ensureAppmaxWebhookRegistration,
@@ -307,6 +308,33 @@ const server = createServer(async (req, res) => {
           "Content-Length": String(buf.length),
         });
         res.end(buf);
+        return;
+      }
+    }
+    if (req.method === "GET" && url.pathname.startsWith("/depilador-midia/")) {
+      const name = url.pathname.slice("/depilador-midia/".length);
+      if (name === "video-principal.mp4") {
+        const buf = Buffer.from(DEPILADOR_VIDEO_PRINCIPAL, "base64");
+        const range = req.headers.range;
+        const m = range ? /^bytes=(\d*)-(\d*)$/.exec(range) : null;
+        if (m && (m[1] || m[2])) {
+          const start = m[1] ? Number(m[1]) : Math.max(0, buf.length - Number(m[2]));
+          const end = m[1] && m[2] ? Math.min(buf.length - 1, Number(m[2])) : buf.length - 1;
+          if (start <= end && start < buf.length) {
+            res.writeHead(206, { "Content-Type": "video/mp4", "Cache-Control": "public, max-age=86400", "Accept-Ranges": "bytes", "Content-Range": `bytes ${start}-${end}/${buf.length}`, "Content-Length": String(end - start + 1) });
+            res.end(buf.subarray(start, end + 1));
+            return;
+          }
+        }
+        res.writeHead(200, { "Content-Type": "video/mp4", "Cache-Control": "public, max-age=86400", "Accept-Ranges": "bytes", "Content-Length": String(buf.length) });
+        res.end(buf);
+        return;
+      }
+      const key = name.replace(/\.webp$/, "");
+      const photo = DEPILADOR_MIDIA_DETALHADA[key];
+      if (photo) {
+        res.writeHead(200, { "Content-Type": "image/webp", "Cache-Control": "public, max-age=86400" });
+        res.end(Buffer.from(photo, "base64"));
         return;
       }
     }

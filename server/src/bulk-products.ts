@@ -31,26 +31,24 @@ export type BulkProduct = {
   videoUrl?: string;
   onlyVersion?: number;
 };
-export const BULK_CATALOG_VERSION = 29;
+export const BULK_CATALOG_VERSION = 30;
 export const DEPILADOR_4EM1_UPDATE_2026_12_27 = {
   slug: "conjunto-de-depilador-eletrico-feminino-recarregavel-4-em-1",
   photos: [
+    "/depilador-midia/beleza-completa.webp?v=detalhada-29-12",
+    "/depilador-midia/conheca-detalhe.webp?v=detalhada-29-12",
+    "/depilador-midia/lamina-precisao.webp?v=detalhada-29-12",
+    "/depilador-midia/quatro-areas.webp?v=detalhada-29-12",
+    "/depilador-midia/especificacoes.webp?v=detalhada-29-12",
+    "/depilador-midia/cabecas-uso.webp?v=detalhada-29-12",
     "https://lojamorela.com/cdn/shop/files/depilador-multifuncional-4-em-1-beneficios-loja-morela.webp?v=1774988240&width=1500",
     "https://lojamorela.com/cdn/shop/files/tecnologia-laminas-depilacao-corpo-loja-morela.webp?v=1774988309&width=1500",
     "https://lojamorela.com/cdn/shop/files/acessorios-depilador-feminino-completo-loja-morela.webp?v=1775067535&width=1500",
-    "https://lojamorela.com/cdn/shop/files/resultado-pele-lisa-depilador-morela-loja-morela.webp?v=1774988334&width=1500",
-    "https://dcdn-us.mitiendanube.com/stores/008/093/962/products/foto-presentacion-7f138ddb009b3d352417886496267042-1024-1024.webp",
-    "https://iliossupply.com.au/cdn/shop/files/ilios-lady-02-vanity.jpg?v=1793167021&width=1024",
-    "https://cdn.shopify.com/s/files/1/0962/9659/9857/files/aparador-pelos-feminino-4-em-1-swap-nuuva.webp?v=1789333241",
-    "https://mononashop.cl/cdn/shop/files/depiladora-recargable-4-en-1-para-mujer-estudio.jpg?v=1792355249&width=1024",
-    "https://media.falabella.com/falabellaPE/154864008_02/w=1500,h=1500,fit=cover",
-    "https://www.revivicare.com/cdn/shop/files/Kit_de_Depilacao_Elegante_no_Banheiro.png?v=1790862379&width=1024",
-    "https://ae-pic-a1.aliexpress-media.com/kf/Sa25d36f0ecbc4017847f9562d0f5ec91a.jpg",
-    "https://ae-pic-a1.aliexpress-media.com/kf/S1786c74012e84500aebde4f372bd78fea.jpg",
   ],
-  // Sem vídeo principal: o vídeo anterior citava outra marca e
-  // oferecia kit com caneta depiladora, que não faz parte da oferta.
-  videoUrl: "",
+  // Vídeo principal enviado pelo dono em 2026-12-29, conferido:
+  // mostra o depilador 4 em 1, sem marca de outra loja e sem kit
+  // com caneta. Fotos sem detalhe/descrição saíram da galeria.
+  videoUrl: "/depilador-midia/video-principal.mp4?v=detalhada-29-12",
   // Avaliações reais: 5 brasileiras dos prints enviados pelo dono em
   // 2026-12-28 (nome de usuário, data, 5 estrelas e foto da própria
   // avaliação; texto só até onde o print mostra, com reticências onde
