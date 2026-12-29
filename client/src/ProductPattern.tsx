@@ -125,7 +125,7 @@ export function SwipeCarousel({
 const REVIEW_TOPICS: { label: Record<string, string>; words: RegExp }[] = [
   {
     label: { pt: "Eficiência", en: "Effectiveness", es: "Eficacia" },
-    words: /efici[êe]ncia|removeu|retira|tira bem|funciona|resultado|pot[êe]ncia|potente|limpa bem|removes|works well|effective|quita bien|funciona bien/i,
+    words: /efici[êe]ncia|removeu|retira|tira bem|tira os pelos|remove os pelos|depila bem|funciona|resultado|pot[êe]ncia|potente|limpa bem|removes|works well|effective|quita bien|funciona bien/i,
   },
   {
     label: { pt: "Versatilidade", en: "Versatility", es: "Versatilidad" },
@@ -182,14 +182,21 @@ function reviewTopicExcerpts(reviews: Review[], locale: Locale): { label: string
   const usedBodies = new Set<string>();
   for (const topic of REVIEW_TOPICS) {
     if (topics.length >= 3) break;
+    // Entre as frases reais com o tema, prefere a mais completa sem
+    // virar textao: nem curtinha demais, nem longa demais.
+    let best: { body: string; text: string; score: number } | null = null;
     for (const r of pool) {
       const body = reviewBodyOf(r, locale);
       if (!body || usedBodies.has(body)) continue;
       const text = sentenceWith(body, topic.words);
       if (!text) continue;
-      topics.push({ label: topic.label[locale] ?? topic.label.pt ?? "", text });
-      usedBodies.add(body);
-      break;
+      const len = text.length;
+      const score = len < 25 ? len : len <= 110 ? 100 - Math.abs(70 - len) / 10 : 60 - (len - 110) / 10;
+      if (!best || score > best.score) best = { body, text, score };
+    }
+    if (best) {
+      topics.push({ label: topic.label[locale] ?? topic.label.pt ?? "", text: best.text });
+      usedBodies.add(best.body);
     }
   }
   // Poucas avaliações ou nenhum tema reconhecido: mostra só frases
