@@ -261,9 +261,9 @@ export function KitSelector({
   if (!shown.some((t) => t.percent > 0) || unitPriceCents <= 0) return null;
   const bestPercent = Math.max(...shown.map((t) => t.percent));
   return (
-    <div className="mt-4" role="group" aria-label={translate(locale, "store.qtyGroupAria")}>
+    <div className="mt-2" role="group" aria-label={translate(locale, "store.qtyGroupAria")}>
       <p className="text-sm font-semibold">{translate(locale, "store.tierTitle")}</p>
-      <div className="mt-2.5 grid grid-cols-3 items-stretch gap-2">
+      <div className="mt-1.5 grid grid-cols-3 items-stretch gap-2">
         {shown.map((t) => {
           const productTotal = Math.round(unitPriceCents * t.minQty * (1 - t.percent / 100));
           const total = productTotal + includedShippingCents;
@@ -282,7 +282,7 @@ export function KitSelector({
                 u: translate(locale, t.minQty === 1 ? "store.unit" : "store.units"),
                 p: t.percent,
               })}
-              className={`relative flex min-h-[118px] flex-col items-center justify-center rounded-2xl border-2 px-1.5 pb-2.5 pt-4 text-center transition ${
+              className={`relative flex min-h-[96px] flex-col items-center justify-center rounded-2xl border-2 px-1.5 pb-2 pt-3 text-center transition ${
                 selected
                   ? "border-[var(--accent)] bg-[var(--accent)]/10 shadow-sm"
                   : "border-[var(--border)] bg-[var(--surface,#fff)]"
@@ -966,12 +966,12 @@ export function OfferTopBar({ settings, sticky = true, intlFreeShipping = false 
  * foguinho, nome editável da oferta · essa oferta expira em e o mesmo
  * cronômetro da barra de cima (mesma fonte, sem contadores brigando).
  */
-export function OfferRedStrip({ settings, className = "mx-3 mb-3" }: { settings: Settings; className?: string }) {
+export function OfferRedStrip({ settings, className = "mx-3 mb-1.5" }: { settings: Settings; className?: string }) {
   const { t, locale } = useLocale();
   const countdown = useCountdown(settings);
   if (settings.offer?.showOfferBar === false) return null;
   return (
-    <div className={`${className} flex items-center gap-2 rounded-lg bg-[#b91c1c] px-3 py-1.5 text-white`}>
+    <div className={`${className} flex items-center gap-2 rounded-lg bg-[#b91c1c] px-3 py-1 text-white`}>
       <Flame size={17} className="vf-pulse shrink-0" />
       <p translate="no" className="notranslate font-display min-w-0 flex-1 text-[11px] font-black uppercase leading-tight tracking-wide sm:text-xs">
         {offerName(settings, locale)} · {t("store.offerExpiresIn")}
@@ -2120,7 +2120,7 @@ export function DeliveryEstimate({ settings, intlShippingIncluded = false }: { s
         });
 
   return (
-    <div className="mt-3">
+    <div className="mt-2">
       <div className="flex items-start gap-2">
         <Truck size={20} className="mt-0.5 shrink-0 text-[#00a650]" />
         <div className="min-w-0">

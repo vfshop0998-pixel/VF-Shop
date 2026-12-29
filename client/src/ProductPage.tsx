@@ -690,7 +690,7 @@ export function ProductPage({
                   )}
                 </div>
                 {media.length > 1 && (
-                  <div className="flex gap-2 overflow-x-auto px-3 py-3">
+                  <div className="flex gap-2 overflow-x-auto px-3 py-1.5">
                     {media.map((m, i) => (
                       <button
                         key={i}
@@ -737,9 +737,9 @@ export function ProductPage({
               </div>
 
               {/* Buy box */}
-              <div className="min-w-0 bg-[var(--surface)] px-4 py-5 md:rounded-2xl md:shadow-sm">
+              <div className="min-w-0 bg-[var(--surface)] px-4 py-3 md:rounded-2xl md:shadow-sm">
                 {categoryLabel && (
-                  <span className="mb-2 inline-block rounded-full bg-[var(--space-surface-alt)] px-2.5 py-0.5 text-xs font-bold text-[var(--dim)]">
+                  <span className="mb-1 inline-block rounded-full bg-[var(--space-surface-alt)] px-2.5 py-0.5 text-xs font-bold text-[var(--dim)]">
                     {categoryLabel}
                   </span>
                 )}
@@ -784,7 +784,7 @@ export function ProductPage({
                 )}
 
                 {/* Preço estilo Mercado Livre, igual ao da escova. */}
-                <div className="mt-3">
+                <div className="mt-2">
                   {compareAtPrice > displayUnit && (
                     <p className="text-xs text-[var(--dim)]">
                       {tr("store.fromPrice")} <s>{money(compareAtPrice)}</s>
@@ -859,7 +859,7 @@ export function ProductPage({
 
                 {/* Variações do produto (cor, voltagem, modelo, kit). */}
                 {dispVariations.length > 0 && (
-                  <div className="mt-4 space-y-3">
+                  <div className="mt-2 space-y-2">
                     {dispVariations.map((v, vi) => {
                       const chosen = selectedVariation[v.name] ?? v.options[0]?.label ?? "";
                       return (
@@ -899,7 +899,7 @@ export function ProductPage({
                   <>
                     <KitSelector tiers={tiers} unitPriceCents={unitPrice} activeMinQty={activeTier.minQty} onSelect={setQty} money={money} locale={locale} />
 
-                <div className="mt-4 flex items-center gap-3">
+                <div className="mt-2 flex items-center gap-3">
                   <span className="text-sm font-semibold">{tr("store.quantity")}</span>
                   <div className="flex items-center rounded-full border border-[var(--border)]">
                     <button
@@ -931,14 +931,14 @@ export function ProductPage({
                       type="button"
                       onClick={startCheckout}
                       style={buyButtonStyle(settings)}
-              className="font-display mt-5 flex min-h-14 w-full items-center justify-center gap-2 rounded-full bg-[#3483fa] text-lg font-black uppercase tracking-wide text-white shadow-md active:scale-[0.99]"
+              className="font-display mt-3 flex min-h-14 w-full items-center justify-center gap-2 rounded-full bg-[#3483fa] text-lg font-black uppercase tracking-wide text-white shadow-md active:scale-[0.99]"
                     >
                       <Zap size={22} /> {buyButtonLabel(settings, locale, "buyNow", tr("store.buyNow"))}
                     </button>
                     <button
                       type="button"
                       onClick={addToBag}
-                      className="font-display mt-2.5 flex min-h-14 w-full items-center justify-center gap-2 rounded-full bg-[#d9e7fa] text-lg font-extrabold text-[#3483fa] active:scale-[0.99]"
+                      className="font-display mt-2 flex min-h-14 w-full items-center justify-center gap-2 rounded-full bg-[#d9e7fa] text-lg font-extrabold text-[#3483fa] active:scale-[0.99]"
                     >
                       <ShoppingBag size={21} /> {buyButtonLabel(settings, locale, "addToBag", tr("store.addToBag"))}
                     </button>
@@ -949,17 +949,13 @@ export function ProductPage({
                   </p>
                 )}
 
-                {unitPrice > 0 && reviews.length > 0 && (
-                  <ReviewSummaryTop reviews={reviews} avg={avg} />
-                )}
-
                 {/* Vendedor/loja: quem vende, direto ao ponto. */}
-                <p className="mt-4 flex items-center gap-1.5 text-sm">
+                <p className="mt-2 flex items-center gap-1.5 text-sm">
                   <BadgeCheck size={16} className="shrink-0 text-[var(--accent)]" />
                   <span className="text-[var(--dim)]">{withNoTranslate(tr("store.soldBy", { name: product?.storeName || "VF Shop" }), product?.storeName || "VF Shop")}</span>
                 </p>
 
-                <ul className="mt-5 space-y-2 text-sm">
+                <ul className="mt-2 space-y-1 text-sm">
                   <li className="flex items-center gap-2">
                     <ShieldCheck size={17} className="text-[var(--accent)]" /> {tr("store.protectedLine")}
                   </li>
@@ -976,10 +972,15 @@ export function ProductPage({
             {/* Antes e Depois em slider de arrastar, igual ao da escova.
                 Sem antes/depois, a descrição vira o gatilho da barra
                 inferior. */}
-            <div ref={beforeAfterRef} className="mt-8">
+            <div ref={beforeAfterRef} className="mt-5">
               {/* Cronômetro HH:MM:SS da mesma Oferta do Dia, logo acima
                   do Antes e Depois, igual à escova. */}
-              <OfferCountdownClock settings={settings} />
+              <OfferCountdownClock settings={settings} className="mb-2" />
+              {reviews.length > 0 && (
+                <div className="mx-auto max-w-3xl px-4">
+                  <ReviewSummaryTop reviews={reviews} avg={avg} />
+                </div>
+              )}
               {hasBeforeAfter && (
                 <section aria-label={tr("store.beforeAfterTitle")} className="mx-auto max-w-3xl px-4">
                   <h2 className="font-display text-center text-xl font-extrabold text-[var(--text)]">

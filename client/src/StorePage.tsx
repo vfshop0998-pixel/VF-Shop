@@ -1369,7 +1369,7 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
                 <ChevronRight size={20} />
               </button>
             </div>
-            <div className="flex gap-2 overflow-x-auto px-3 py-3">
+            <div className="flex gap-2 overflow-x-auto px-3 py-1.5">
               {copyVideoSrc ? (
               <button
                 type="button"
@@ -1401,7 +1401,7 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
           </div>
 
           {/* Buy box */}
-          <div className="min-w-0 bg-[var(--surface)] px-4 py-5 md:rounded-2xl md:shadow-sm">
+          <div className="min-w-0 bg-[var(--surface)] px-4 py-3 md:rounded-2xl md:shadow-sm">
             <h1 className="text-lg font-bold leading-snug">
               {settings.productTitle}
             </h1>
@@ -1428,7 +1428,7 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
             {/* Preço estilo Mercado Livre: direto ao ponto — preço "de"
                 riscado pequeno, preço atual grande com o selo % OFF em
                 verde ao lado, Pix e parcelas logo abaixo, sem caixa. */}
-            <div className="mt-3">
+            <div className="mt-2">
               {displayCompareCents > displayUnit && (
                 <p className="text-xs text-[var(--dim)]">
                   {t("store.fromPrice")} <s>{money(displayCompareCents)}</s>
@@ -1509,7 +1509,7 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
             <DeliveryEstimate settings={settings} intlShippingIncluded={includedShippingCents > 0} />
 
             {copyVariations.length > 0 ? (
-              <div className="mt-4 space-y-3">
+              <div className="mt-2 space-y-2">
                 {copyVariations.map((v) => (
                   <div key={v.name}>
                     <p className="text-sm font-semibold">{v.name}</p>
@@ -1544,7 +1544,7 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
               ))}
             </SwipeCarousel>
 
-            <div className="mt-4 flex items-center gap-3">
+            <div className="mt-2 flex items-center gap-3">
               <span className="text-sm font-semibold">
                 {t("store.quantity")}
                 {settings.stockLeft > 0 && (
@@ -1580,27 +1580,25 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
               type="button"
               onClick={startCheckout}
               style={buyButtonStyle(settings)}
-              className="font-display mt-5 flex min-h-14 w-full items-center justify-center gap-2 rounded-full bg-[#3483fa] text-lg font-black uppercase tracking-wide text-white shadow-md active:scale-[0.99]"
+              className="font-display mt-3 flex min-h-14 w-full items-center justify-center gap-2 rounded-full bg-[#3483fa] text-lg font-black uppercase tracking-wide text-white shadow-md active:scale-[0.99]"
             >
               <Zap size={22} /> {buyButtonLabel(settings, locale, "buyNow", t("store.buyNow"))}
             </button>
             <button
               type="button"
               onClick={addToBag}
-              className="font-display mt-2.5 flex min-h-14 w-full items-center justify-center gap-2 rounded-full bg-[#d9e7fa] text-lg font-extrabold text-[#3483fa] active:scale-[0.99]"
+              className="font-display mt-2 flex min-h-14 w-full items-center justify-center gap-2 rounded-full bg-[#d9e7fa] text-lg font-extrabold text-[#3483fa] active:scale-[0.99]"
             >
               <ShoppingBag size={21} /> {buyButtonLabel(settings, locale, "addToBag", t("store.addToBag"))}
             </button>
 
-            {reviews.length > 0 && <ReviewSummaryTop reviews={reviews} avg={avg} />}
-
             {/* Vendedor/loja: quem vende, direto ao ponto. */}
-            <p className="mt-4 flex items-center gap-1.5 text-sm">
+            <p className="mt-2 flex items-center gap-1.5 text-sm">
               <BadgeCheck size={16} className="shrink-0 text-[var(--accent)]" />
               <span className="text-[var(--dim)]">{withNoTranslate(t("store.soldBy", { name: copy?.storeName || "VF Shop" }), copy?.storeName || "VF Shop")}</span>
             </p>
 
-            <ul className="mt-5 space-y-2 text-sm">
+            <ul className="mt-2 space-y-1 text-sm">
               <li className="flex items-center gap-2">
                 <ShieldCheck size={17} className="text-[var(--accent)]" /> {t("store.protectedLine")}
               </li>
@@ -1617,10 +1615,15 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
 
         {/* Gatilho da barra inferior: ao chegar aqui (Antes e Depois),
             o Comprar Agora + sacolinha aparecem no rodapé. */}
-        <div ref={beforeAfterRef} className="mt-8">
+        <div ref={beforeAfterRef} className="mt-5">
           {/* Cronômetro HH:MM:SS da mesma Oferta do Dia, logo acima do
               Antes e Depois (área circulada pelo dono em 2026-12-23). */}
-          <OfferCountdownClock settings={settings} />
+          <OfferCountdownClock settings={settings} className="mb-2" />
+          {reviews.length > 0 && (
+            <div className="mx-auto max-w-3xl px-4">
+              <ReviewSummaryTop reviews={reviews} avg={avg} />
+            </div>
+          )}
           {copy?.clearedFields.includes("beforeAfter") ? null : <BeforeAfter settings={settings} />}
         </div>
 

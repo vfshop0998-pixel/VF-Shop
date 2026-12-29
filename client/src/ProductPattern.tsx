@@ -160,8 +160,9 @@ export function ReviewSummaryTop({ reviews, avg }: { reviews: Review[]; avg: num
     setOpenIdx((i) => (i === null ? i : (i + delta + media.length) % media.length));
 
   return (
-    <section aria-label={locale === "en" ? "Review summary" : locale === "es" ? "Resumen de opiniones" : "Resumo das avaliações"} className="mt-4 rounded-2xl border border-orange-100 bg-[#fff8f3] p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <section aria-label={locale === "en" ? "Feedback summary" : locale === "es" ? "Resumen de opiniones" : "Resumo de feedbacks"} className="mt-3 rounded-2xl border border-orange-100 bg-[#fff8f3] p-3">
+      <h2 className="font-display text-lg font-extrabold">{locale === "en" ? "Feedback summary" : locale === "es" ? "Resumen de opiniones" : "Resumo de feedbacks"}</h2>
+      <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
         <p className="font-display text-base font-extrabold">
           <span className="text-[#ee4d2d]">★ {avg.toFixed(1).replace(".", ",")}</span>{" "}
           · {reviews.length} {locale === "en" ? "real reviews" : locale === "es" ? "opiniones reales" : "avaliações reais"}
