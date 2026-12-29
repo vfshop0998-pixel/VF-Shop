@@ -1793,10 +1793,17 @@ function IntlSupportChat({ lifted = false }: { lifted?: boolean }) {
   );
 }
 
+const WHATSAPP_SUPPORT_NUMBER = "5587991545250";
+
+function whatsappSupportUrl(message: string) {
+  // O link curto wa.me/message ignora o parâmetro de texto. O link direto
+  // pelo número é o que abre o WhatsApp do cliente com a mensagem pronta.
+  return `https://wa.me/${WHATSAPP_SUPPORT_NUMBER}?text=${encodeURIComponent(message)}`;
+}
+
 /**
- * Botão flutuante de WhatsApp para suporte (só Brasil): abre o link oficial do
- * WhatsApp do dono (https://wa.me/message/54QPUFUTYUZAE1, número
- * (87) 99154-5250, exibido no botão) com a mensagem pronta
+ * Botão flutuante de WhatsApp para suporte (só Brasil): abre o WhatsApp
+ * do dono (número (87) 99154-5250, exibido no botão) com a mensagem pronta
  * "Olá! Preciso de ajuda com minha compra na VF Shop.".
  * Fica no canto inferior direito; com `lifted`, sobe para não ficar
  * atrás da barra inferior de compra da página de vendas.
@@ -1813,11 +1820,10 @@ export function WhatsAppSupport({ lifted = false }: { lifted?: boolean; genericI
   const store = useQuery({ queryKey: ["store"], queryFn: () => api.getStore({}) });
   // A mensagem editável do Admin é em português: só vale para o
   // visitante em português. EN/ES abrem com a mensagem no idioma deles.
-  const message = encodeURIComponent(
+  const message =
     (locale === "pt"
       ? store.data?.settings.whatsappWelcomeMessage?.trim()
-      : "") || t("common.whatsappMessage"),
-  );
+      : "") || t("common.whatsappMessage");
   const bottomClass = lifted ? "bottom-[92px]" : "bottom-4";
   const reopen = () => setCollapsed(false);
 
@@ -1859,7 +1865,7 @@ export function WhatsAppSupport({ lifted = false }: { lifted?: boolean; genericI
       </span>
       <div className="relative">
         <a
-          href={`https://wa.me/message/54QPUFUTYUZAE1?text=${message}`}
+          href={whatsappSupportUrl(message)}
           target="_blank"
           rel="noreferrer"
           aria-label={`${t("common.whatsappSupport")} (87) 99154-5250`}
@@ -2270,6 +2276,9 @@ export function Footer({ settings, branding, market, localeOverride }: { setting
   // Brasil mostra bandeiras da gringa, sem boleto/Pix/Elo nem selos BR.
   const intl = market ? market === "intl" : localeIntl;
   const cnpj = settings?.footerCnpj?.trim() ?? "";
+  const whatsappHref = whatsappSupportUrl(
+    settings?.whatsappWelcomeMessage?.trim() || t("common.whatsappMessage"),
+  );
   const officialBranding = !branding || branding.storeName === "VF Shop";
   const [footerInfo, setFooterInfo] = useState<"protected" | "refund" | null>(null);
   return (
@@ -2287,7 +2296,7 @@ export function Footer({ settings, branding, market, localeOverride }: { setting
           <p>Rua Hannemann, 415 - Canindé, São Paulo - SP, 03031-040</p>
           <p>
             Atendimento pelo{" "}
-            <a href="https://wa.me/message/54QPUFUTYUZAE1" target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center px-1 font-semibold text-white underline underline-offset-2">
+            <a href={whatsappHref} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center px-1 font-semibold text-white underline underline-offset-2">
               WhatsApp
             </a>{" "}
             e{" "}
@@ -2349,7 +2358,7 @@ export function Footer({ settings, branding, market, localeOverride }: { setting
             <p>{t(footerInfo === "protected" ? "footer.protectedInfo" : "footer.refundInfo")}</p>
             {!intl ? (
               <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
-                <a href="https://wa.me/message/54QPUFUTYUZAE1" target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center font-semibold text-white underline underline-offset-2">WhatsApp</a>
+                <a href={whatsappHref} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center font-semibold text-white underline underline-offset-2">WhatsApp</a>
                 <a href="mailto:suporte.vfshop@gmail.com" className="inline-flex min-h-11 items-center font-semibold text-white underline underline-offset-2">suporte.vfshop@gmail.com</a>
               </p>
             ) : (
