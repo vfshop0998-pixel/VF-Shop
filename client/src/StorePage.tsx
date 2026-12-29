@@ -726,7 +726,7 @@ function ReviewMediaCarousel({
 
 type ReviewFilter = "all" | "media" | 5 | 4 | 3 | 2 | 1;
 
-export function ReviewsSection({ reviews, summaryRating, variant = "cards" }: { reviews: Review[]; summaryRating?: number; variant?: "cards" | "list" }) {
+export function ReviewsSection({ reviews, summaryRating, variant = "list" }: { reviews: Review[]; summaryRating?: number; variant?: "cards" | "list" }) {
   const list = variant === "list";
   const { t, dateOnly, locale } = useLocale();
   const [preview, setPreview] = useState<{ kind: "photo" | "video"; src: string } | null>(null);
