@@ -31,7 +31,7 @@ export type BulkProduct = {
   videoUrl?: string;
   onlyVersion?: number;
 };
-export const BULK_CATALOG_VERSION = 28;
+export const BULK_CATALOG_VERSION = 29;
 export const DEPILADOR_4EM1_UPDATE_2026_12_27 = {
   slug: "conjunto-de-depilador-eletrico-feminino-recarregavel-4-em-1",
   photos: [
@@ -48,7 +48,9 @@ export const DEPILADOR_4EM1_UPDATE_2026_12_27 = {
     "https://ae-pic-a1.aliexpress-media.com/kf/Sa25d36f0ecbc4017847f9562d0f5ec91a.jpg",
     "https://ae-pic-a1.aliexpress-media.com/kf/S1786c74012e84500aebde4f372bd78fea.jpg",
   ],
-  videoUrl: "https://www.youtube.com/shorts/VbpqU5h-nGk",
+  // Sem vídeo principal: o vídeo anterior citava outra marca e
+  // oferecia kit com caneta depiladora, que não faz parte da oferta.
+  videoUrl: "",
   // Avaliações reais: 5 brasileiras dos prints enviados pelo dono em
   // 2026-12-28 (nome de usuário, data, 5 estrelas e foto da própria
   // avaliação; texto só até onde o print mostra, com reticências onde

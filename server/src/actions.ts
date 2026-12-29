@@ -10463,6 +10463,18 @@ async function ensureBulkProductsSeeded(ctx: Ctx): Promise<void> {
         }).where(eq(schema.catalogProducts.slug, p.slug));
       }
     }
+    // Versao 29 (2026-12-29): video principal do depilador citava
+    // outra marca e oferecia kit com caneta depiladora, que nao
+    // faz parte da oferta da VF Shop. Remove somente esse video;
+    // fotos, avaliacoes, preco e videos das avaliacoes ficam.
+    if (prevVersion >= 1 && prevVersion < 29) {
+      const p = DEPILADOR_4EM1_UPDATE_2026_12_27;
+      if (existingSlugs.has(p.slug)) {
+        await db.update(schema.catalogProducts).set({
+          videoUrl: "",
+        }).where(eq(schema.catalogProducts.slug, p.slug));
+      }
+    }
     let nextSort = existing.reduce((m, r) => Math.max(m, r.sortOrder), 0);
     const usdRate = s.usdRate > 0 ? s.usdRate : 5;
     for (const rawP of prevVersion >= 1 ? (prevVersion < 7 ? NEW_PRODUCTS_2026_12_26 : []) : [...BULK_PRODUCTS, ...NEW_PRODUCTS_2026_12_26]) {
