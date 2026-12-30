@@ -914,22 +914,24 @@ export function ProductPage({
                         </div>
                       </div>
                     )}
-                    {/* Botões estilo Mercado Livre, iguais aos da escova. */}
+                    {/* Quantidade em cima sozinha; abaixo Comprar Agora maior e Adicionar à Sacola lado a lado (29/12/2026). */}
+                    <div className="mt-2 flex items-stretch gap-2">
                     <button
                       type="button"
                       onClick={startCheckout}
                       style={buyButtonStyle(settings)}
-              className="font-display mt-2 flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-[#3483fa] text-base font-black uppercase tracking-wide text-white shadow-md active:scale-[0.99]"
+              className="font-display flex min-h-12 flex-[1.55] items-center justify-center gap-1.5 rounded-full bg-[#3483fa] px-2 text-[15px] font-black uppercase tracking-wide text-white shadow-md active:scale-[0.99]"
                     >
                       <Zap size={22} /> {buyButtonLabel(settings, locale, "buyNow", tr("store.buyNow"))}
                     </button>
                     <button
                       type="button"
                       onClick={addToBag}
-                      className="font-display mx-auto mt-2 flex min-h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-[#d9e7fa] px-6 text-sm font-extrabold text-[#3483fa] active:scale-[0.99]"
+                      className="font-display flex min-h-12 flex-1 items-center justify-center gap-1 rounded-full bg-[#d9e7fa] px-2 text-[13px] font-extrabold leading-tight text-[#3483fa] active:scale-[0.99]"
                     >
-                      <ShoppingBag size={17} /> {buyButtonLabel(settings, locale, "addToBag", tr("store.addToBag"))}
+                      <ShoppingBag size={17} className="shrink-0" /> {buyButtonLabel(settings, locale, "addToBag", tr("store.addToBag"))}
                     </button>
+                    </div>
                   </>
                 ) : (
                   <p className="mt-5 rounded-xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800">
