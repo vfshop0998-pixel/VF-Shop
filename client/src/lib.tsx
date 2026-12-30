@@ -851,30 +851,60 @@ export function useScrolledPast(threshold = 420) {
 }
 
 
-// Barra fixa do rodapé (pedido 29/12/2026): só aparece depois que a
-// área de compra (quantidade + Comprar Agora + Adicionar à Sacola)
-// sai da tela na rolagem, e some de novo ao voltar para cima dela.
+// Barra fixa do rodapé (pedido 29/12/2026, prints do dono): ela
+// aparece sempre que a área de compra (quantidade + Comprar Agora +
+// Adicionar à Sacola) está fora da tela — na primeira tela, com o
+// preço visível e os botões ainda abaixo, e de novo depois de rolar
+// além dos botões. Quando os botões da área de compra estão visíveis,
+// a barra fixa some, para nunca aparecerem os dois juntos.
 export function useBuyAreaOutOfView(ref: { current: HTMLElement | null }) {
   const [out, setOut] = useState(false);
   useEffect(() => {
+    let obs: IntersectionObserver | null = null;
+    let observed: HTMLElement | null = null;
     const check = () => {
       const el = ref.current;
-      if (!el) { setOut(false); return; }
-      setOut(el.getBoundingClientRect().bottom < 0);
+      if (!el) {
+        setOut(false);
+        return;
+      }
+      // A área de compra só monta depois que o produto carrega;
+      // observa assim que ela existir, sem depender de rolagem.
+      if (obs && observed !== el) {
+        if (observed) obs.unobserve(observed);
+        obs.observe(el);
+        observed = el;
+      }
+      const rect = el.getBoundingClientRect();
+      const vh = window.innerHeight || document.documentElement.clientHeight;
+      const visiblePx = Math.min(rect.bottom, vh) - Math.max(rect.top, 0);
+      setOut((prev) => {
+        // Fora da tela por completo (acima ou abaixo): barra aparece.
+        if (visiblePx <= 0) return true;
+        // Botões visíveis de verdade: barra some.
+        if (visiblePx >= 32) return false;
+        // Faixa de transição (só a pontinha da área espiando):
+        // mantém o estado anterior para não piscar.
+        return prev;
+      });
     };
+    if (typeof IntersectionObserver !== "undefined") {
+      obs = new IntersectionObserver(check, { threshold: [0, 0.25, 0.5, 1] });
+    }
     check();
     const t = window.setTimeout(check, 300);
+    // Conferência periódica leve: pega a montagem tardia da área de
+    // compra e mudanças de layout (imagens carregando) sem rolagem.
+    const interval = window.setInterval(check, 400);
     window.addEventListener("scroll", check, { passive: true });
     window.addEventListener("resize", check);
-    let obs: IntersectionObserver | null = null;
-    if (ref.current && typeof IntersectionObserver !== "undefined") {
-      obs = new IntersectionObserver(check, { threshold: 0 });
-      obs.observe(ref.current);
-    }
+    window.addEventListener("orientationchange", check);
     return () => {
       window.clearTimeout(t);
+      window.clearInterval(interval);
       window.removeEventListener("scroll", check);
       window.removeEventListener("resize", check);
+      window.removeEventListener("orientationchange", check);
       obs?.disconnect();
     };
   }, [ref]);
