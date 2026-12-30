@@ -918,13 +918,25 @@ export function ProductPage({
                     >
                       <Zap size={22} /> {buyButtonLabel(settings, locale, "buyNow", tr("store.buyNow"))}
                     </button>
-                    <button
-                      type="button"
-                      onClick={addToBag}
-                      className="font-display mx-auto mt-2 flex min-h-11 items-center justify-center gap-1.5 rounded-full bg-[#d9e7fa] px-6 text-sm font-extrabold text-[#3483fa] active:scale-[0.99]"
-                    >
-                      <ShoppingBag size={17} /> {buyButtonLabel(settings, locale, "addToBag", tr("store.addToBag"))}
-                    </button>
+                    <div className="mt-2 flex items-center justify-center gap-2">
+                      {!isAppmaxTestProduct && (
+                        <div className="flex items-center gap-1.5" aria-label={tr("store.quantity")}>
+                          <span className="text-xs font-semibold text-[var(--dim)]">{tr("store.quantity")}</span>
+                          <div className="flex items-center rounded-full border border-[var(--border)]">
+                            <button type="button" aria-label={tr("store.decreaseQty")} onClick={() => setQty(Math.max(1, qty - 1))} className="flex h-11 w-10 items-center justify-center text-lg font-bold">−</button>
+                            <span className="w-7 text-center font-display font-bold" aria-live="polite">{qty}</span>
+                            <button type="button" aria-label={tr("store.increaseQty")} onClick={() => setQty(Math.min(20, qty + 1))} className="flex h-11 w-10 items-center justify-center text-lg font-bold">+</button>
+                          </div>
+                        </div>
+                      )}
+                      <button
+                        type="button"
+                        onClick={addToBag}
+                        className="font-display flex min-h-11 items-center justify-center gap-1.5 rounded-full bg-[#d9e7fa] px-5 text-sm font-extrabold text-[#3483fa] active:scale-[0.99]"
+                      >
+                        <ShoppingBag size={17} /> {buyButtonLabel(settings, locale, "addToBag", tr("store.addToBag"))}
+                      </button>
+                    </div>
                   </>
                 ) : (
                   <p className="mt-5 rounded-xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800">
@@ -949,28 +961,6 @@ export function ProductPage({
                 {/* Kits em quadradinhos estilo Velo, componente único. */}
                     <KitSelector tiers={tiers} unitPriceCents={unitPrice} activeMinQty={activeTier.minQty} onSelect={setQty} money={money} locale={locale} />
 
-                <div className="mt-2 flex items-center gap-3">
-                  <span className="text-sm font-semibold">{tr("store.quantity")}</span>
-                  <div className="flex items-center rounded-full border border-[var(--border)]">
-                    <button
-                      type="button"
-                      aria-label={tr("store.decreaseQty")}
-                      onClick={() => setQty(Math.max(1, qty - 1))}
-                      className="flex h-11 w-11 items-center justify-center text-lg font-bold"
-                    >
-                      −
-                    </button>
-                    <span className="w-8 text-center font-display font-bold" aria-live="polite">{qty}</span>
-                    <button
-                      type="button"
-                      aria-label={tr("store.increaseQty")}
-                      onClick={() => setQty(Math.min(20, qty + 1))}
-                      className="flex h-11 w-11 items-center justify-center text-lg font-bold"
-                    >
-                      +
-                    </button>
-                  </div>
-                </div>
 
                   </details>
                 )}

@@ -1540,13 +1540,23 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
             >
               <Zap size={22} /> {buyButtonLabel(settings, locale, "buyNow", t("store.buyNow"))}
             </button>
-            <button
-              type="button"
-              onClick={addToBag}
-              className="font-display mx-auto mt-2 flex min-h-11 items-center justify-center gap-1.5 rounded-full bg-[#d9e7fa] px-6 text-sm font-extrabold text-[#3483fa] active:scale-[0.99]"
-            >
-              <ShoppingBag size={17} /> {buyButtonLabel(settings, locale, "addToBag", t("store.addToBag"))}
-            </button>
+            <div className="mt-2 flex items-center justify-center gap-2">
+              <div className="flex items-center gap-1.5" aria-label={t("store.quantity")}>
+                <span className="text-xs font-semibold text-[var(--dim)]">{t("store.quantity")}</span>
+                <div className="flex items-center rounded-full border border-[var(--border)]">
+                  <button type="button" aria-label={t("store.decreaseQty")} onClick={() => setQty(Math.max(1, qty - 1))} className="flex h-11 w-10 items-center justify-center text-lg font-bold">−</button>
+                  <span className="w-7 text-center font-display font-bold" aria-live="polite">{qty}</span>
+                  <button type="button" aria-label={t("store.increaseQty")} onClick={() => setQty(Math.min(20, qty + 1))} className="flex h-11 w-10 items-center justify-center text-lg font-bold">+</button>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={addToBag}
+                className="font-display flex min-h-11 items-center justify-center gap-1.5 rounded-full bg-[#d9e7fa] px-5 text-sm font-extrabold text-[#3483fa] active:scale-[0.99]"
+              >
+                <ShoppingBag size={17} /> {buyButtonLabel(settings, locale, "addToBag", t("store.addToBag"))}
+              </button>
+            </div>
 
             <TrustNearBuy />
 
@@ -1564,35 +1574,6 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
             <KitSelector tiers={tiers} unitPriceCents={settings.priceCents} activeMinQty={activeTier.minQty} onSelect={setQty} money={money} locale={locale} includedShippingCents={includedShippingCents} />
 
 
-            <div className="mt-2 flex items-center gap-3">
-              <span className="text-sm font-semibold">
-                {t("store.quantity")}
-                {settings.stockLeft > 0 && (
-                  <span className="font-normal text-[var(--dim)]">
-                    {" "}{t("store.stockAvailable", { n: settings.stockLeft })}
-                  </span>
-                )}
-              </span>
-              <div className="flex items-center rounded-full border border-[var(--border)]">
-                <button
-                  type="button"
-                  aria-label={t("store.decreaseQty")}
-                  onClick={() => setQty(Math.max(1, qty - 1))}
-                  className="flex h-11 w-11 items-center justify-center text-lg font-bold"
-                >
-                  −
-                </button>
-                <span className="w-8 text-center font-display font-bold" aria-live="polite">{qty}</span>
-                <button
-                  type="button"
-                  aria-label={t("store.increaseQty")}
-                  onClick={() => setQty(Math.min(20, qty + 1))}
-                  className="flex h-11 w-11 items-center justify-center text-lg font-bold"
-                >
-                  +
-                </button>
-              </div>
-            </div>
 
             </details>
 
