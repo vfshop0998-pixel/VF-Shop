@@ -44,7 +44,6 @@ OfferTopBar,
 ProductTopBar,
 useBuyAreaOutOfView,
 OfferRedStrip,
-OfferCountdownClock,
 useGallerySwipe,
 type Review,
 type Settings,
@@ -300,6 +299,7 @@ export function StoryBubble({
   const [cycleHidden, setCycleHidden] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [scrollDown, setScrollDown] = useState(false);
+  const [inBuyZone, setInBuyZone] = useState(false);
   const [ioDown, setIoDown] = useState(false);
   const topRef = useRef<HTMLSpanElement>(null);
   const current = candidates[Math.min(idx, Math.max(0, candidates.length - 1))];
@@ -322,6 +322,28 @@ export function StoryBubble({
     return () => {
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", onScroll);
+    };
+  }, []);
+
+  // Área de compra na tela (título, preço, quantidade, botões e
+  // resumo): bolinha e gavetinha somem por completo para nunca
+  // cortarem título, preço ou botão (29/12/2026). Voltam na galeria
+  // e abaixo da área de compra.
+  useEffect(() => {
+    const check = () => {
+      const el = document.querySelector("[data-vf-buy-zone]");
+      if (!el) { setInBuyZone(false); return; }
+      const r = el.getBoundingClientRect();
+      setInBuyZone(r.bottom > 0 && r.top < window.innerHeight);
+    };
+    check();
+    const id = window.setInterval(check, 300);
+    window.addEventListener("scroll", check, { passive: true });
+    window.addEventListener("resize", check);
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener("scroll", check);
+      window.removeEventListener("resize", check);
     };
   }, []);
 
@@ -406,7 +428,7 @@ export function StoryBubble({
   // volta com a próxima avaliação real. Não roda com o story aberto,
   // arrastando, ou depois de fechar no X (aí só a gavetinha reabre).
   useEffect(() => {
-    if (!cycle || open || dragging || userClosed || down || candidates.length === 0) return;
+    if (!cycle || open || dragging || userClosed || down || inBuyZone || candidates.length === 0) return;
     if (typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const id = window.setTimeout(() => {
       if (cycleHidden) {
@@ -418,7 +440,7 @@ export function StoryBubble({
       }
     }, cycleHidden ? 6000 : 4500);
     return () => window.clearTimeout(id);
-  }, [cycle, open, dragging, userClosed, down, cycleHidden, candidates.length]);
+  }, [cycle, open, dragging, userClosed, down, inBuyZone, cycleHidden, candidates.length]);
 
   useEffect(() => {
     if (cycle) return;
@@ -459,8 +481,8 @@ export function StoryBubble({
 
   // Gavetinha aparece quando: fechou no X OU rolou um pouquinho para
   // baixo — a menos que o cliente tenha puxado a gavetinha de volta.
-  const showTab = !forceOpen && (userClosed || down || (cycle && cycleHidden));
-  const bubbleVisible = !showTab && !open;
+  const showTab = !inBuyZone && !forceOpen && (userClosed || down || (cycle && cycleHidden));
+  const bubbleVisible = !inBuyZone && !showTab && !open;
   const reopen = () => {
     setUserClosed(false);
     setCycleHidden(false);
@@ -473,7 +495,7 @@ export function StoryBubble({
         aria-hidden="true"
         className="pointer-events-none absolute left-0 top-0 h-20 w-px"
       />
-      {showTab ? (
+      {inBuyZone && !open ? null : showTab ? (
         <button
           type="button"
           aria-label={t("store.storyReopen")}
@@ -1415,7 +1437,7 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
           </div>
 
           {/* Buy box */}
-          <div className="min-w-0 bg-[var(--surface)] px-3.5 py-2 md:rounded-2xl md:shadow-sm">
+          <div data-vf-buy-zone className="min-w-0 bg-[var(--surface)] px-3.5 py-2 md:rounded-2xl md:shadow-sm">
             <h1 className="text-base font-bold leading-snug">
               {settings.productTitle}
             </h1>
@@ -1590,9 +1612,7 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
         {/* Gatilho da barra inferior: ao chegar aqui (Antes e Depois),
             o Comprar Agora + sacolinha aparecem no rodapé. */}
         <div ref={beforeAfterRef} className="mt-5">
-          {/* Cronômetro HH:MM:SS da mesma Oferta do Dia, logo acima do
-              Antes e Depois (área circulada pelo dono em 2026-12-23). */}
-          <OfferCountdownClock settings={settings} className="mb-2" />
+          {/* Contador da Oferta do Dia só um (29/12/2026): fica a faixinha vermelha embaixo da galeria; o cronômetro grande repetido acima do Antes e Depois saiu. */}
           {copy?.clearedFields.includes("beforeAfter") ? null : <BeforeAfter settings={settings} />}
         </div>
 

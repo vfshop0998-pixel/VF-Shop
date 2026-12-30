@@ -1948,13 +1948,13 @@ function IntlSupportChat({ lifted = false }: { lifted?: boolean }) {
           </div>
         </section>
       )}
-      <span className="mb-0.5 rounded-full bg-white/95 px-1.5 py-[1px] text-[8px] font-bold uppercase leading-tight tracking-wide text-[#07507e] shadow-sm ring-1 ring-black/5">
+      <span className="mb-0.5 rounded-full bg-white/95 px-1 py-[1px] text-[7px] font-bold uppercase leading-tight tracking-wide text-[#07507e] shadow-sm ring-1 ring-black/5">
         {t("common.support")}
       </span>
       <div className="relative">
         <button type="button" onClick={() => setOpen((v) => !v)} aria-label={copy.open} title={copy.open}
-          className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#07507e] text-white shadow-[0_6px_20px_rgba(0,0,0,0.28)]">
-          <MessageSquare size={24} />
+          className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#07507e] text-white shadow-[0_6px_20px_rgba(0,0,0,0.28)]">
+          <MessageSquare size={21} />
         </button>
         {!open && (
           <button type="button" onClick={() => setCollapsed(true)} aria-label={t("welcome.close")} title={copy.close}
@@ -2023,7 +2023,7 @@ export function WhatsAppSupport({ lifted = false }: { lifted?: boolean; genericI
         onPointerUp={() => {
           tabDragX.current = null;
         }}
-        className={`fixed right-0 z-40 flex h-11 w-[20px] touch-none items-center justify-center rounded-l-lg bg-[#07507e] shadow-md ring-1 ring-black/10 transition-all duration-300 ${bottomClass}`}
+        className={`fixed right-0 z-40 flex h-11 w-[20px] touch-none items-center justify-center rounded-l-lg bg-[#25d366] shadow-md ring-1 ring-black/10 transition-all duration-300 ${bottomClass}`}
       >
         <ChevronLeft size={14} className="shrink-0 text-white" />
       </button>
@@ -2034,7 +2034,7 @@ export function WhatsAppSupport({ lifted = false }: { lifted?: boolean; genericI
     <div
       className={`fixed right-3 z-40 flex flex-col items-center transition-all duration-300 ${bottomClass}`}
     >
-      <span className={`mb-0.5 rounded-full bg-white/95 px-1.5 py-[1px] text-[8px] font-bold uppercase leading-tight tracking-wide text-[#07507e] shadow-sm ring-1 ring-black/5`}>
+      <span className="mb-0.5 rounded-full bg-white/95 px-1 py-[1px] text-[7px] font-bold uppercase leading-tight tracking-wide text-[#128c4a] shadow-sm ring-1 ring-black/5">
         {t("common.support")}
       </span>
       <div className="relative">
@@ -2043,9 +2043,10 @@ export function WhatsAppSupport({ lifted = false }: { lifted?: boolean; genericI
           target="_blank"
           rel="noreferrer"
           aria-label={`${t("common.whatsappSupport")} (87) 99154-5250`}
-          className={`flex h-12 w-12 items-center justify-center rounded-full bg-[#07507e] text-white shadow-[0_6px_20px_rgba(0,0,0,0.28)]`}
+          className="flex h-11 w-11 items-center justify-center rounded-full bg-[#25d366] text-white shadow-[0_6px_20px_rgba(0,0,0,0.28)]"
         >
-          <svg viewBox="0 0 24 24" className="h-6 w-6 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" /></svg>
+          {/* Ícone do WhatsApp menorzinho (29/12/2026): balão com telefone, verde reconhecível, nome suporte bem pequeno acima e X para recolher para a gavetinha. */}
+          <svg viewBox="0 0 24 24" className="h-[22px] w-[22px] shrink-0" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" /><g transform="translate(7.2 7.2) scale(0.4)" fill="currentColor" stroke="none"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.79 19.79 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z" /></g></svg>
         </a>
         <button
           type="button"

@@ -24,7 +24,6 @@ import {
   ProductTopBar,
   useBuyAreaOutOfView,
   OfferRedStrip,
-  OfferCountdownClock,
   useGallerySwipe,
   Stars,
   WhatsAppSupport,
@@ -752,7 +751,7 @@ export function ProductPage({
               </div>
 
               {/* Buy box */}
-              <div className="min-w-0 bg-[var(--surface)] px-3.5 py-2 md:rounded-2xl md:shadow-sm">
+              <div data-vf-buy-zone className="min-w-0 bg-[var(--surface)] px-3.5 py-2 md:rounded-2xl md:shadow-sm">
                 {categoryLabel && (
                   <span className="mb-1 inline-block rounded-full bg-[var(--space-surface-alt)] px-2.5 py-0.5 text-xs font-bold text-[var(--dim)]">
                     {categoryLabel}
@@ -965,9 +964,7 @@ export function ProductPage({
                 Sem antes/depois, a descrição vira o gatilho da barra
                 inferior. */}
             <div ref={beforeAfterRef} className="mt-5">
-              {/* Cronômetro HH:MM:SS da mesma Oferta do Dia, logo acima
-                  do Antes e Depois, igual à escova. */}
-              <OfferCountdownClock settings={settings} className="mb-2" />
+              {/* Contador da Oferta do Dia só um (29/12/2026): fica a faixinha vermelha embaixo da galeria; o cronômetro grande repetido acima do Antes e Depois saiu. */}
               {hasBeforeAfter && (
                 <section aria-label={tr("store.beforeAfterTitle")} className="mx-auto max-w-3xl px-4">
                   <h2 className="font-display text-center text-xl font-extrabold text-[var(--text)]">
