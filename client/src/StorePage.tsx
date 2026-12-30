@@ -1220,7 +1220,7 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
   // Preço grande acompanha o kit: 2/3 unidades mostram o preço por
   // unidade do kit, % OFF recalculado, Pix e parcelas sobre o total
   // do kit — o mesmo valor da sacola e do checkout.
-  const displayUnit = qty > 1 ? effUnit : settings.priceCents + includedShippingCents;
+  const displayUnit = settings.priceCents + includedShippingCents; // preço grande sempre de 1 unidade
   const displayCompareCents =
     settings.compareAtCents + (qty > 0 ? Math.round(includedShippingCents / qty) : 0);
   const displayDiscount =
@@ -1442,17 +1442,13 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
               {displayCompareCents > displayUnit && (
                 <p className="text-xs text-[var(--dim)]">
                   {t("store.fromPrice")} <s>{money(displayCompareCents)}</s>
-                  {qty > 1 ? t("store.perUnitSuffix") : ""}
+                  
                 </p>
               )}
               <p className="flex flex-wrap items-center gap-2">
                 <span className="font-display text-[28px] font-black leading-none text-[var(--text)]">
                   {money(displayUnit)}
-                  {qty > 1 && (
-                    <span className="text-base font-bold text-[var(--dim)]">
-                      {t("store.perUnitSuffix")}
-                    </span>
-                  )}
+                  
                 </span>
                 {displayDiscount > 0 && (
                   <span className="rounded bg-[#00a650] px-1.5 py-0.5 text-xs font-bold text-white">
@@ -1463,8 +1459,8 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
               {!isIntl && (
                 <p className="mt-1 text-sm">
                   {t("store.orPixA")}{" "}
-                  <strong>{money(qty > 1 ? pixTotal : pixPrice)}</strong>{" "}
-                  {qty > 1 ? t("store.orPixKitB", { qty }) : t("store.orPixB")}
+                  <strong>{money(pixPrice)}</strong>{" "}
+                  {t("store.orPixB")}
                   {settings.pixDiscountPercent > 0 && (
                     <span className="font-semibold text-emerald-600"> ({settings.pixDiscountPercent}% OFF)</span>
                   )}
@@ -1472,13 +1468,7 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
               )}
               {!isIntl && (
                 <p className="text-sm text-[var(--dim)]">
-                  {qty > 1
-                    ? t("store.installmentsKit", {
-                        v: money(Math.round(qtyTotal / 12)),
-                      })
-                    : t("store.installments", {
-                        v: money(Math.round(settings.priceCents / 12)),
-                      })}
+                  {t("store.installments", { v: money(Math.round(settings.priceCents / 12)) })}
                 </p>
               )}
               {isIntl && includedShippingCents > 0 && (
@@ -1491,16 +1481,7 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
                   {t("product.paypalNote")}
                 </p>
               )}
-              {qty > 1 && (
-                <p className="mt-2 border-t border-[var(--border)] pt-2 text-sm">
-                  {t("store.takingQty", { qty })}:{" "}
-                  <strong className="text-emerald-600">{t("store.perUnit", { v: money(effUnit) })}</strong>{" "}
-                  · {t("store.totalLabel")} <strong>{money(qtyTotal)}</strong>{" "}
-                  <span className="font-semibold text-emerald-600">
-                    ({t("store.savingsInline", { v: money(qtySavings) })})
-                  </span>
-                </p>
-              )}
+              {qty > 1 && (<p className="mt-1.5 text-sm font-semibold">{locale === "en" ? `Total for ${qty} units:` : locale === "es" ? `Total de ${qty} unidades:` : `Total de ${qty} unidades:`} <strong>{money(qtyTotal)}</strong></p>)}
             </div>
 
             {/* Entrega estimada automática: detecta a cidade do visitante
