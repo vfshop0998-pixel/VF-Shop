@@ -11,7 +11,10 @@
 // - InitiateCheckout: ao abrir o checkout (uma vez por abertura).
 // - Purchase: disparado uma vez por pedido, na página de pedido
 //   confirmado (Tracking.tsx), só com pagamento aprovado.
-// Todos só disparam depois do aceite de cookies. Os valores internos
+// Pixel externo só dispara depois do aceite de cookies. O registro
+// interno agregado do Admin (sem dado pessoal) conta mesmo sem
+// aceite, para o dono enxergar clique em Comprar Agora e abertura
+// de checkout de quem não aceitou cookies. Os valores internos
 // são centavos de real; na gringa eles são convertidos para a moeda
 // que o cliente está vendo (US$ ou €), nunca misturados.
 //
@@ -265,13 +268,12 @@ function recordFunnelMetric(event: "PageView"|"ViewContent"|"AddToCart"|"Initiat
 }
 
 /** PageView em todos os pixels configurados (cada mudança de página). */
-export function trackPageView(pixels: AdPixels | AdPixels[]): void {
+export function trackPageView(pixels: AdPixels | AdPixels[], opts?: { recordInternal?: boolean }): void {
   try {
-    if (isAdminDevice()) { recordFunnelMetric("PageView", window.location.hash || "/"); return; }
-    if (!hasCookieConsent()) return;
+    if (opts?.recordInternal !== false) recordFunnelMetric("PageView", window.location.hash || "/");
+    if (isAdminDevice() || !hasCookieConsent()) return;
     initAdPixels(pixels);
     const list = asPixelList(pixels);
-    recordFunnelMetric("PageView", window.location.hash || "/");
     if (list.some((p) => p.metaPixelId.trim())) window.fbq?.("track", "PageView");
     if (list.some((p) => p.googleAdsId.trim())) {
       window.gtag?.("event", "page_view", {
@@ -290,13 +292,12 @@ export function trackPurchase(
   opts: { valueBRL: number; currency?: string; transactionId: string },
 ): void {
   try {
-    if (isAdminDevice()) { recordFunnelMetric("Purchase", opts.transactionId, "", Math.round(opts.valueBRL * 100), opts.currency ?? "BRL"); return; }
-    if (!hasCookieConsent()) return;
-    initAdPixels(pixels);
-    const list = asPixelList(pixels);
     const value = Math.round(opts.valueBRL * 100) / 100;
     const currency = opts.currency ?? "BRL";
     recordFunnelMetric("Purchase", opts.transactionId, "", Math.round(value*100), currency);
+    if (isAdminDevice() || !hasCookieConsent()) return;
+    initAdPixels(pixels);
+    const list = asPixelList(pixels);
     if (list.some((p) => p.metaPixelId.trim())) {
       window.fbq?.("track", "Purchase", { value, currency });
     }
@@ -327,11 +328,10 @@ export function trackPurchase(
  *  Só dispara com aceite de cookies (initAdPixels é a trava). */
 export function trackLead(pixels: AdPixels | AdPixels[]): void {
   try {
-    if (isAdminDevice()) { recordFunnelMetric("Lead"); return; }
-    if (!hasCookieConsent()) return;
+    recordFunnelMetric("Lead");
+    if (isAdminDevice() || !hasCookieConsent()) return;
     initAdPixels(pixels);
     const list = asPixelList(pixels);
-    recordFunnelMetric("Lead");
     if (list.some((p) => p.metaPixelId.trim())) {
       window.fbq?.("track", "Lead");
       window.fbq?.("track", "CompleteRegistration");
@@ -383,7 +383,8 @@ export function funnelValue(
 }
 
 /** Evento do funil (viu produto / sacola / checkout) com valor e
- *  moeda do mercado do cliente. Só com aceite de cookies. */
+ *  moeda do mercado do cliente. Painel interno conta sempre
+ *  (agregado, sem dado pessoal); pixel externo só com aceite. */
 export function trackFunnelEvent(
   pixels: AdPixels | AdPixels[],
   event: FunnelEvent,
@@ -395,15 +396,20 @@ export function trackFunnelEvent(
     contentId: string;
     contentName?: string;
     quantity?: number;
+    /** false = só pixel externo (ex.: aceite de cookies depois do
+     *  registro interno já feito), sem duplicar no painel. */
+    recordInternal?: boolean;
   },
 ): void {
   try {
-    if (isAdminDevice()) { recordFunnelMetric(event, opts.contentId, opts.contentName ?? "", opts.valueCentsBRL, opts.currency); return; }
-    if (!hasCookieConsent()) return;
-    initAdPixels(pixels);
-    const list = asPixelList(pixels);
     const currency =
       opts.currency === "USD" || opts.currency === "EUR" ? opts.currency : "BRL";
+    if (opts.recordInternal !== false) {
+      recordFunnelMetric(event, opts.contentId, opts.contentName ?? "", opts.valueCentsBRL, currency);
+    }
+    if (isAdminDevice() || !hasCookieConsent()) return;
+    initAdPixels(pixels);
+    const list = asPixelList(pixels);
     const value = funnelValue(
       opts.valueCentsBRL,
       currency,
@@ -411,7 +417,6 @@ export function trackFunnelEvent(
       opts.eurPerUsd,
     );
     const quantity = Math.max(1, Math.round(opts.quantity ?? 1));
-    recordFunnelMetric(event, opts.contentId, opts.contentName ?? "", opts.valueCentsBRL, currency);
     if (list.some((p) => p.metaPixelId.trim())) {
       window.fbq?.("track", event, {
         value,

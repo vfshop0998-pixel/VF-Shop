@@ -32,7 +32,7 @@ import {
   type Settings,
   withNoTranslate, buyButtonLabel, buyButtonStyle, KitSelector, ColorSwatch, resolveMediaLocale } from "./lib";
 import { ReviewsSection, StoryBubble } from "./StorePage";
-import { ReviewSummaryTop, SwipeCarousel } from "./ProductPattern";
+import { FinalPriceNote, ReviewSummaryTop, SwipeCarousel, TrustNearBuy } from "./ProductPattern";
 import { useLocale } from "./i18n";
 import { readBagDraft, readProductChoice, saveBagDraft, saveProductChoice } from "./draft";
 import { trackFunnelEvent, useAllAdPixels, useCookieConsentAccepted } from "./pixels";
@@ -542,14 +542,23 @@ export function ProductPage({
     contentName: dispTitle,
     quantity: qty,
   };
-  // ViewContent: uma vez por abertura do produto (e logo após o
-  // aceite de cookies, se ele acontecer já nesta página).
+  const autoCouponPercent =
+    (settings.coupons ?? []).find(
+      (c) => c.code.toUpperCase() === "VFSHOP10" && c.active !== false,
+    )?.percent ?? 0;
+  const freeShippingBr =
+    (settings.shippingOptions.find((o) => o.id === "padrao") ??
+      settings.shippingOptions[0])?.priceCents === 0;
+  // ViewContent: painel interno conta na abertura mesmo sem aceite
+  // de cookies; pixel externo sai no aceite, sem duplicar o interno.
   useEffect(() => {
-    if (!product || !cookieAccepted) return;
+    if (!product) return;
     const key = `${slug}:${funnelCurrency}`;
-    if (viewContentFired.current === key) return;
-    viewContentFired.current = key;
-    trackFunnelEvent(allPixels, "ViewContent", funnelOpts);
+    if (viewContentFired.current === `${key}:ext`) return;
+    if (viewContentFired.current === key && !cookieAccepted) return;
+    const recordInternal = viewContentFired.current !== key;
+    viewContentFired.current = cookieAccepted ? `${key}:ext` : key;
+    trackFunnelEvent(allPixels, "ViewContent", { ...funnelOpts, recordInternal });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [product?.slug, cookieAccepted, funnelCurrency]);
   const startCheckout = () => {
@@ -854,6 +863,16 @@ export function ProductPage({
                     estão no preço, frete grátis na entrega estimada
                     e compra protegida na lista abaixo dos botões. */}
 
+                {!intl && (
+                  <FinalPriceNote
+                    totalCents={qtyTotal}
+                    couponPercent={autoCouponPercent}
+                    pixPercent={settings.pixDiscountPercent}
+                    freeShipping={freeShippingBr}
+                    money={money}
+                  />
+                )}
+
                 {/* Entrega estimada automática, igual à da escova. */}
                 <DeliveryEstimate settings={settings} />
 
@@ -899,9 +918,55 @@ export function ProductPage({
                   </div>
                 )}
 
-                {/* Kits em quadradinhos estilo Velo, componente único. */}
-                {!isAppmaxTestProduct && (
+                {unitPrice > 0 && (
+                  <p className="mt-2 text-sm font-semibold">
+                    {locale === "en"
+                      ? `You are taking ${qty} ${qty === 1 ? "unit" : "units"}`
+                      : locale === "es"
+                        ? `Llevas ${qty} ${qty === 1 ? "unidad" : "unidades"}`
+                        : `Você está levando ${qty} ${qty === 1 ? "unidade" : "unidades"}`}
+                  </p>
+                )}
+                {unitPrice > 0 ? (
                   <>
+                    {/* Botões estilo Mercado Livre, iguais aos da escova. */}
+                    <button
+                      type="button"
+                      onClick={startCheckout}
+                      style={buyButtonStyle(settings)}
+              className="font-display mt-2 flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-[#3483fa] text-base font-black uppercase tracking-wide text-white shadow-md active:scale-[0.99]"
+                    >
+                      <Zap size={22} /> {buyButtonLabel(settings, locale, "buyNow", tr("store.buyNow"))}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={addToBag}
+                      className="font-display mt-1.5 flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-[#d9e7fa] text-base font-extrabold text-[#3483fa] active:scale-[0.99]"
+                    >
+                      <ShoppingBag size={21} /> {buyButtonLabel(settings, locale, "addToBag", tr("store.addToBag"))}
+                    </button>
+                  </>
+                ) : (
+                  <p className="mt-5 rounded-xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800">
+                    {tr("product.pricePending")}
+                  </p>
+                )}
+
+                <TrustNearBuy />
+
+                {/* Kits fora da decisão inicial (29/12/2026): Leve 1 é
+                    o caminho óbvio; levar mais é opcional, abaixo do
+                    botão, sem travar a primeira compra. */}
+                {!isAppmaxTestProduct && (
+                  <div className="mt-3 border-t border-[var(--border)] pt-1">
+                    <p className="mt-1 text-sm font-bold">
+                      {locale === "en"
+                        ? "Want more than one? Optional"
+                        : locale === "es"
+                          ? "¿Quieres más de uno? Opcional"
+                          : "Quer levar mais de um? Opcional"}
+                    </p>
+                {/* Kits em quadradinhos estilo Velo, componente único. */}
                     <KitSelector tiers={tiers} unitPriceCents={unitPrice} activeMinQty={activeTier.minQty} onSelect={setQty} money={money} locale={locale} />
 
                 <div className="mt-2 flex items-center gap-3">
@@ -926,32 +991,8 @@ export function ProductPage({
                     </button>
                   </div>
                 </div>
-                  </>
-                )}
 
-                {unitPrice > 0 ? (
-                  <>
-                    {/* Botões estilo Mercado Livre, iguais aos da escova. */}
-                    <button
-                      type="button"
-                      onClick={startCheckout}
-                      style={buyButtonStyle(settings)}
-              className="font-display mt-2 flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-[#3483fa] text-base font-black uppercase tracking-wide text-white shadow-md active:scale-[0.99]"
-                    >
-                      <Zap size={22} /> {buyButtonLabel(settings, locale, "buyNow", tr("store.buyNow"))}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={addToBag}
-                      className="font-display mt-1.5 flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-[#d9e7fa] text-base font-extrabold text-[#3483fa] active:scale-[0.99]"
-                    >
-                      <ShoppingBag size={21} /> {buyButtonLabel(settings, locale, "addToBag", tr("store.addToBag"))}
-                    </button>
-                  </>
-                ) : (
-                  <p className="mt-5 rounded-xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800">
-                    {tr("product.pricePending")}
-                  </p>
+                  </div>
                 )}
 
                 {/* Vendedor/loja: quem vende, direto ao ponto. */}

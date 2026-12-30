@@ -3,7 +3,6 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "./api";
 import {
 BadgeCheck,
-BadgePercent,
 BatteryCharging,
 CheckCircle2,
 ChevronDown,
@@ -49,7 +48,7 @@ type Review,
 type Settings,
 withNoTranslate, buyButtonLabel, buyButtonStyle, KitSelector, ColorSwatch, brushIntlIncludedCents, reviewTitleOf, reviewBodyOf } from "./lib";
 import { useLocale } from "./i18n";
-import { ReviewSummaryTop, SwipeCarousel } from "./ProductPattern";
+import { FinalPriceNote, ReviewSummaryTop, SwipeCarousel, TrustNearBuy } from "./ProductPattern";
 import { readBagDraft, readProductChoice, saveBagDraft, saveProductChoice } from "./draft";
 import { trackFunnelEvent, useAllAdPixels, useCookieConsentAccepted } from "./pixels";
 
@@ -302,7 +301,10 @@ export function StoryBubble({
   const [ioDown, setIoDown] = useState(false);
   const topRef = useRef<HTMLSpanElement>(null);
   const current = candidates[Math.min(idx, Math.max(0, candidates.length - 1))];
-  const down = cycle ? false : scrollDown || ioDown;
+  // Diagnóstico 29/12/2026: bolinha nunca cobre preço nem botão.
+  // No topo ela fica sobre a galeria; ao rolar para a caixa de
+  // compra, recolhe para a gavetinha lateral.
+  const down = cycle ? scrollDown : scrollDown || ioDown;
 
   // Flutuante de verdade: acompanha a viewport (fixed). Rolou um
   // pouquinho para baixo → a bolinha some e vira a gavetinha (só a
@@ -310,7 +312,7 @@ export function StoryBubble({
   // automaticamente, mesmo se antes foi fechada no X.
   useEffect(() => {
     const onScroll = () => {
-      setScrollDown(window.scrollY > 80);
+      setScrollDown(window.scrollY > (cycle ? 260 : 80));
     };
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
@@ -365,7 +367,7 @@ export function StoryBubble({
       }
       if (!d.moved) return;
       const maxX = Math.max(0, window.innerWidth - 250);
-      const maxY = Math.max(0, window.innerHeight - 240);
+      const maxY = Math.max(0, Math.min(180, window.innerHeight - 240));
       setOffset({
         x: Math.min(maxX, Math.max(-8, d.baseX + dx)),
         y: Math.min(maxY, Math.max(-130, d.baseY + dy)),
@@ -402,7 +404,7 @@ export function StoryBubble({
   // volta com a próxima avaliação real. Não roda com o story aberto,
   // arrastando, ou depois de fechar no X (aí só a gavetinha reabre).
   useEffect(() => {
-    if (!cycle || open || dragging || userClosed || candidates.length === 0) return;
+    if (!cycle || open || dragging || userClosed || down || candidates.length === 0) return;
     if (typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const id = window.setTimeout(() => {
       if (cycleHidden) {
@@ -414,7 +416,7 @@ export function StoryBubble({
       }
     }, cycleHidden ? 6000 : 4500);
     return () => window.clearTimeout(id);
-  }, [cycle, open, dragging, userClosed, cycleHidden, candidates.length]);
+  }, [cycle, open, dragging, userClosed, down, cycleHidden, candidates.length]);
 
   useEffect(() => {
     if (cycle) return;
@@ -1266,14 +1268,22 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
     contentName: settings.productTitle,
     quantity: qty,
   };
-  // ViewContent da escova: uma vez por abertura (e logo após o
-  // aceite de cookies, se ele acontecer já nesta página).
+  const autoCouponPercent =
+    (settings.coupons ?? []).find(
+      (c) => c.code.toUpperCase() === "VFSHOP10" && c.active !== false,
+    )?.percent ?? 0;
+  const freeShippingBr =
+    (settings.shippingOptions.find((o) => o.id === "padrao") ??
+      settings.shippingOptions[0])?.priceCents === 0;
+  // ViewContent: painel interno conta na abertura mesmo sem aceite
+  // de cookies; pixel externo sai no aceite, sem duplicar o interno.
   useEffect(() => {
-    if (!cookieAccepted) return;
     const key = `escova:${funnelOpts.currency}`;
-    if (viewContentFired.current === key) return;
-    viewContentFired.current = key;
-    trackFunnelEvent(allPixels, "ViewContent", funnelOpts);
+    if (viewContentFired.current === `${key}:ext`) return;
+    if (viewContentFired.current === key && !cookieAccepted) return;
+    const recordInternal = viewContentFired.current !== key;
+    viewContentFired.current = cookieAccepted ? `${key}:ext` : key;
+    trackFunnelEvent(allPixels, "ViewContent", { ...funnelOpts, recordInternal });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cookieAccepted, funnelOpts.currency]);
   const startCheckout = () => {
@@ -1471,17 +1481,6 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
                       })}
                 </p>
               )}
-              {(() => {
-                const coupon = (settings.coupons ?? []).find(
-                  (c) => c.code.toUpperCase() === "VFSHOP10" && c.active !== false,
-                );
-                return coupon ? (
-                  <p className="mt-2.5 inline-flex max-w-full items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1.5 text-[13px] font-bold leading-snug text-emerald-700 ring-1 ring-emerald-200">
-                    <BadgePercent size={16} className="shrink-0" />
-                    <span>{withNoTranslate(t("store.couponChip", { code: coupon.code, p: coupon.percent }), coupon.code)}</span>
-                  </p>
-                ) : null;
-              })()}
               {isIntl && includedShippingCents > 0 && (
                 <p className="mt-1 text-sm font-bold text-[#00a650]">
                   {t("store.intlFreeShippingLine")}
@@ -1506,6 +1505,16 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
 
             {/* Entrega estimada automática: detecta a cidade do visitante
                 e mostra o prazo do frete padrão do Admin. */}
+            {!isIntl && (
+              <FinalPriceNote
+                totalCents={qtyTotal}
+                couponPercent={autoCouponPercent}
+                pixPercent={settings.pixDiscountPercent}
+                freeShipping={freeShippingBr}
+                money={money}
+              />
+            )}
+
             <DeliveryEstimate settings={settings} intlShippingIncluded={includedShippingCents > 0} />
 
             {reviews.length > 0 && <ReviewSummaryTop reviews={reviews} avg={avg} />}
@@ -1531,6 +1540,43 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
               </div>
             ) : null}
 
+            <p className="mt-2 text-sm font-semibold">
+              {locale === "en"
+                ? `You are taking ${qty} ${qty === 1 ? "unit" : "units"}`
+                : locale === "es"
+                  ? `Llevas ${qty} ${qty === 1 ? "unidad" : "unidades"}`
+                  : `Você está levando ${qty} ${qty === 1 ? "unidade" : "unidades"}`}
+            </p>
+            {/* Botões estilo Mercado Livre: "Comprar agora" azul cheio e
+                "Adicionar ao carrinho" azul claro. */}
+            <button
+              type="button"
+              onClick={startCheckout}
+              style={buyButtonStyle(settings)}
+              className="font-display mt-2 flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-[#3483fa] text-base font-black uppercase tracking-wide text-white shadow-md active:scale-[0.99]"
+            >
+              <Zap size={22} /> {buyButtonLabel(settings, locale, "buyNow", t("store.buyNow"))}
+            </button>
+            <button
+              type="button"
+              onClick={addToBag}
+              className="font-display mt-1.5 flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-[#d9e7fa] text-base font-extrabold text-[#3483fa] active:scale-[0.99]"
+            >
+              <ShoppingBag size={21} /> {buyButtonLabel(settings, locale, "addToBag", t("store.addToBag"))}
+            </button>
+
+            <TrustNearBuy />
+
+            {/* Kits fora da decisão inicial (29/12/2026): Leve 1 é o
+                caminho óbvio; levar mais é opcional, abaixo do botão. */}
+            <div className="mt-3 border-t border-[var(--border)] pt-1">
+              <p className="mt-1 text-sm font-bold">
+                {locale === "en"
+                  ? "Want more than one? Optional"
+                  : locale === "es"
+                    ? "¿Quieres más de uno? Opcional"
+                    : "Quer levar mais de um? Opcional"}
+              </p>
             {/* Kits em quadradinhos estilo Velo, componente único. */}
             <KitSelector tiers={tiers} unitPriceCents={settings.priceCents} activeMinQty={activeTier.minQty} onSelect={setQty} money={money} locale={locale} includedShippingCents={includedShippingCents} />
 
@@ -1565,23 +1611,7 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
               </div>
             </div>
 
-            {/* Botões estilo Mercado Livre: "Comprar agora" azul cheio e
-                "Adicionar ao carrinho" azul claro. */}
-            <button
-              type="button"
-              onClick={startCheckout}
-              style={buyButtonStyle(settings)}
-              className="font-display mt-2 flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-[#3483fa] text-base font-black uppercase tracking-wide text-white shadow-md active:scale-[0.99]"
-            >
-              <Zap size={22} /> {buyButtonLabel(settings, locale, "buyNow", t("store.buyNow"))}
-            </button>
-            <button
-              type="button"
-              onClick={addToBag}
-              className="font-display mt-1.5 flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-[#d9e7fa] text-base font-extrabold text-[#3483fa] active:scale-[0.99]"
-            >
-              <ShoppingBag size={21} /> {buyButtonLabel(settings, locale, "addToBag", t("store.addToBag"))}
-            </button>
+            </div>
 
             {/* Vendedor/loja: quem vende, direto ao ponto. */}
             <p className="mt-2 flex items-center gap-1.5 text-sm">

@@ -458,7 +458,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
   const { t: tr, money, isIntl, locale, currency, setLocaleSession } = useLocale();
   const allPixels = useAllAdPixels(baseSettings.adPixels);
   const cookieAccepted = useCookieConsentAccepted();
-  const initiateCheckoutFired = useRef(false);
+  const initiateCheckoutFired = useRef("");
   // Checkout de um produto da vitrine: quando a compra veio da página
   // individual de um produto (#/produto/<slug>), TODO o checkout é
   // daquele produto — título, foto e preço dele (com o preço do
@@ -968,16 +968,19 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
   // (já com desconto por quantidade, cupom e Pix), nunca número
   // inventado. Frete grátis entra como selo, sem valor chutado.
   const productPaid = finalTotal - shipCents - bumpCents;
-  // InitiateCheckout: uma vez por abertura do checkout (e logo após
-  // o aceite de cookies, se ele acontecer já nesta página), com o
-  // total e a moeda do mercado do cliente. Produto de teste interno
-  // não entra no funil.
+  // InitiateCheckout: painel interno conta na abertura do checkout
+  // mesmo sem aceite de cookies (agregado, sem dado pessoal); pixel
+  // externo sai no aceite, sem duplicar o interno. Produto de teste
+  // interno não entra no funil.
   useEffect(() => {
-    if (!cookieAccepted || initiateCheckoutFired.current) return;
+    if (initiateCheckoutFired.current === "ext") return;
+    if (initiateCheckoutFired.current === "interno" && !cookieAccepted) return;
     if (isAppmaxTestCheckout || isPaypalTestCheckout) return;
     if (productSlug && !catalogProduct) return;
-    initiateCheckoutFired.current = true;
+    const recordInternal = initiateCheckoutFired.current !== "interno";
+    initiateCheckoutFired.current = cookieAccepted ? "ext" : "interno";
     trackFunnelEvent(allPixels, "InitiateCheckout", {
+      recordInternal,
       valueCentsBRL: totalBeforePix,
       currency: isIntl ? (currency === "EUR" ? "EUR" : "USD") : "BRL",
       usdRate: baseSettings.usdRate,

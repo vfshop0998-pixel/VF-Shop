@@ -298,19 +298,18 @@ export function App() {
           cookies — a trava está em pixels.ts (initAdPixels). */}
       {!route.startsWith("#/admin") && store.data ? (
         <>
-          {/* Popup VF15 reativado pelo dono em 28/12/2026 também nas
-              páginas de vendas (escova e demais produtos), sempre com
-              atraso e rolagem — nunca de cara ao abrir a página. */}
-          {store.data.settings.showWelcomePopup &&
-            (route === "#/" || route.startsWith("#/escova") || route.startsWith("#/produto/")) && (
+          {/* Popup de cupom fora da página de produto (29/12/2026,
+              diagnóstico aprovado pelo dono): durante campanha, quem
+              veio do anúncio decide sem interrupção. Fica só na
+              página inicial, com atraso e rolagem. */}
+          {store.data.settings.showWelcomePopup && route === "#/" && (
               <WelcomePopup
                 pixels={allPixels}
                 percent={store.data.settings.signupCouponPercent ?? 15}
                 delaySeconds={store.data.settings.welcomePopupDelaySeconds ?? 20}
               />
             )}
-          {store.data.settings.appCouponEnabled !== false &&
-            (route === "#/" || route.startsWith("#/escova") || route.startsWith("#/produto/")) && (
+          {store.data.settings.appCouponEnabled !== false && route === "#/" && (
               <AppInstallCoupon
                 percent={store.data.settings.appCouponPercent ?? 20}
               />
