@@ -2126,6 +2126,15 @@ export function DeliveryEstimate({ settings, intlShippingIncluded = false }: { s
         <div className="min-w-0">
           <p className="text-[15px] font-bold leading-snug text-[#00a650]">{arrives}</p>
           <p className="mt-0.5 text-sm leading-snug text-[var(--text)]">{freeTitle}</p>
+          {!isIntl && (
+            <div className="mt-1.5 flex flex-wrap gap-1.5" aria-label="Formas de envio: Correios, SEDEX, PAC e transportadoras parceiras">
+              {["Correios", "SEDEX", "PAC", "Transportadoras parceiras"].map((name) => (
+                <span key={name} className="inline-flex items-center gap-1 rounded-md bg-white px-2 py-1 font-display text-[11px] font-extrabold tracking-wide text-[#07507e] ring-1 ring-[#d7e6f0]">
+                  <Truck size={12} className="shrink-0 text-[#0b7ab8]" /> {name}
+                </span>
+              ))}
+            </div>
+          )}
           <button
             type="button"
             onClick={() => setShowDetails((v) => !v)}
