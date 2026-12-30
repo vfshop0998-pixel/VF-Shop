@@ -42,6 +42,10 @@ export function AffiliateSignupPage() {
     0,
     commissionWithCouponCents - feeWithCouponCents,
   );
+  const creatorGainCents = Math.max(
+    0,
+    Math.round((saleWithCouponCents * 40) / 100) - feeWithCouponCents,
+  );
   const signup = useMutation({
     mutationFn: () =>
       api.registerAffiliate({ name, whatsapp, email }),
@@ -82,19 +86,29 @@ export function AffiliateSignupPage() {
       <main className="mx-auto max-w-3xl px-4 pb-10 pt-5">
         <h1 className="font-display text-2xl font-black">{t("aff.signupTitle")}</h1>
         <p className="mt-1 text-[15px] text-[var(--dim)]">{t("aff.signupSubtitle")}</p>
-        <div className="mt-4 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm leading-relaxed text-emerald-900">
-          <p className="font-display font-extrabold">
-            {t("aff.signupCommission", { p: commissionPercent, f: feePercent })}
-          </p>
-          <p className="mt-1">
-            {t("aff.signupNetExample", {
-              price: fmtBRL(brushPriceCents),
-              gain: fmtBRL(gainWithCouponCents),
-              comm: fmtBRL(commissionWithCouponCents),
-              fee: fmtBRL(feeWithCouponCents),
-            })}
-          </p>
-        </div>
+        <section aria-label={t("aff.signupBannerTitle")} className="mt-4 overflow-hidden rounded-3xl bg-gradient-to-br from-[#062f6b] via-[#0756b8] to-[#00a651] p-4 text-white shadow-lg sm:p-6">
+          <div className="flex items-center gap-4 sm:gap-6">
+            <div aria-hidden="true" className="w-[118px] shrink-0 rounded-[26px] border-[5px] border-black/80 bg-[#eaf4ff] p-2 shadow-2xl sm:w-[150px]">
+              <div className="mx-auto mb-2 h-1.5 w-10 rounded-full bg-black/70" />
+              <p className="text-center text-[10px] font-black tracking-wide text-[#0756b8]">VF SHOP</p>
+              <div className="mt-2 space-y-1.5 text-[10px] leading-tight text-slate-800">
+                <div className="rounded-xl bg-white p-2 shadow-sm"><b>Pix gerado! ⏳</b><br />{fmtBRL(saleWithCouponCents)}</div>
+                <div className="rounded-xl bg-white p-2 shadow-sm"><b>Venda Aprovada no Pix! 🎉</b><br />{t("aff.signupBannerTotal")} {fmtBRL(saleWithCouponCents)}</div>
+                <div className="rounded-xl bg-emerald-500 p-2 font-bold text-white shadow-sm">{t("aff.signupBannerYourCommission")}<br />{fmtBRL(creatorGainCents)}</div>
+                <div className="rounded-xl bg-white p-2 shadow-sm"><b>Venda Aprovada no Pix! 🎉</b><br />{t("aff.signupBannerPartnership")}</div>
+              </div>
+              <p className="mt-2 text-center text-[8px] text-slate-500">{t("aff.signupBannerExample")}</p>
+            </div>
+            <div className="min-w-0 text-sm leading-relaxed">
+              <p className="font-display text-lg font-black leading-tight sm:text-2xl">{t("aff.signupBannerTitle")}</p>
+              <p className="mt-2 font-semibold text-white/95">{t("aff.signupCreatorCommission", { price: fmtBRL(brushPriceCents), paid: fmtBRL(saleWithCouponCents), gain: fmtBRL(creatorGainCents), f: feePercent })}</p>
+              <p className="mt-3 rounded-2xl bg-white/15 p-3 text-[13px] text-white/95">
+                {t("aff.signupCommission", { p: commissionPercent, f: feePercent })}{" "}
+                {t("aff.signupNetExample", { price: fmtBRL(brushPriceCents), gain: fmtBRL(gainWithCouponCents), comm: fmtBRL(commissionWithCouponCents), fee: fmtBRL(feeWithCouponCents) })}
+              </p>
+            </div>
+          </div>
+        </section>
 
         {sent ? (
           <div className="mt-6 rounded-2xl bg-[var(--surface)] p-6 text-center shadow-sm">
