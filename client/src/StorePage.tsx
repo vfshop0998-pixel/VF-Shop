@@ -1508,8 +1508,6 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
 
             <DeliveryEstimate settings={settings} intlShippingIncluded={includedShippingCents > 0} />
 
-            {reviews.length > 0 && <ReviewSummaryTop reviews={reviews} avg={avg} />}
-
             {copyVariations.length > 0 ? (
               <div className="mt-2 space-y-2">
                 {copyVariations.map((v) => (
@@ -1557,6 +1555,11 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
             </button>
 
             <TrustNearBuy />
+
+            {/* Resumo estilo Shopee logo abaixo dos botões, a pedido
+                do dono em 29/12/2026: quantidade e botões sobem para
+                cima do resumo, logo depois da entrega. */}
+            {reviews.length > 0 && <ReviewSummaryTop reviews={reviews} avg={avg} />}
 
             {/* Kits fora da decisão inicial (29/12/2026): Leve 1 é o
                 caminho óbvio; levar mais é opcional, abaixo do botão. */}

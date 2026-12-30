@@ -866,11 +866,6 @@ export function ProductPage({
                 {/* Entrega estimada automática, igual à da escova. */}
                 <DeliveryEstimate settings={settings} />
 
-                {/* Resumo de avaliacoes estilo Shopee na primeira
-                    parte da pagina, junto de preco/entrega/compra
-                    (visao ampla ML/Shopee, pedido do dono). */}
-                {reviews.length > 0 && <ReviewSummaryTop reviews={reviews} avg={avg} />}
-
                 {/* Variações do produto (cor, voltagem, modelo, kit). */}
                 {dispVariations.length > 0 && (
                   <div className="mt-2 space-y-2">
@@ -943,6 +938,11 @@ export function ProductPage({
                 )}
 
                 <TrustNearBuy />
+
+                {/* Resumo estilo Shopee logo abaixo dos botões, a
+                    pedido do dono em 29/12/2026: quantidade e botões
+                    sobem para cima do resumo, depois da entrega. */}
+                {reviews.length > 0 && <ReviewSummaryTop reviews={reviews} avg={avg} />}
 
                 {/* Kits fora da decisão inicial (29/12/2026): Leve 1 é
                     o caminho óbvio; levar mais é opcional, abaixo do
