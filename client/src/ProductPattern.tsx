@@ -264,7 +264,7 @@ export function ReviewSummaryTop({ reviews, avg }: { reviews: Review[]; avg: num
   const move = (delta: number) =>
     setOpenIdx((i) => (i === null ? i : (i + delta + media.length) % media.length));
 
-  const shownMedia = media.slice(0, 3);
+  const shownMedia = media.slice(0, 4);
   // Comentário real curto no topo das imagens, estilo Shopee:
   // primeira avaliação real com texto (preferindo quem tem mídia),
   // trecho fiel e curto, sem inventar elogio.
@@ -287,38 +287,48 @@ export function ReviewSummaryTop({ reviews, avg }: { reviews: Review[]; avg: num
   return (
     <section
       aria-label={locale === "en" ? "Product reviews" : locale === "es" ? "Opiniones del producto" : "Avaliações do produto"}
-      className="mt-2 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3"
+      className="-mx-4 mt-3 border-y-8 border-[var(--space-surface-alt)] bg-[var(--surface)] px-4 py-3"
     >
       <button
         type="button"
         onClick={goReviews}
-        className="flex min-h-10 w-full items-center gap-1.5 text-left"
+        className="flex min-h-10 w-full items-center gap-2 text-left"
         aria-label={locale === "en" ? "See all reviews" : locale === "es" ? "Ver todas las opiniones" : "Ver todas as avaliações"}
       >
-        <span className="font-display text-2xl font-extrabold leading-none">{avg.toFixed(1).replace(".", ",")}</span>
-        <span className="text-xl leading-none text-amber-500" aria-hidden="true">★</span>
-        <span className="font-display text-base font-bold">
-          {locale === "en" ? "Product reviews" : locale === "es" ? "Opiniones del producto" : "Avaliações do produto"}{" "}
-          <span className="font-semibold text-[var(--dim)]">({reviews.length})</span>
+        <span className="font-display text-[15px] font-bold">
+          {locale === "en" ? "Product reviews" : locale === "es" ? "Opiniones del producto" : "Avaliações do produto"}
         </span>
-        <ChevronRight size={20} className="ml-auto shrink-0 text-[var(--dim)]" />
+        <span className="text-[13px] leading-none tracking-[1px] text-[#ee4d2d]" aria-hidden="true">★★★★★</span>
+        <span className="text-sm font-semibold text-[#ee4d2d]">{avg.toFixed(1).replace(".", ",")}/5</span>
+        <span className="text-[13px] text-[var(--dim)]">({reviews.length})</span>
+        <span className="ml-auto flex shrink-0 items-center text-[13px] font-semibold text-[#ee4d2d]">
+          {locale === "en" ? "See all" : locale === "es" ? "Ver todo" : "Ver tudo"}
+          <ChevronRight size={16} />
+        </span>
       </button>
       {featured && (
-        <button type="button" onClick={goReviews} className="mt-1.5 block w-full text-left">
-          <span className="text-sm font-bold">{featured.name}</span>
-          {featured.rating > 0 && (
-            <span className="ml-1.5 text-xs text-amber-500" aria-hidden="true">
-              {"★".repeat(Math.round(featured.rating))}
+        <button type="button" onClick={goReviews} className="mt-2 block w-full border-t border-[var(--border)] pt-2.5 text-left">
+          <span className="flex items-center gap-2">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#ee4d2d]/10 font-display text-sm font-extrabold uppercase text-[#ee4d2d]" aria-hidden="true">
+              {featured.name.trim().charAt(0) || "C"}
             </span>
-          )}
-          <span className="mt-0.5 line-clamp-2 block text-sm leading-snug text-[var(--dim)]">
+            <span className="min-w-0">
+              <span className="block truncate text-[13px] font-semibold">{featured.name}</span>
+              {featured.rating > 0 && (
+                <span className="block text-[11px] leading-tight tracking-[1px] text-[#ee4d2d]" aria-hidden="true">
+                  {"★".repeat(Math.round(featured.rating))}
+                </span>
+              )}
+            </span>
+          </span>
+          <span className="mt-1.5 line-clamp-2 block text-sm leading-snug text-[var(--text)]">
             {featured.text}
           </span>
         </button>
       )}
       <div>
         {shownMedia.length > 0 && (
-          <div className="mt-2 flex gap-1.5">
+          <div className="mt-2.5 grid grid-cols-4 gap-1.5">
             {shownMedia.map((m, i) => (
               <button
                 key={m.src}
@@ -343,7 +353,7 @@ export function ReviewSummaryTop({ reviews, avg }: { reviews: Review[]; avg: num
                           ? `Ampliar la foto de la opinión de ${m.name}`
                           : `Ampliar foto da avaliação de ${m.name}`
                 }
-                className="relative h-16 min-w-0 flex-1 overflow-hidden rounded-lg bg-black/5"
+                className="relative aspect-square min-w-0 overflow-hidden rounded-md bg-black/5"
               >
                 {m.thumb ? (
                   <img src={m.thumb} alt="" className="h-full w-full object-cover" loading="lazy" />

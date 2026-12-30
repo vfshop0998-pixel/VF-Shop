@@ -1335,7 +1335,7 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
             {/* Galeria num quadradinho menor e centralizado (máx. 540 px,
                 1:1): vídeo primeiro e miniaturas abaixo, trocando a mídia
                 no local, como antes — só o tamanho mudou. */}
-            <div className="relative mx-auto w-full max-w-[540px] touch-pan-y select-none" {...gallerySwipe}>
+            <div className="relative w-full touch-pan-y select-none" {...gallerySwipe}>
               {copyVideoSrc && photoIdx === 0 ? (
                 <video
                   src={copyVideoSrc}
@@ -1347,14 +1347,14 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
                   loop
                   preload="auto"
                   aria-label={t("store.videoAria")}
-                  className="aspect-[5/4] w-full bg-black object-cover md:aspect-square md:rounded-t-2xl"
+                  className="aspect-square w-full bg-black object-cover md:rounded-t-2xl"
                 />
               ) : (
                 <img
                   src={gallery[copyVideoSrc ? photoIdx - 1 : photoIdx] ?? gallery[0]}
                   alt={settings.productTitle}
                   draggable={false}
-                  className="aspect-[5/4] w-full object-cover md:aspect-square md:rounded-t-2xl"
+                  className="aspect-square w-full object-cover md:rounded-t-2xl"
                 />
               )}
               {displayDiscount > 0 && (
@@ -1530,6 +1530,14 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
                 ))}
               </div>
             ) : null}
+            <div className="mt-3 flex items-center justify-between" aria-label={t("store.quantity")}>
+              <span className="text-sm font-semibold text-[var(--dim)]">{t("store.quantity")}</span>
+              <div className="flex items-center overflow-hidden rounded-lg border border-[var(--border)]">
+                <button type="button" aria-label={t("store.decreaseQty")} onClick={() => setQty(Math.max(1, qty - 1))} className="flex h-10 w-11 items-center justify-center bg-[var(--space-surface-alt)] text-lg font-bold">−</button>
+                <span className="w-10 text-center font-display font-bold" aria-live="polite">{qty}</span>
+                <button type="button" aria-label={t("store.increaseQty")} onClick={() => setQty(Math.min(20, qty + 1))} className="flex h-10 w-11 items-center justify-center bg-[var(--space-surface-alt)] text-lg font-bold">+</button>
+              </div>
+            </div>
             {/* Botões estilo Mercado Livre: "Comprar agora" azul cheio e
                 "Adicionar ao carrinho" azul claro. */}
             <button
@@ -1540,23 +1548,13 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
             >
               <Zap size={22} /> {buyButtonLabel(settings, locale, "buyNow", t("store.buyNow"))}
             </button>
-            <div className="mt-2 flex items-center justify-center gap-2">
-              <div className="flex items-center gap-1.5" aria-label={t("store.quantity")}>
-                <span className="text-xs font-semibold text-[var(--dim)]">{t("store.quantity")}</span>
-                <div className="flex items-center rounded-full border border-[var(--border)]">
-                  <button type="button" aria-label={t("store.decreaseQty")} onClick={() => setQty(Math.max(1, qty - 1))} className="flex h-11 w-10 items-center justify-center text-lg font-bold">−</button>
-                  <span className="w-7 text-center font-display font-bold" aria-live="polite">{qty}</span>
-                  <button type="button" aria-label={t("store.increaseQty")} onClick={() => setQty(Math.min(20, qty + 1))} className="flex h-11 w-10 items-center justify-center text-lg font-bold">+</button>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={addToBag}
-                className="font-display flex min-h-11 items-center justify-center gap-1.5 rounded-full bg-[#d9e7fa] px-5 text-sm font-extrabold text-[#3483fa] active:scale-[0.99]"
-              >
-                <ShoppingBag size={17} /> {buyButtonLabel(settings, locale, "addToBag", t("store.addToBag"))}
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={addToBag}
+              className="font-display mx-auto mt-2 flex min-h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-[#d9e7fa] px-6 text-sm font-extrabold text-[#3483fa] active:scale-[0.99]"
+            >
+              <ShoppingBag size={17} /> {buyButtonLabel(settings, locale, "addToBag", t("store.addToBag"))}
+            </button>
 
             <TrustNearBuy />
 
