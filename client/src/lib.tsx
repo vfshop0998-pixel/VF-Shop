@@ -837,6 +837,19 @@ export function Stars({ value, size = 16 }: { value: number; size?: number }) {
 // Barra superior limpa da página de produto (pedido 29/12/2026):
 // menu hambúrguer de um lado, logomarca no meio, pesquisa e
 // sacolinha do outro. Não é fixa/pesada: rola junto com a página.
+// Barra fixa do rodapé só depois da rolagem (pedido 29/12/2026):
+// escondida na primeira tela, aparece suavemente ao rolar.
+export function useScrolledPast(threshold = 420) {
+  const [past, setPast] = useState(false);
+  useEffect(() => {
+    const onScroll = () => setPast(window.scrollY > threshold);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, [threshold]);
+  return past;
+}
+
 export function ProductTopBar({ onBag, bagCount = 0 }: { onBag: () => void; bagCount?: number }) {
   const { locale } = useLocale();
   const [menuOpen, setMenuOpen] = useState(false);

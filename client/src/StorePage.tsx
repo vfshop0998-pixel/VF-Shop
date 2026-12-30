@@ -42,6 +42,7 @@ reviewVideoOf,
 tierPercentFor,
 OfferTopBar,
 ProductTopBar,
+useScrolledPast,
 OfferRedStrip,
 OfferCountdownClock,
 useGallerySwipe,
@@ -1233,7 +1234,8 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
   );
   const avg = reviews.length ? reviews.reduce((a, r) => a + r.rating, 0) / reviews.length : 0;
 
-  const barVisible = !bagOpen;
+  const scrolledPast = useScrolledPast();
+  const barVisible = !bagOpen && scrolledPast;
 
   // Gavetinha da sacola: fecha com Esc e trava a rolagem do fundo.
   useEffect(() => {

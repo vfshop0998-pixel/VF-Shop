@@ -22,6 +22,7 @@ import {
   Footer,
     OfferTopBar,
   ProductTopBar,
+  useScrolledPast,
   OfferRedStrip,
   OfferCountdownClock,
   useGallerySwipe,
@@ -309,7 +310,8 @@ export function ProductPage({
     }
   }, [product, locale, currency, setLocaleSession]);
 
-  const barVisible = !bagOpen && !!product;
+  const scrolledPast = useScrolledPast();
+  const barVisible = !bagOpen && !!product && scrolledPast;
 
   // Gavetinha da sacola: fecha com Esc e trava a rolagem do fundo.
   useEffect(() => {
