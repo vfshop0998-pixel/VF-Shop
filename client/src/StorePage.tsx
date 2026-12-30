@@ -1481,7 +1481,7 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
                   {t("product.paypalNote")}
                 </p>
               )}
-              {qty > 1 && (<p className="mt-1.5 text-sm font-semibold">{locale === "en" ? `Total for ${qty} units:` : locale === "es" ? `Total de ${qty} unidades:` : `Total de ${qty} unidades:`} <strong>{money(qtyTotal)}</strong></p>)}
+              {qty > 1 && (<p className="mt-1.5 text-sm font-semibold">{locale === "en" ? `Total for ${qty} units:` : locale === "es" ? `Total de ${qty} unidades:` : `Total de ${qty} unidades:`} <strong>{money(qtyTotal)}</strong> ({money(effUnit)} {locale === "en" ? "each" : "cada"})</p>)}
             </div>
 
             {/* Entrega estimada automática: detecta a cidade do visitante
