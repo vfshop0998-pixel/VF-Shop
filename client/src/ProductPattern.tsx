@@ -265,6 +265,21 @@ export function ReviewSummaryTop({ reviews, avg }: { reviews: Review[]; avg: num
     setOpenIdx((i) => (i === null ? i : (i + delta + media.length) % media.length));
 
   const shownMedia = media.slice(0, 3);
+  // Comentário real curto no topo das imagens, estilo Shopee:
+  // primeira avaliação real com texto (preferindo quem tem mídia),
+  // trecho fiel e curto, sem inventar elogio.
+  const featured = (() => {
+    const withBody = reviews
+      .map((r) => ({ r, body: reviewBodyOf(r, locale).replace(/\s+/g, " ").trim() }))
+      .filter((x) => x.body.length >= 12 && !/shopee|aliexpress/i.test(x.body));
+    const pick =
+      withBody.find((x) => x.r.rating >= 4 && (photoList(x.r.photoUrl).length > 0 || x.r.videoUrl)) ??
+      withBody.find((x) => x.r.rating >= 4) ??
+      withBody[0];
+    if (!pick) return null;
+    const text = pick.body.length > 105 ? `${pick.body.slice(0, 102).trimEnd()}…` : pick.body;
+    return { name: pick.r.name, rating: pick.r.rating, text };
+  })();
   const extraMedia = media.length - shownMedia.length;
   const goReviews = () =>
     document.getElementById("avaliacoes")?.scrollIntoView({ behavior: "smooth" });
@@ -272,7 +287,7 @@ export function ReviewSummaryTop({ reviews, avg }: { reviews: Review[]; avg: num
   return (
     <section
       aria-label={locale === "en" ? "Product reviews" : locale === "es" ? "Opiniones del producto" : "Avaliações do produto"}
-      className="mt-1"
+      className="mt-2 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3"
     >
       <button
         type="button"
@@ -280,14 +295,27 @@ export function ReviewSummaryTop({ reviews, avg }: { reviews: Review[]; avg: num
         className="flex min-h-10 w-full items-center gap-1.5 text-left"
         aria-label={locale === "en" ? "See all reviews" : locale === "es" ? "Ver todas las opiniones" : "Ver todas as avaliações"}
       >
-        <span className="font-display text-lg font-extrabold">{avg.toFixed(1).replace(".", ",")}</span>
-        <span className="text-lg text-amber-500" aria-hidden="true">★</span>
+        <span className="font-display text-2xl font-extrabold leading-none">{avg.toFixed(1).replace(".", ",")}</span>
+        <span className="text-xl leading-none text-amber-500" aria-hidden="true">★</span>
         <span className="font-display text-base font-bold">
           {locale === "en" ? "Product reviews" : locale === "es" ? "Opiniones del producto" : "Avaliações do produto"}{" "}
           <span className="font-semibold text-[var(--dim)]">({reviews.length})</span>
         </span>
         <ChevronRight size={20} className="ml-auto shrink-0 text-[var(--dim)]" />
       </button>
+      {featured && (
+        <button type="button" onClick={goReviews} className="mt-1.5 block w-full text-left">
+          <span className="text-sm font-bold">{featured.name}</span>
+          {featured.rating > 0 && (
+            <span className="ml-1.5 text-xs text-amber-500" aria-hidden="true">
+              {"★".repeat(Math.round(featured.rating))}
+            </span>
+          )}
+          <span className="mt-0.5 line-clamp-2 block text-sm leading-snug text-[var(--dim)]">
+            {featured.text}
+          </span>
+        </button>
+      )}
       <div>
         {shownMedia.length > 0 && (
           <div className="mt-2 flex gap-1.5">
