@@ -777,7 +777,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
           priceCents: 0,
           eta:
             settings.shippingOptions.find((o) => o.id === "padrao")?.eta ??
-            "3 a 8 dias úteis",
+            "3 a 5 dias úteis",
         },
       ]
     : isIntl

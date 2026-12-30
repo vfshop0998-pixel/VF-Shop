@@ -53,7 +53,7 @@ export const DEFAULT_EMAIL_REMARKETING: EmailRemarketingSettings = {
       subjectPt: "Bem-vindo(a) à VF Shop — seu cupom {cupom}",
       subjectEn: "Welcome to VF Shop — your coupon {cupom}",
       subjectEs: "Bienvenido(a) a VF Shop — tu cupón {cupom}",
-      bodyPt: "Olá, {nome}!\n\nObrigado por se cadastrar na VF Shop. Seu cupom {cupom} vale na primeira compra: é só informar o código no checkout.\n\nVeja a loja aqui: {link}\n\nNo Brasil, a Entrega Padrão tem frete grátis e prazo de 3 a 8 dias úteis, podendo variar conforme a cidade. Você paga com Pix, boleto ou cartão em até 12x. Qualquer dúvida, responda este e-mail.",
+      bodyPt: "Olá, {nome}!\n\nObrigado por se cadastrar na VF Shop. Seu cupom {cupom} vale na primeira compra: é só informar o código no checkout.\n\nVeja a loja aqui: {link}\n\nNo Brasil, a Entrega Padrão tem frete grátis e prazo de 3 a 5 dias úteis, podendo variar conforme a cidade. Você paga com Pix, boleto ou cartão em até 12x. Qualquer dúvida, responda este e-mail.",
       bodyEn: "Hello, {nome}!\n\nThanks for signing up at VF Shop. Your coupon {cupom} works on your first purchase: just enter the code at checkout.\n\nVisit the store here: {link}\n\nQuestions? Just reply to this email.",
       bodyEs: "¡Hola, {nome}!\n\nGracias por registrarte en VF Shop. Tu cupón {cupom} vale en la primera compra: solo informa el código al pagar.\n\nMira la tienda aquí: {link}\n\n¿Dudas? Responde este e-mail.",
     }),
@@ -61,7 +61,7 @@ export const DEFAULT_EMAIL_REMARKETING: EmailRemarketingSettings = {
       subjectPt: "Seu cupom {cupom} ainda está valendo",
       subjectEn: "Your coupon {cupom} is still valid",
       subjectEs: "Tu cupón {cupom} todavía está vigente",
-      bodyPt: "Olá, {nome}!\n\nPassando para lembrar: seu cupom {cupom} de primeira compra continua valendo na VF Shop. Use o código no checkout quando for comprar.\n\nLoja: {link}\n\nFrete grátis na Entrega Padrão, prazo de 3 a 8 dias úteis. Pix, boleto ou cartão em até 12x.",
+      bodyPt: "Olá, {nome}!\n\nPassando para lembrar: seu cupom {cupom} de primeira compra continua valendo na VF Shop. Use o código no checkout quando for comprar.\n\nLoja: {link}\n\nFrete grátis na Entrega Padrão, prazo de 3 a 5 dias úteis. Pix, boleto ou cartão em até 12x.",
       bodyEn: "Hello, {nome}!\n\nA quick reminder: your first-purchase coupon {cupom} is still valid at VF Shop. Use the code at checkout when you shop.\n\nStore: {link}",
       bodyEs: "¡Hola, {nome}!\n\nSolo para recordar: tu cupón {cupom} de primera compra sigue vigente en VF Shop. Usa el código al pagar cuando compres.\n\nTienda: {link}",
     }),
@@ -176,6 +176,11 @@ export function mergeRemarketingSettings(
   const flows = { ...d.flows };
   for (const id of Object.keys(d.flows) as RemarketingFlowId[]) {
     flows[id] = { ...d.flows[id], ...(raw?.flows?.[id] ?? {}) };
+    // Prazo novo pedido pelo dono: frete grátis de 3 a 5 dias úteis.
+    flows[id].bodyPt = flows[id].bodyPt.replaceAll(
+      "prazo de 3 a 8 dias úteis",
+      "prazo de 3 a 5 dias úteis",
+    );
   }
   return {
     enabled: raw?.enabled === true,

@@ -334,7 +334,7 @@ const DEFAULT_WHATSAPP_TEMPLATES: WhatsAppTemplate[] = [
   { id: "preco-oferta", title: "Preço e oferta do dia com cupom", body: "Oi, {nome}! O {produto} está na oferta do dia por {preco}. E tem cupom: usando {cupom} no checkout você ganha desconto na primeira compra. A oferta é só hoje, tá? Garanta o seu aqui: {link_produto}" },
   { id: "como-comprar", title: "Como comprar passo a passo", body: "É rapidinho, {nome}: 1) Abra a página do produto: {link_produto} 2) Toque em Comprar Agora. 3) Preencha seus dados e o endereço de entrega. 4) Escolha como pagar (Pix com desconto ou cartão em até 12x) e finalize. Pronto! Você recebe o código do pedido para acompanhar. Qualquer dúvida, me chama aqui." },
   { id: "pagamento", title: "Formas de pagamento", body: "Oi, {nome}! Na VF Shop você paga do jeito que preferir: Pix (com desconto), cartão de crédito em até 12x. Para finalizar a compra do {produto}, abra a página dele e toque em Comprar Agora: {link_produto}" },
-  { id: "prazo-frete", title: "Prazo e frete grátis", body: "Oi, {nome}! A Entrega Padrão é com frete grátis e o prazo é de 3 a 8 dias úteis, podendo haver variações conforme a sua cidade. Para ver a data estimada certinha para o seu endereço, abra a página do {produto} e toque em Comprar Agora: {link_produto}" },
+  { id: "prazo-frete", title: "Prazo e frete grátis", body: "Oi, {nome}! A Entrega Padrão é com frete grátis e o prazo é de 3 a 5 dias úteis, podendo haver variações conforme a sua cidade. Para ver a data estimada certinha para o seu endereço, abra a página do {produto} e toque em Comprar Agora: {link_produto}" },
   { id: "rastreio", title: "Rastreio do pedido", body: "Oi, {nome}! Para acompanhar seu pedido {codigo_pedido}, é só abrir este link e ver o andamento e, se ainda estiver aguardando pagamento, finalizar por lá: {link_pedido} Assim que o pagamento é confirmado, o pedido entra em preparação e depois sai para entrega." },
   { id: "esgotado", title: "Produto esgotado / volto já", body: "Oi, {nome}! O {produto} esgotou no momento, mas já estamos repondo. Quer que eu te avise aqui assim que voltar? Enquanto isso, dá uma olhada nas outras ofertas da loja: {link_loja}" },
   { id: "pos-venda", title: "Pós-venda e pedido de avaliação", body: "Oi, {nome}! Seu pedido {codigo_pedido} chegou direitinho? Espero que esteja gostando do {produto}. Se puder, deixa uma avaliação na página do produto: {link_produto} — ajuda muito a VF Shop e outros clientes. Qualquer problema, me chama aqui que a gente resolve." },
@@ -723,7 +723,7 @@ const DEFAULT_SETTINGS: StoreSettings = {
     { minQty: 3, percent: 20 },
   ],
   shippingOptions: [
-    { id: "padrao", name: "Entrega Padrão", priceCents: 0, eta: "3 a 8 dias úteis" },
+    { id: "padrao", name: "Entrega Padrão", priceCents: 0, eta: "3 a 5 dias úteis" },
     { id: "expressa", name: "Entrega Expressa", priceCents: 1990, eta: "2 a 3 dias úteis" },
   ],
   intlShippingCents: 4990,
@@ -1032,13 +1032,17 @@ async function loadSettings(ctx: Ctx): Promise<StoreSettings> {
     if (typeof merged.feePercent !== "number" || merged.feePercent < 0) {
       merged.feePercent = DEFAULT_SETTINGS.feePercent;
     }
-    // Migração do prazo padrão antigo: o frete padrão era "5 a 8 dias
-    // úteis"; o dono pediu 3 a 8. Quem já tinha o valor antigo salvo
-    // (o padrão semeado antes) passa a ver 3 a 8; qualquer outro prazo
-    // configurado no Admin continua como está.
+    // Migração do prazo padrão antigo: o frete grátis era "5 a 8" e
+    // depois "3 a 8 dias úteis"; o dono pediu 3 a 5 dias úteis no
+    // frete grátis e 2 a 3 dias úteis no frete pago. Quem já tinha o
+    // valor antigo salvo passa a ver o novo; outro prazo configurado
+    // no Admin continua como está.
     for (const opt of merged.shippingOptions ?? []) {
-      if (opt.id === "padrao" && opt.eta === "5 a 8 dias úteis") {
-        opt.eta = "3 a 8 dias úteis";
+      if (
+        opt.id === "padrao" &&
+        (opt.eta === "5 a 8 dias úteis" || opt.eta === "3 a 8 dias úteis")
+      ) {
+        opt.eta = "3 a 5 dias úteis";
       }
     }
     // Esquema de cupons cadastro/aplicativo (2026-12-15): configuração
@@ -1099,6 +1103,12 @@ async function loadSettings(ctx: Ctx): Promise<StoreSettings> {
           .replaceAll("cartão de crédito em até 12x ou boleto", "cartão de crédito em até 12x");
         if (productLinkTemplates.has(t.id)) {
           body = body.replaceAll("{link_loja}", "{link_produto}");
+        }
+        if (t.id === "prazo-frete") {
+          body = body.replaceAll(
+            "prazo é de 3 a 8 dias úteis",
+            "prazo é de 3 a 5 dias úteis",
+          );
         }
         if (t.id === "rastreio") {
           body = body.replaceAll("{link_rastreio}", "{link_pedido}");

@@ -1779,7 +1779,7 @@ function SettingsForm({ pin, initial }: { pin: string; initial: AdminSettings })
                 value={o.eta}
                 onChange={(e) => set("shippingOptions", s.shippingOptions.map((x, j) => (j === i ? { ...x, eta: e.target.value } : x)))}
                 className={`${inputCls} max-w-[180px]`}
-                placeholder="3 a 8 dias úteis"
+                placeholder="3 a 5 dias úteis"
               />
               {s.shippingOptions.length > 1 && (
                 <button

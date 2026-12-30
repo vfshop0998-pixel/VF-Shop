@@ -2068,7 +2068,7 @@ export function WhatsAppSupport({ lifted = false }: { lifted?: boolean; genericI
 //
 // Mostra, logo abaixo do preço:
 //   1. "Frete Grátis para <Cidade> (UF) e Região" + "Prazo de entrega
-//      de 3 a 8 dias úteis (Podendo haver variações)" — prazo de
+//      de 3 a 5 dias úteis (Podendo haver variações)" — prazo de
 //      ENTREGA, não de envio. A cidade é a detectada automaticamente
 //      (geolocalização do navegador, depois IP, depois texto genérico
 //      "para todo o Brasil"); nunca inventa cidade.
@@ -2083,8 +2083,8 @@ export function WhatsAppSupport({ lifted = false }: { lifted?: boolean; genericI
 //      Brasil e Região".
 // O resultado fica guardado na sessão (sessionStorage `vf-delivery-city`)
 // para não pedir de novo a cada troca de página. O prazo vem do frete
-// padrão configurado no Admin (campo `eta`, ex. "3 a 8 dias úteis");
-// sem números no prazo, usa 3 a 8 dias úteis.
+// padrão configurado no Admin (campo `eta`, ex. "3 a 5 dias úteis");
+// sem números no prazo, usa 3 a 5 dias úteis.
 // ---------------------------------------------------------------------------
 
 const DELIVERY_CITY_KEY = "vf-delivery-city";
@@ -2097,13 +2097,13 @@ export function parseDeliveryEta(eta: string): [number, number] {
   if (range) return [Number(range[1]), Number(range[2])];
   const single = eta.match(/(\d+)/);
   if (single) return [Number(single[1]), Number(single[1])];
-  return [3, 8];
+  return [3, 5];
 }
 
 // ---------------------------------------------------------------------------
 // Estimativa de entrega no formato curto do Mercado Livre: "Chegará entre
 // 14 e 16/dez" — as datas são hoje + o prazo do Admin (em dias ÚTEIS,
-// ex. 3 a 8), pulando sábado e domingo. Nunca inventa cidade nem data:
+// ex. 3 a 5), pulando sábado e domingo. Nunca inventa cidade nem data:
 // o prazo vem do frete configurado no Admin e a data de hoje é a do
 // navegador do visitante.
 // ---------------------------------------------------------------------------
@@ -2223,11 +2223,11 @@ export function DeliveryEstimate({ settings, intlShippingIncluded = false }: { s
   const [done, setDone] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
 
-  // Prazo do frete padrão configurado no Admin (campo `eta`); padrão 3 a 8.
+  // Prazo do frete padrão configurado no Admin (campo `eta`); padrão 3 a 5.
   // No mercado internacional o prazo NÃO é o do Brasil: é o do frete
   // internacional (5 a 15 dias úteis, igual ao checkout internacional),
   // e o preço é o frete internacional do Admin (exibido em US$).
-  // Antes este bloco usava o prazo brasileiro (3 a 8) também para fora,
+  // Antes este bloco usava o prazo brasileiro (3 a 5) também para fora,
   // mostrando "Chegará entre 15 e 22/dez" numa entrega internacional.
   const INTL_ETA: [number, number] = [5, 15];
   const standard =
