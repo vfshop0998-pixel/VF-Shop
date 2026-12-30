@@ -42,10 +42,6 @@ export function AffiliateSignupPage() {
     0,
     commissionWithCouponCents - feeWithCouponCents,
   );
-  const creatorGainCents = Math.max(
-    0,
-    Math.round((saleWithCouponCents * 40) / 100) - feeWithCouponCents,
-  );
   const signup = useMutation({
     mutationFn: () =>
       api.registerAffiliate({ name, whatsapp, email }),
@@ -86,29 +82,36 @@ export function AffiliateSignupPage() {
       <main className="mx-auto max-w-3xl px-4 pb-10 pt-5">
         <h1 className="font-display text-2xl font-black">{t("aff.signupTitle")}</h1>
         <p className="mt-1 text-[15px] text-[var(--dim)]">{t("aff.signupSubtitle")}</p>
-        <section aria-label={t("aff.signupBannerTitle")} className="mt-4 overflow-hidden rounded-3xl bg-gradient-to-br from-[#062f6b] via-[#0756b8] to-[#00a651] p-4 text-white shadow-lg sm:p-6">
-          <div className="flex items-center gap-4 sm:gap-6">
-            <div aria-hidden="true" className="w-[118px] shrink-0 rounded-[26px] border-[5px] border-black/80 bg-[#eaf4ff] p-2 shadow-2xl sm:w-[150px]">
-              <div className="mx-auto mb-2 h-1.5 w-10 rounded-full bg-black/70" />
-              <p className="text-center text-[10px] font-black tracking-wide text-[#0756b8]">VF SHOP</p>
-              <div className="mt-2 space-y-1.5 text-[10px] leading-tight text-slate-800">
-                <div className="rounded-xl bg-white p-2 shadow-sm"><b>Pix gerado! ⏳</b><br />{fmtBRL(saleWithCouponCents)}</div>
-                <div className="rounded-xl bg-white p-2 shadow-sm"><b>Venda Aprovada no Pix! 🎉</b><br />{t("aff.signupBannerTotal")} {fmtBRL(saleWithCouponCents)}</div>
-                <div className="rounded-xl bg-emerald-500 p-2 font-bold text-white shadow-sm">{t("aff.signupBannerYourCommission")}<br />{fmtBRL(creatorGainCents)}</div>
-                <div className="rounded-xl bg-white p-2 shadow-sm"><b>Venda Aprovada no Pix! 🎉</b><br />{t("aff.signupBannerPartnership")}</div>
+        <div className="mt-4 overflow-hidden rounded-3xl bg-gradient-to-br from-[#073b7a] via-[#0b63c7] to-[#0aa06e] p-5 text-white shadow-lg">
+          <div className="flex flex-col items-center gap-5 sm:flex-row">
+            <div className="relative mx-auto w-[150px] shrink-0 rounded-[28px] border-[6px] border-slate-900 bg-slate-100 p-2 shadow-2xl sm:mx-0">
+              <div className="mx-auto mb-2 h-4 w-16 rounded-full bg-slate-900" />
+              <p className="text-center text-[10px] font-bold uppercase tracking-wide text-slate-500">Exemplo visual</p>
+              <div className="mt-2 space-y-2">
+                {[
+                  ["Pix gerado! ⏳", "Sua comissão: R$ 18,50"],
+                  ["Venda Aprovada no Pix! 🎉", "Sua comissão: R$ 30,84"],
+                  ["Venda Aprovada no Pix! 🎉", "Sua comissão: R$ 47,90"],
+                  ["Pix gerado! ⏳", "Sua comissão: R$ 12,75"],
+                  ["Venda Aprovada no Pix! 🎉", "Sua comissão: R$ 62,30"],
+                ].map(([title, body]) => (
+                  <div key={title + body} className="rounded-2xl bg-white p-2 shadow-sm">
+                    <p className="text-[10px] font-extrabold leading-tight text-slate-900">{title}</p>
+                    <p className="mt-0.5 text-[10px] font-semibold leading-tight text-emerald-700">{body}</p>
+                    <p className="text-[9px] text-slate-400">VF Shop · agora</p>
+                  </div>
+                ))}
               </div>
-              <p className="mt-2 text-center text-[8px] text-slate-500">{t("aff.signupBannerExample")}</p>
             </div>
-            <div className="min-w-0 text-sm leading-relaxed">
-              <p className="font-display text-lg font-black leading-tight sm:text-2xl">{t("aff.signupBannerTitle")}</p>
-              <p className="mt-2 font-semibold text-white/95">{t("aff.signupCreatorCommission", { price: fmtBRL(brushPriceCents), paid: fmtBRL(saleWithCouponCents), gain: fmtBRL(creatorGainCents), f: feePercent })}</p>
-              <p className="mt-3 rounded-2xl bg-white/15 p-3 text-[13px] text-white/95">
-                {t("aff.signupCommission", { p: commissionPercent, f: feePercent })}{" "}
-                {t("aff.signupNetExample", { price: fmtBRL(brushPriceCents), gain: fmtBRL(gainWithCouponCents), comm: fmtBRL(commissionWithCouponCents), fee: fmtBRL(feeWithCouponCents) })}
-              </p>
+            <div className="min-w-0 flex-1 text-sm leading-relaxed">
+              <p className="font-display text-xl font-black leading-tight">Ganhe em vários produtos da VF Shop 💙</p>
+              <p className="mt-2 font-semibold">Comissões em média de <strong>30% até 60%</strong>, com valores diferentes em cada produto.</p>
+              <p className="mt-2"><strong>Criadoras convidadas:</strong> comissão especial de <strong>40%</strong>, ajustada na aprovação do cadastro.</p>
+              <p className="mt-2">Exemplo na escova de R$ 97,90: com cupom de 10%, a cliente paga R$ 88,11 e seu ganho líquido fica em cerca de <strong>R$ 30,84 por venda</strong>, já descontada a taxa da plataforma de 5%.</p>
+              <p className="mt-2 text-white/85">Afiliado comum, sem convite: comissão padrão de {commissionPercent}%, com exemplo líquido de {fmtBRL(gainWithCouponCents)} na escova. O ganho varia por produto e venda, sem promessa de ganho garantido.</p>
             </div>
           </div>
-        </section>
+        </div>
 
         {sent ? (
           <div className="mt-6 rounded-2xl bg-[var(--surface)] p-6 text-center shadow-sm">
