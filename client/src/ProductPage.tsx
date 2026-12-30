@@ -32,7 +32,7 @@ import {
   type Settings,
   withNoTranslate, buyButtonLabel, buyButtonStyle, KitSelector, ColorSwatch, resolveMediaLocale } from "./lib";
 import { ReviewsSection, StoryBubble } from "./StorePage";
-import { FinalPriceNote, ReviewSummaryTop, SwipeCarousel, TrustNearBuy } from "./ProductPattern";
+import { ReviewSummaryTop, SwipeCarousel, TrustNearBuy } from "./ProductPattern";
 import { useLocale } from "./i18n";
 import { readBagDraft, readProductChoice, saveBagDraft, saveProductChoice } from "./draft";
 import { trackFunnelEvent, useAllAdPixels, useCookieConsentAccepted } from "./pixels";
@@ -862,16 +862,6 @@ export function ProductPage({
                     resumo com imagens perto do comprar, Pix/12x já
                     estão no preço, frete grátis na entrega estimada
                     e compra protegida na lista abaixo dos botões. */}
-
-                {!intl && (
-                  <FinalPriceNote
-                    totalCents={qtyTotal}
-                    couponPercent={autoCouponPercent}
-                    pixPercent={settings.pixDiscountPercent}
-                    freeShipping={freeShippingBr}
-                    money={money}
-                  />
-                )}
 
                 {/* Entrega estimada automática, igual à da escova. */}
                 <DeliveryEstimate settings={settings} />

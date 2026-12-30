@@ -454,46 +454,6 @@ export function ReviewSummaryTop({ reviews, avg }: { reviews: Review[]; avg: num
 }
 
 
-/**
- * Preço final sem conta mental (29/12/2026, diagnóstico aprovado):
- * o cupom automático já entra sozinho no checkout, então a página
- * mostra quanto a cliente paga de verdade no cartão e no Pix,
- * calculado igual ao checkout (cupom sobre o total já com desconto
- * de kit; Pix sobre o total com cupom). Só Brasil; fora, nada de
- * Pix nem cupom em real na primeira tela.
- */
-export function FinalPriceNote({
-  totalCents,
-  couponPercent,
-  pixPercent,
-  freeShipping,
-  money,
-}: {
-  totalCents: number;
-  couponPercent: number;
-  pixPercent: number;
-  freeShipping: boolean;
-  money: (cents: number) => string;
-}) {
-  const { locale, isIntl } = useLocale();
-  if (isIntl || locale !== "pt" || totalCents <= 0 || couponPercent <= 0) return null;
-  const couponTotal = totalCents - Math.round((totalCents * couponPercent) / 100);
-  const pixFinal =
-    pixPercent > 0
-      ? Math.round(couponTotal * (1 - pixPercent / 100))
-      : couponTotal;
-  return (
-    <p className="mt-2 rounded-xl bg-emerald-50 px-3 py-2 text-sm leading-snug text-emerald-900 ring-1 ring-emerald-200">
-      <strong className="font-extrabold">Preço final no checkout, sem conta:</strong>{" "}
-      o cupom <strong className="font-extrabold">VFSHOP10</strong> de {couponPercent}% já
-      entra sozinho. Você paga{" "}
-      <strong className="font-extrabold">{money(couponTotal)}</strong> no cartão (12x de{" "}
-      {money(Math.round(couponTotal / 12))}) ou{" "}
-      <strong className="font-extrabold">{money(pixFinal)}</strong> no Pix.
-      {freeShipping ? " Frete grátis." : ""}
-    </p>
-  );
-}
 
 /**
  * Confiança colada no botão de comprar (29/12/2026): compra

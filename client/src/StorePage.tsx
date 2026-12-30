@@ -48,7 +48,7 @@ type Review,
 type Settings,
 withNoTranslate, buyButtonLabel, buyButtonStyle, KitSelector, ColorSwatch, brushIntlIncludedCents, reviewTitleOf, reviewBodyOf } from "./lib";
 import { useLocale } from "./i18n";
-import { FinalPriceNote, ReviewSummaryTop, SwipeCarousel, TrustNearBuy } from "./ProductPattern";
+import { ReviewSummaryTop, SwipeCarousel, TrustNearBuy } from "./ProductPattern";
 import { readBagDraft, readProductChoice, saveBagDraft, saveProductChoice } from "./draft";
 import { trackFunnelEvent, useAllAdPixels, useCookieConsentAccepted } from "./pixels";
 
@@ -1505,15 +1505,6 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
 
             {/* Entrega estimada automática: detecta a cidade do visitante
                 e mostra o prazo do frete padrão do Admin. */}
-            {!isIntl && (
-              <FinalPriceNote
-                totalCents={qtyTotal}
-                couponPercent={autoCouponPercent}
-                pixPercent={settings.pixDiscountPercent}
-                freeShipping={freeShippingBr}
-                money={money}
-              />
-            )}
 
             <DeliveryEstimate settings={settings} intlShippingIncluded={includedShippingCents > 0} />
 
