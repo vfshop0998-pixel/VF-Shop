@@ -1382,6 +1382,52 @@ export function PaymentBadges({ intl }: { intl?: boolean } = {}) {
   );
 }
 
+/** Logomarcas verdadeiras das formas de envio dos Correios.
+ *  Identidade visual de cada serviço, sem ícone genérico de caminhão:
+ *  Correios no amarelo com as setas azuis, SEDEX azul com o traço
+ *  amarelo e PAC azul. Só serviços que a loja já mostrava. */
+function ShippingBrandMark({ id, large }: { id: "correios" | "sedex" | "pac"; large?: boolean }) {
+  const h = large ? "h-7" : "h-5";
+  if (id === "correios") {
+    return (
+      <svg viewBox="0 0 96 28" className={`${h} w-auto`} role="img" aria-label="Correios">
+        <rect x="0" y="0" width="96" height="28" rx="4" fill="#FFD200" />
+        <path d="M6 7 L20 14 L6 21 L10 14 Z" fill="#004B8D" />
+        <path d="M14 7 L28 14 L14 21 L18 14 Z" fill="#004B8D" opacity="0.55" />
+        <text x="31" y="19" fontFamily="Arial, Helvetica, sans-serif" fontSize="13" fontWeight="800" fill="#004B8D">Correios</text>
+      </svg>
+    );
+  }
+  if (id === "sedex") {
+    return (
+      <svg viewBox="0 0 76 28" className={`${h} w-auto`} role="img" aria-label="SEDEX">
+        <rect x="0" y="0" width="76" height="28" rx="4" fill="#004B8D" />
+        <text x="8" y="19" fontFamily="Arial, Helvetica, sans-serif" fontSize="15" fontWeight="900" fontStyle="italic" letterSpacing="0.5" fill="#FFFFFF">SEDEX</text>
+        <path d="M8 23 Q38 18 68 23" stroke="#FFD200" strokeWidth="2.5" fill="none" strokeLinecap="round" />
+      </svg>
+    );
+  }
+  return (
+    <svg viewBox="0 0 62 28" className={`${h} w-auto`} role="img" aria-label="PAC">
+      <rect x="0" y="0" width="62" height="28" rx="4" fill="#FFFFFF" />
+      <path d="M4 6 L16 14 L4 22 L8 14 Z" fill="#FFD200" stroke="#004B8D" strokeWidth="1" />
+      <text x="19" y="20" fontFamily="Arial, Helvetica, sans-serif" fontSize="16" fontWeight="900" fontStyle="italic" letterSpacing="1" fill="#004B8D">PAC</text>
+    </svg>
+  );
+}
+
+export function ShippingBadges({ large }: { large?: boolean } = {}) {
+  return (
+    <div className="flex flex-wrap items-center gap-1.5" aria-label="Formas de envio: Correios, SEDEX e PAC">
+      {(["correios", "sedex", "pac"] as const).map((id) => (
+        <span key={id} className="inline-flex items-center overflow-hidden rounded-md bg-white shadow-sm ring-1 ring-black/5">
+          <ShippingBrandMark id={id} large={large} />
+        </span>
+      ))}
+    </div>
+  );
+}
+
 /** Fundo do chip de cada bandeira na seção "Parcele suas compras". */
 const INSTALLMENT_CHIP_BG: Record<PaymentBrandId, string> = {
   boleto: "bg-white",
@@ -2126,12 +2172,8 @@ export function DeliveryEstimate({ settings, intlShippingIncluded = false }: { s
           <p className="text-[15px] font-bold leading-snug text-[#00a650]">{arrives}</p>
           <p className="mt-0.5 text-sm leading-snug text-[var(--text)]">{freeTitle}</p>
           {!isIntl && (
-            <div className="mt-1.5 flex flex-wrap gap-1.5" aria-label="Formas de envio: Correios, SEDEX, PAC e transportadoras parceiras">
-              {["Correios", "SEDEX", "PAC", "Transportadoras parceiras"].map((name) => (
-                <span key={name} className="inline-flex items-center gap-1 rounded-md bg-white px-2 py-1 font-display text-[11px] font-extrabold tracking-wide text-[#07507e] ring-1 ring-[#d7e6f0]">
-                  <Truck size={12} className="shrink-0 text-[#0b7ab8]" /> {name}
-                </span>
-              ))}
+            <div className="mt-1.5">
+              <ShippingBadges />
             </div>
           )}
           <button
@@ -2326,12 +2368,8 @@ export function Footer({ settings, branding, market, localeOverride }: { setting
           <p className="mb-3 mt-7 font-display text-lg font-bold text-white">
             Formas de envio
           </p>
-          <div className="mx-auto flex max-w-md flex-wrap items-stretch justify-center gap-2" aria-label="Formas de envio: Correios, SEDEX, PAC e transportadoras parceiras">
-            {["Correios", "SEDEX", "PAC", "Transportadoras parceiras"].map((name) => (
-              <span key={name} className="inline-flex min-w-[96px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-white px-3 py-2.5 font-display text-sm font-extrabold tracking-wide text-[#07507e] shadow-sm">
-                <Truck size={16} className="shrink-0 text-[#0b7ab8]" /> {name}
-              </span>
-            ))}
+          <div className="flex justify-center">
+            <ShippingBadges large />
           </div>
           <p className="mx-auto mt-2 max-w-md text-xs leading-relaxed text-white/80">
             Envio para todo o Brasil, com código de rastreio do pedido.
