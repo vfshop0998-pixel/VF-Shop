@@ -510,6 +510,7 @@ const settingsSchema = z.object({
   // afiliados/parcerias em 30% para existentes e futuros. Depois da
   // migração única, edição futura no Admin manda.
   affiliateCommission30Migrated: z.boolean().default(false),
+  brushPrice12990Migrated20261230: z.boolean().default(false),
   // Mensagens prontas de WhatsApp (Admin > WhatsApp / Atendimento).
   // Os modelos NÃO vão para o cliente público (ver getStore); só a
   // mensagem de boas-vindas do botão de suporte é pública.
@@ -755,6 +756,7 @@ const DEFAULT_SETTINGS: StoreSettings = {
   cjReviewsLastAutoImportAt: 0,
   offerCountdown30Migrated: false,
   affiliateCommission30Migrated: false,
+  brushPrice12990Migrated20261230: false,
   whatsappTemplates: DEFAULT_WHATSAPP_TEMPLATES.map((t) => ({ ...t })),
   whatsappWelcomeMessage: DEFAULT_WHATSAPP_WELCOME,
   affiliateCustomerAccessEnabled: true,
@@ -994,6 +996,29 @@ async function loadSettings(ctx: Ctx): Promise<StoreSettings> {
       await db
         .update(schema.affiliates)
         .set({ commissionPercent: 30 });
+      await db
+        .update(schema.settings)
+        .set({ data: JSON.stringify(merged) })
+        .where(eq(schema.settings.id, 1));
+    }
+    // Preço da escova pedido pelo dono em 2026-12-30: volta para
+    // R$ 129,90 (estava R$ 97,90) para sobrar lucro depois da
+    // comissão de 40% das criadoras e do custo do produto.
+    // Migração única; edição futura no Admin manda. Pix, parcela,
+    // kits e cupom recalculam sozinhos a partir do preço.
+    if (!parsed.brushPrice12990Migrated20261230) {
+      if (merged.priceCents === 9790) merged.priceCents = 12990;
+      const fixPriceText = (v: unknown): unknown =>
+        typeof v === "string"
+          ? v.replaceAll("R$ 97,90", "R$ 129,90").replaceAll("97,90", "129,90")
+          : Array.isArray(v)
+            ? v.map(fixPriceText)
+            : v && typeof v === "object"
+              ? Object.fromEntries(Object.entries(v as Record<string, unknown>).map(([k, x]) => [k, fixPriceText(x)]))
+              : v;
+      merged.banners = fixPriceText(merged.banners) as typeof merged.banners;
+      merged.offer = fixPriceText(merged.offer) as typeof merged.offer;
+      merged.brushPrice12990Migrated20261230 = true;
       await db
         .update(schema.settings)
         .set({ data: JSON.stringify(merged) })
@@ -12937,6 +12962,9 @@ export const Actions = {
         affiliateCommission30Migrated:
           s.affiliateCommission30Migrated === true ||
           args.settings.affiliateCommission30Migrated === true,
+        brushPrice12990Migrated20261230:
+          s.brushPrice12990Migrated20261230 === true ||
+          args.settings.brushPrice12990Migrated20261230 === true,
         // Marcador do cadastro em massa nunca regride ao salvar no
         // Admin (cliente antigo sem o campo não pode ressuscitar
         // produto que o dono apagou).
