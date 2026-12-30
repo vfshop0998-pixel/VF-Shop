@@ -13,7 +13,7 @@ import { VitrinePage } from "./VitrinePage";
 import { ProductPage } from "./ProductPage";
 import { LocaleProvider, translateAuto } from "./i18n";
 import { trackPageView, type AdPixels } from "./pixels";
-import { AppInstallCoupon, CookieBanner, WelcomePopup } from "./WelcomePopup";
+import { AppInstallCoupon, AppInstallInvite, CookieBanner, WelcomePopup } from "./WelcomePopup";
 import { captureAttribution } from "./attribution";
 import { hydrateBagSession, isPublicDraftRoute, resumeRoute, saveNavDraft, savedScroll } from "./draft";
 
@@ -298,22 +298,36 @@ export function App() {
           cookies — a trava está em pixels.ts (initAdPixels). */}
       {!route.startsWith("#/admin") && store.data ? (
         <>
-          {/* Popup de cupom fora da página de produto (29/12/2026,
-              diagnóstico aprovado pelo dono): durante campanha, quem
-              veio do anúncio decide sem interrupção. Fica só na
-              página inicial, com atraso e rolagem. */}
-          {store.data.settings.showWelcomePopup && route === "#/" && (
-              <WelcomePopup
-                pixels={allPixels}
-                percent={store.data.settings.signupCouponPercent ?? 15}
-                delaySeconds={store.data.settings.welcomePopupDelaySeconds ?? 20}
-              />
-            )}
-          {store.data.settings.appCouponEnabled !== false && route === "#/" && (
-              <AppInstallCoupon
+          {/* Popup VF15 depois de 15 a 20 segundos navegando na
+              loja, inclusive produto e escova, nunca no checkout.
+              O convite de instalação entra depois, sem empilhar com
+              o cupom nem cobrir o Comprar Agora. */}
+          {(route === "#/" ||
+            route.startsWith("#/ofertas") ||
+            route.startsWith("#/categoria/") ||
+            route.startsWith("#/busca") ||
+            route.startsWith("#/escova") ||
+            route.startsWith("#/produto/") ||
+            route.startsWith("#/vitrine")) && (
+            <>
+              {store.data.settings.showWelcomePopup && (
+                <WelcomePopup
+                  pixels={allPixels}
+                  percent={store.data.settings.signupCouponPercent ?? 15}
+                  delaySeconds={store.data.settings.welcomePopupDelaySeconds ?? 18}
+                />
+              )}
+              <AppInstallInvite
                 percent={store.data.settings.appCouponPercent ?? 20}
+                couponEnabled={store.data.settings.appCouponEnabled !== false}
               />
-            )}
+              {store.data.settings.appCouponEnabled !== false && (
+                <AppInstallCoupon
+                  percent={store.data.settings.appCouponPercent ?? 20}
+                />
+              )}
+            </>
+          )}
           <CookieBanner pixels={allPixels} lifted={route === "#/" || route.startsWith("#/ofertas") || route.startsWith("#/categoria/") || route.startsWith("#/busca") || route.startsWith("#/escova") || route.startsWith("#/produto/") || route.startsWith("#/checkout")} />
         </>
       ) : null}

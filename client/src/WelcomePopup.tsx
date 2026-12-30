@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { Check, Copy, Gift, X } from "lucide-react";
+import { Check, Copy, Download, Gift, X } from "lucide-react";
 import { api } from "./api";
 import { translate, useLocale, type Locale } from "./i18n";
-import { isStandaloneApp } from "./pwa";
+import { canInstallWithPrompt, isIOS, isStandaloneApp, onInstallAvailabilityChange, promptInstall } from "./pwa";
 import { readAttribution } from "./attribution";
 import {
   clearCookieConsent,
@@ -22,8 +22,9 @@ import {
 //   nome, WhatsApp e e-mail; fora do Brasil, só nome e e-mail
 //   (público internacional não usa WhatsApp como o brasileiro).
 //   cupom VF15 (15% padrão, editável no Admin), válido na primeira
-//   compra. Aparece uma vez por visitante (só na página inicial e nas
-//   páginas de produto), fácil de fechar, acima da barra Comprar Agora
+//   compra. Aparece uma vez por visitante depois de 15 a 20 segundos
+//   navegando na loja (inclusive nas páginas de produto), fácil de
+//   fechar, acima da barra Comprar Agora
 //   do celular, e nunca para quem já se cadastrou/fechou nem dentro do
 //   aplicativo instalado. Interruptor no Admin
 //   (settings.showWelcomePopup), ligado por padrão. O lead é salvo no
@@ -44,6 +45,8 @@ import {
 const WELCOME_KEY = "vf-welcome-popup-v3";
 const COUPON_KEY = "vf-coupon-apply";
 const APP_COUPON_SEEN_KEY = "vf-app-coupon-seen";
+const APP_INVITE_DISMISSED_KEY = "vf-app-invite-dismissed-at";
+const WELCOME_OPEN_KEY = "vf-welcome-popup-open";
 export const SIGNUP_COUPON_CODE = "VF15";
 export const APP_COUPON_CODE = "VFAPP20";
 
@@ -211,7 +214,7 @@ export function AppInstallCoupon({ percent }: { percent: number }) {
     <div
       role="dialog"
       aria-label={t("app.couponTitle", { p: percent })}
-      className="fixed inset-x-4 bottom-24 z-50 mx-auto w-auto max-w-[340px] rounded-2xl bg-[var(--surface)] p-5 shadow-[0_12px_40px_rgba(0,0,0,0.28)] ring-1 ring-black/10 sm:inset-x-auto sm:bottom-4 sm:left-4 sm:mx-0 sm:w-[calc(100vw-2rem)]"
+      className="fixed inset-x-4 bottom-24 z-50 mx-auto max-h-[calc(100dvh-7rem)] w-auto max-w-[340px] overflow-y-auto rounded-2xl bg-[var(--surface)] p-5 shadow-[0_12px_40px_rgba(0,0,0,0.28)] ring-1 ring-black/10 sm:inset-x-auto sm:bottom-4 sm:left-4 sm:mx-0 sm:w-[calc(100vw-2rem)]"
     >
       <button
         type="button"
@@ -233,14 +236,118 @@ export function AppInstallCoupon({ percent }: { percent: number }) {
   );
 }
 
+
+/**
+ * Convite limpo para instalar o aplicativo enquanto a pessoa navega.
+ * Nunca empilha com o popup de cadastro nem com os cookies: espera
+ * pelo menos 40 segundos de navegação e, se o popup VF15 apareceu
+ * nesta visita, só entra 20 segundos depois que ele fecha. Fica
+ * acima da barra fixa Comprar Agora e tem fechar fácil.
+ */
+export function AppInstallInvite({
+  percent = 20,
+  couponEnabled = true,
+}: {
+  percent?: number;
+  couponEnabled?: boolean;
+}) {
+  const { t } = useLocale();
+  const [visible, setVisible] = useState(false);
+  const [showSteps, setShowSteps] = useState(false);
+  const [installed, setInstalled] = useState(false);
+  const [, setTick] = useState(0);
+  useEffect(() => onInstallAvailabilityChange(() => setTick((n) => n + 1)), []);
+  useEffect(() => {
+    if (isStandaloneApp()) return;
+    try {
+      const dismissedAt = Number(localStorage.getItem(APP_INVITE_DISMISSED_KEY) ?? 0);
+      if (dismissedAt && Date.now() - dismissedAt < 7 * 24 * 60 * 60 * 1000) return;
+    } catch { /* storage unavailable */ }
+    const startedAt = Date.now();
+    let welcomeResolvedAt = 0;
+    let welcomeWasOpen = false;
+    const timer = window.setInterval(() => {
+      let welcomeOpen = false;
+      try { welcomeOpen = sessionStorage.getItem(WELCOME_OPEN_KEY) === "1"; } catch { /* storage unavailable */ }
+      if (welcomeOpen) welcomeWasOpen = true;
+      if (welcomeWasOpen && !welcomeOpen && !welcomeResolvedAt) welcomeResolvedAt = Date.now();
+      const navigatedEnough = Date.now() - startedAt >= 40_000;
+      const welcomeSettled = !welcomeOpen && (!welcomeWasOpen || (welcomeResolvedAt > 0 && Date.now() - welcomeResolvedAt >= 20_000));
+      const installable = canInstallWithPrompt() || isIOS();
+      if (navigatedEnough && welcomeSettled && getCookieConsent() !== null && installable) {
+        setVisible(true);
+        window.clearInterval(timer);
+      }
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  useEffect(() => {
+    const onInstalled = () => setInstalled(true);
+    window.addEventListener("appinstalled", onInstalled);
+    return () => window.removeEventListener("appinstalled", onInstalled);
+  }, []);
+  if (!visible || isStandaloneApp()) return null;
+  const dismiss = () => {
+    try { localStorage.setItem(APP_INVITE_DISMISSED_KEY, String(Date.now())); } catch { /* storage unavailable */ }
+    setVisible(false);
+  };
+  const install = async () => {
+    if (canInstallWithPrompt()) {
+      const accepted = await promptInstall();
+      if (accepted) setInstalled(true);
+      else setShowSteps(true);
+      return;
+    }
+    setShowSteps(true);
+  };
+  return (
+    <div role="dialog" aria-label={t("app.install")} className="fixed inset-x-4 bottom-24 z-40 mx-auto w-auto max-w-[340px] rounded-2xl bg-[var(--surface)] p-5 shadow-[0_12px_40px_rgba(0,0,0,0.28)] ring-1 ring-black/10 sm:inset-x-auto sm:bottom-4 sm:left-4 sm:mx-0 sm:w-[calc(100vw-2rem)]">
+      <button type="button" onClick={dismiss} aria-label={t("welcome.close")} className="absolute right-3 top-3 flex h-7 w-7 items-center justify-center rounded-full bg-black/5 text-[var(--dim)]">
+        <X size={15} />
+      </button>
+      {!installed ? (
+        <>
+          <p className="flex items-center gap-2 pr-6 font-display text-lg font-black leading-tight">
+            <Download size={20} className="shrink-0 text-[var(--accent)]" />
+            {t("app.install")}
+          </p>
+          <p className="mt-1.5 text-sm leading-snug text-[var(--dim)]">{t("app.installHint")}</p>
+          {couponEnabled ? (
+            <p className="mt-2 text-sm font-bold leading-snug text-emerald-600">
+              {t("app.couponHint", { p: percent, code: APP_COUPON_CODE })}
+            </p>
+          ) : null}
+          {showSteps ? (
+            <p className="mt-3 rounded-xl bg-black/5 px-3 py-2.5 text-xs leading-relaxed text-[var(--dim)]">
+              {isIOS() ? t("app.iosSteps") : t("app.androidSteps")}
+            </p>
+          ) : null}
+          <button type="button" onClick={() => void install()} className="font-display mt-4 min-h-11 w-full rounded-full bg-[var(--accent)] px-5 font-bold text-white">
+            {t("app.install")}
+          </button>
+        </>
+      ) : (
+        <div>
+          <p className="flex items-center gap-2 pr-6 font-display text-lg font-black leading-tight">
+            <Check size={20} className="shrink-0 text-emerald-600" />
+            {t("app.couponTitle", { p: percent })}
+          </p>
+          <p className="mb-4 mt-1.5 text-sm leading-snug text-[var(--dim)]">{t("app.couponText")}</p>
+          {couponEnabled ? <CouponReveal code={APP_COUPON_CODE} /> : null}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function WelcomePopup({
   pixels,
   percent = 15,
-  delaySeconds = 20,
+  delaySeconds = 18,
 }: {
   pixels: AdPixels | AdPixels[];
   percent?: number;
-  // Atraso editável no Admin (padrão 20s): o popup não abre de cara.
+  // Atraso editável no Admin, sempre entre 15 e 20 segundos.
   delaySeconds?: number;
 }) {
   const { t, isIntl, locale, currency, market } = useLocale();
@@ -254,42 +361,41 @@ export function WelcomePopup({
   const [couponCode, setCouponCode] = useState(SIGNUP_COUPON_CODE);
   const [couponPercent, setCouponPercent] = useState(percent);
 
-  // Aparece só depois do atraso configurado no Admin (padrão 20
-  // segundos depois que a página carrega — pedido do dono: não
-  // abrir de cara), só se nunca fechou/cadastrou, nunca dentro do
-  // aplicativo instalado e depois que o banner de cookies foi
-  // respondido (para um não cobrir o outro no celular). O App só
-  // monta este popup na inicial e nas páginas de produto, então no
-  // checkout ele nunca interrompe a compra.
+  // Aparece depois de 15 a 20 segundos navegando na loja (o App
+  // mantém este componente montado ao trocar de página pública,
+  // inclusive produto e escova, então o tempo conta a navegação e
+  // não recomeça a cada clique). Só se nunca fechou/cadastrou,
+  // nunca dentro do aplicativo instalado e depois que o banner de
+  // cookies foi respondido. No checkout ele nunca interrompe.
   useEffect(() => {
     if (!shouldShowWelcomePopup()) return;
     const startedAt = Date.now();
-    const delayMs = Math.max(0, Math.min(120, delaySeconds)) * 1000;
+    const delayMs = Math.max(15, Math.min(20, delaySeconds || 18)) * 1000;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    let shown = false;
-    const tryShow = () => {
-      if (shown) return;
-      if (getCookieConsent() === null) return;
-      if (Date.now() - startedAt < delayMs) return;
-      const doc = document.documentElement;
-      const scrollable = Math.max(0, doc.scrollHeight - window.innerHeight);
-      const scrolledEnough =
-        window.scrollY >= Math.min(700, Math.max(320, scrollable * 0.25));
-      if (!scrolledEnough) return;
-      shown = true;
-      setVisible(true);
-    };
     const check = () => {
-      tryShow();
-      if (!shown) timer = setTimeout(check, 600);
+      if (getCookieConsent() === null) {
+        timer = setTimeout(check, 600);
+        return;
+      }
+      const remaining = delayMs - (Date.now() - startedAt);
+      timer = setTimeout(() => setVisible(true), Math.max(0, remaining));
     };
     check();
-    window.addEventListener("scroll", tryShow, { passive: true });
     return () => {
       if (timer) clearTimeout(timer);
-      window.removeEventListener("scroll", tryShow);
     };
   }, [delaySeconds]);
+
+  // Marca aberta para o convite do aplicativo esperar a vez dele.
+  useEffect(() => {
+    try {
+      if (visible) sessionStorage.setItem(WELCOME_OPEN_KEY, "1");
+      else sessionStorage.removeItem(WELCOME_OPEN_KEY);
+    } catch { /* storage unavailable */ }
+    return () => {
+      try { sessionStorage.removeItem(WELCOME_OPEN_KEY); } catch { /* storage unavailable */ }
+    };
+  }, [visible]);
 
   const register = useMutation({
     mutationFn: () =>
@@ -311,7 +417,7 @@ export function WelcomePopup({
   });
 
   const close = () => {
-    markWelcomePopup("closed");
+    if (!done) markWelcomePopup("closed");
     setVisible(false);
   };
 
@@ -322,7 +428,7 @@ export function WelcomePopup({
     <div
       role="dialog"
       aria-label={t("welcome.title")}
-      className="fixed inset-x-4 bottom-24 z-50 mx-auto w-auto max-w-[340px] rounded-2xl bg-[var(--surface)] p-5 shadow-[0_12px_40px_rgba(0,0,0,0.28)] ring-1 ring-black/10 sm:inset-x-auto sm:bottom-4 sm:left-4 sm:mx-0 sm:w-[calc(100vw-2rem)]"
+      className="fixed inset-x-4 bottom-24 z-50 mx-auto max-h-[calc(100dvh-7rem)] w-auto max-w-[340px] overflow-y-auto rounded-2xl bg-[var(--surface)] p-5 shadow-[0_12px_40px_rgba(0,0,0,0.28)] ring-1 ring-black/10 sm:inset-x-auto sm:bottom-4 sm:left-4 sm:mx-0 sm:w-[calc(100vw-2rem)]"
     >
       <button
         type="button"
@@ -387,10 +493,7 @@ export function WelcomePopup({
             {!isIntl && (
             <label className="block">
               <span className="mb-1 block text-sm font-semibold">
-                {t("welcome.whatsappLabel")}{" "}
-                <span className="font-normal text-[var(--dim)]">
-                  {t("welcome.whatsappOptional")}
-                </span>
+                {t("welcome.whatsappLabel")}
               </span>
               <input
                 value={whatsapp}
