@@ -5,6 +5,7 @@ import { api } from "./api";
 import { actionFields } from "./fields";
 import type { Actions } from "../../server/src/actions";
 import { Footer, Logo } from "./lib";
+import { VF_SHOP_LOGO } from "./logo";
 import { useLocale } from "./i18n";
 
 const FIELDS = actionFields<typeof Actions>();
@@ -68,19 +69,27 @@ export function AffiliateSignupPage() {
         <p className="mt-1 text-[15px] text-[var(--dim)]">{t("aff.signupSubtitle")}</p>
         <div className="vf-banner-in mt-4 overflow-hidden rounded-3xl bg-gradient-to-br from-[#073b7a] via-[#0b63c7] to-[#0aa06e] p-4 text-white shadow-lg">
           <div className="flex items-center gap-4">
-            <div className="vf-banner-float relative w-[128px] shrink-0 rounded-[26px] border-[6px] border-slate-900 bg-slate-100 p-1.5 shadow-2xl">
-              <div className="mx-auto mb-1.5 h-3.5 w-14 rounded-full bg-slate-900" />
+            <div className="vf-banner-float relative w-[152px] shrink-0 rounded-[26px] border-[6px] border-slate-900 bg-[#1c1c1e] p-1.5 shadow-2xl">
+              <div className="mx-auto mb-1.5 h-3.5 w-14 rounded-full bg-black" />
               <div className="space-y-1.5">
                 {([
-                  ["Pix gerado! ⏳", "Comissão prevista: R$ 18,50 · Aguardando pagamento"],
-                  ["Venda Aprovada no Pix! 🎉", "Valor total da sua comissão: R$ 30,84 · Pagamento aprovado com sucesso"],
-                  ["Venda Aprovada no Cartão! 🎉", "Valor total da sua comissão: R$ 47,90 · Pagamento aprovado com sucesso"],
-                  ["Venda Aprovada no Pix! 🎉", "Valor total da sua comissão: R$ 62,30 · Pagamento aprovado com sucesso"],
-                ] as [string, string][]).map(([title, body], i) => (
-                  <div key={title + body} className="vf-premium-in rounded-2xl bg-white p-1.5 shadow-sm" style={{ animationDelay: `${i * 0.18}s` }}>
-                    <p className="text-[9px] font-extrabold leading-tight text-slate-900">{title}</p>
-                    <p className="mt-0.5 text-[8.5px] font-semibold leading-tight text-emerald-700">{body}</p>
-                    <p className="text-[8px] text-slate-400">VF Shop · agora</p>
+                  ["Pix gerado! ⏳", "05:54", "Valor total: R$ 163,95 · Aguardando pagamento"],
+                  ["Venda Aprovada no Pix! 🎉", "06:02", "Valor total da sua comissão: R$ 30,84"],
+                  ["Venda Aprovada no Cartão! 🎉", "06:15", "Valor total da sua comissão: R$ 47,90"],
+                  ["Venda Aprovada no Pix! 🎉", "06:31", "Valor total da sua comissão: R$ 62,30"],
+                ] as [string, string, string][]).map(([title, time, body], i) => (
+                  <div key={title + body} className="vf-premium-in flex items-start gap-1.5 rounded-[18px] bg-[#2c2c2e] p-1.5 shadow-sm" style={{ animationDelay: `${i * 0.18}s` }}>
+                    <span className="mt-0.5 flex h-[22px] w-[22px] shrink-0 items-center justify-center overflow-hidden rounded-[7px] bg-white">
+                      <img src={VF_SHOP_LOGO} alt="VF Shop" className="h-full w-full object-cover object-left" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-baseline gap-1">
+                        <span className="truncate text-[8.5px] font-extrabold leading-tight text-white">{title}</span>
+                        <span className="shrink-0 text-[7.5px] text-slate-400">{time}</span>
+                      </span>
+                      <span className="mt-0.5 block text-[8px] font-medium leading-tight text-slate-200">{body}</span>
+                    </span>
+                    <span className="mt-1 shrink-0 text-[9px] leading-none text-slate-400">⌄</span>
                   </div>
                 ))}
               </div>
@@ -188,3 +197,4 @@ export function AffiliateSignupPage() {
     </div>
   );
 }
+
