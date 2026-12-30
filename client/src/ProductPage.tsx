@@ -499,12 +499,15 @@ export function ProductPage({
   const pixTotal = settings.pixDiscountPercent > 0
     ? Math.round(qtyTotal * (1 - settings.pixDiscountPercent / 100))
     : qtyTotal;
-  // Preço grande sempre de 1 unidade, limpo: quantidade não troca
-  // o preço principal nem Pix/parcela (correção 29/12/2026).
-  const displayUnit = unitPrice; // preço grande sempre de 1 unidade, limpo (29/12/2026)
+  // Preço grande acompanha a quantidade (correção 29/12/2026):
+  // 1 unidade mostra o preço unitário; 2/3 mostram o total do kit,
+  // com Pix e parcela sobre esse total e uma linha simples abaixo
+  // dizendo quanto sai cada unidade e o desconto da quantidade.
+  const displayUnit = qtyTotal;
+  const displayCompareTotal = compareAtPrice * qty;
   const displayDiscount =
-    product && compareAtPrice > displayUnit
-      ? Math.round((1 - displayUnit / compareAtPrice) * 100)
+    product && displayCompareTotal > displayUnit
+      ? Math.round((1 - displayUnit / displayCompareTotal) * 100)
       : 0;
   const activeTier = tiers.reduce(
     (acc, t) => (qty >= t.minQty && t.minQty >= acc.minQty ? t : acc),
@@ -792,9 +795,9 @@ export function ProductPage({
 
                 {/* Preço estilo Mercado Livre, igual ao da escova. */}
                 <div className="mt-2">
-                  {compareAtPrice > displayUnit && (
+                  {displayCompareTotal > displayUnit && (
                     <p className="text-xs text-[var(--dim)]">
-                      {tr("store.fromPrice")} <s>{money(compareAtPrice)}</s>
+                      {tr("store.fromPrice")} <s>{money(displayCompareTotal)}</s>
                       
                     </p>
                   )}
@@ -814,7 +817,7 @@ export function ProductPage({
                   {!intl && unitPrice > 0 && (
                     <p className="mt-1 text-sm">
                       {tr("store.orPixA")}{" "}
-                      <strong>{money(pixPrice)}</strong>{" "}
+                      <strong>{money(pixTotal)}</strong>{" "}
                       {tr("store.orPixB")}
                       {settings.pixDiscountPercent > 0 && (
                         <span className="font-semibold text-emerald-600"> ({settings.pixDiscountPercent}% OFF)</span>
@@ -823,7 +826,7 @@ export function ProductPage({
                   )}
                   {!intl && unitPrice > 0 && (
                     <p className="text-sm text-[var(--dim)]">
-                      {tr("store.installments", { v: money(Math.round(unitPrice / 12)) })}
+                      {tr("store.installments", { v: money(Math.round(qtyTotal / 12)) })}
                     </p>
                   )}
                   {intl && (
@@ -831,7 +834,7 @@ export function ProductPage({
                       {tr("product.paypalNote")}
                     </p>
                   )}
-                  {qty > 1 && (<p className="mt-1.5 text-sm font-semibold">{locale === "en" ? `Total for ${qty} units:` : locale === "es" ? `Total de ${qty} unidades:` : `Total de ${qty} unidades:`} <strong>{money(qtyTotal)}</strong> ({money(effUnit)} {locale === "en" ? "each" : "cada"})</p>)}
+                  {qty > 1 && (<p className="mt-1.5 text-sm font-semibold text-emerald-700">{locale === "en" ? `${qty} units at ${money(effUnit)} each` : locale === "es" ? `${qty} unidades a ${money(effUnit)} cada una` : `${qty} unidades saindo a ${money(effUnit)} cada`}{tierPercent > 0 ? (locale === "en" ? ` · ${tierPercent}% off` : locale === "es" ? ` · ${tierPercent}% de descuento` : ` · ${tierPercent}% de desconto`) : ""}</p>)}
                 </div>
 
                 {/* Limpeza de repetições (29/12/2026): o bloco verde

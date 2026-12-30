@@ -1220,9 +1220,8 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
   // Preço grande acompanha o kit: 2/3 unidades mostram o preço por
   // unidade do kit, % OFF recalculado, Pix e parcelas sobre o total
   // do kit — o mesmo valor da sacola e do checkout.
-  const displayUnit = settings.priceCents + includedShippingCents; // preço grande sempre de 1 unidade
-  const displayCompareCents =
-    settings.compareAtCents + (qty > 0 ? Math.round(includedShippingCents / qty) : 0);
+  const displayUnit = qtyTotal; // preço grande acompanha a quantidade
+  const displayCompareCents = settings.compareAtCents * qty + includedShippingCents;
   const displayDiscount =
     displayCompareCents > displayUnit
       ? Math.round((1 - displayUnit / displayCompareCents) * 100)
@@ -1459,7 +1458,7 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
               {!isIntl && (
                 <p className="mt-1 text-sm">
                   {t("store.orPixA")}{" "}
-                  <strong>{money(pixPrice)}</strong>{" "}
+                  <strong>{money(pixTotal)}</strong>{" "}
                   {t("store.orPixB")}
                   {settings.pixDiscountPercent > 0 && (
                     <span className="font-semibold text-emerald-600"> ({settings.pixDiscountPercent}% OFF)</span>
@@ -1468,7 +1467,7 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
               )}
               {!isIntl && (
                 <p className="text-sm text-[var(--dim)]">
-                  {t("store.installments", { v: money(Math.round(settings.priceCents / 12)) })}
+                  {t("store.installments", { v: money(Math.round(qtyTotal / 12)) })}
                 </p>
               )}
               {isIntl && includedShippingCents > 0 && (
@@ -1481,7 +1480,7 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
                   {t("product.paypalNote")}
                 </p>
               )}
-              {qty > 1 && (<p className="mt-1.5 text-sm font-semibold">{locale === "en" ? `Total for ${qty} units:` : locale === "es" ? `Total de ${qty} unidades:` : `Total de ${qty} unidades:`} <strong>{money(qtyTotal)}</strong> ({money(effUnit)} {locale === "en" ? "each" : "cada"})</p>)}
+              {qty > 1 && (<p className="mt-1.5 text-sm font-semibold text-emerald-700">{locale === "en" ? `${qty} units at ${money(effUnit)} each` : locale === "es" ? `${qty} unidades a ${money(effUnit)} cada una` : `${qty} unidades saindo a ${money(effUnit)} cada`}{tierPct > 0 ? (locale === "en" ? ` · ${tierPct}% off` : locale === "es" ? ` · ${tierPct}% de descuento` : ` · ${tierPct}% de desconto`) : ""}</p>)}
             </div>
 
             {/* Entrega estimada automática: detecta a cidade do visitante
