@@ -1545,14 +1545,46 @@ function ShippingBrandMark({ id, large }: { id: "correios" | "sedex" | "pac"; la
   );
 }
 
+const SHIPPING_INFO: Record<"correios" | "sedex" | "pac", { name: string; text: string }> = {
+  correios: {
+    name: "Correios",
+    text: "Seu pedido pode ser enviado pelos Correios, com código de rastreio para acompanhar a entrega. O prazo estimado aparece nesta página e no checkout.",
+  },
+  sedex: {
+    name: "SEDEX",
+    text: "O SEDEX é a forma de envio mais rápida dos Correios. Na VF Shop, a Entrega Expressa tem prazo estimado de 2 a 3 dias úteis, podendo variar conforme a região.",
+  },
+  pac: {
+    name: "PAC",
+    text: "O PAC é a forma de envio econômica dos Correios. Na VF Shop, a Entrega Padrão tem prazo estimado de 3 a 5 dias úteis, podendo variar conforme a região.",
+  },
+};
+
 export function ShippingBadges({ large }: { large?: boolean } = {}) {
+  const [open, setOpen] = useState<"correios" | "sedex" | "pac" | null>(null);
   return (
-    <div className="flex flex-wrap items-center gap-1.5" aria-label="Formas de envio: Correios, SEDEX e PAC">
-      {(["correios", "sedex", "pac"] as const).map((id) => (
-        <span key={id} className="inline-flex items-center overflow-hidden rounded-md bg-white shadow-sm ring-1 ring-black/5">
-          <ShippingBrandMark id={id} large={large} />
-        </span>
-      ))}
+    <div>
+      <div className="flex flex-wrap items-center gap-1.5" aria-label="Formas de envio: Correios, SEDEX e PAC">
+        {(["correios", "sedex", "pac"] as const).map((id) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => setOpen((v) => (v === id ? null : id))}
+            aria-expanded={open === id}
+            aria-label={`Ver explicação sobre ${SHIPPING_INFO[id].name}`}
+            title={SHIPPING_INFO[id].name}
+            className="inline-flex min-h-11 items-center overflow-hidden rounded-md bg-white shadow-sm ring-1 ring-black/5 transition active:scale-[0.97]"
+          >
+            <ShippingBrandMark id={id} large={large} />
+          </button>
+        ))}
+      </div>
+      {open && (
+        <p className="mt-2 max-w-md rounded-lg bg-white/95 p-2.5 text-left text-[13px] leading-relaxed text-gray-700 shadow-sm ring-1 ring-black/5">
+          <strong>{SHIPPING_INFO[open].name}: </strong>
+          {SHIPPING_INFO[open].text}
+        </p>
+      )}
     </div>
   );
 }
@@ -2222,6 +2254,7 @@ export function DeliveryEstimate({ settings, intlShippingIncluded = false }: { s
   const [loc, setLoc] = useState<DeliveryLocation | null>(null);
   const [done, setDone] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
+  const [showReturn, setShowReturn] = useState(false);
 
   // Prazo do frete padrão configurado no Admin (campo `eta`); padrão 3 a 5.
   // No mercado internacional o prazo NÃO é o do Brasil: é o do frete
@@ -2341,13 +2374,39 @@ export function DeliveryEstimate({ settings, intlShippingIncluded = false }: { s
             )}
           </ul>
           <div className="mt-3 space-y-2 border-t border-[var(--border)] pt-3">
-            <p className="flex items-start gap-2">
-              <RotateCcw size={18} className="mt-0.5 shrink-0 text-[#00a650]" />
-              <span>
-                <span className="font-bold text-[#00a650]">{t("store.deliveryReturnTitle")}</span>{" "}
-                <span className="text-gray-500">{t("store.deliveryReturnText")}</span>
-              </span>
-            </p>
+            <div>
+              <button
+                type="button"
+                onClick={() => setShowReturn((v) => !v)}
+                aria-expanded={showReturn}
+                className="flex min-h-11 w-full items-start gap-2 text-left"
+              >
+                <RotateCcw size={18} className="mt-0.5 shrink-0 text-[#00a650]" />
+                <span>
+                  <span className="font-bold text-[#00a650] underline decoration-dotted underline-offset-2">{t("store.deliveryReturnTitle")}</span>{" "}
+                  <span className="text-gray-500">{t("store.deliveryReturnText")}</span>
+                </span>
+              </button>
+              {showReturn && (
+                <div className="ml-6 mt-1 rounded-lg bg-white p-2.5 text-[13px] leading-relaxed text-gray-700 ring-1 ring-black/5">
+                  <p>
+                    {isIntl
+                      ? "You can request a return within 7 days after delivery. Contact support with your order code, name and reason, and our team will guide you through the next steps."
+                      : "Você pode pedir a devolução em até 7 dias a partir do recebimento. Chame o suporte informando o código do pedido, seu nome e o motivo, e nossa equipe vai orientar os próximos passos. O reembolso é analisado e aprovado pela loja, não é automático."}
+                  </p>
+                  {!isIntl && (
+                    <a
+                      href={whatsappSupportUrl("Olá! Preciso de ajuda com a devolução do meu pedido na VF Shop. Meu código do pedido é: ")}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="mt-2 inline-flex min-h-11 items-center font-bold text-[#00a650] underline underline-offset-2"
+                    >
+                      Falar com o suporte no WhatsApp
+                    </a>
+                  )}
+                </div>
+              )}
+            </div>
             <p className="flex items-start gap-2">
               <ShieldCheck size={18} className="mt-0.5 shrink-0 text-[#2563eb]" />
               <span>
