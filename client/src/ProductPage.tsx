@@ -1160,15 +1160,14 @@ export function ProductPage({
       {product && unitPrice > 0 && barVisible && (
         <div className={`vf-slide-up fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border)] bg-[var(--surface)] px-3 pb-safe pt-2.5 shadow-[0_-4px_20px_rgba(0,0,0,0.12)] md:hidden`}>
           <div className="mx-auto flex max-w-3xl items-center gap-2.5">
-            <div className="hidden min-w-0 flex-1 min-[420px]:block">
-              <p className="truncate text-sm font-bold">
-                {money(qtyTotal)}
-                {qty > 1 && <span className="font-semibold text-[var(--dim)]">{tr("store.bottomBarUnits", { qty })}</span>}
-              </p>
-              {!intl && (
-                <p className="truncate text-xs text-[var(--dim)]">{tr("store.bottomBarPix", { v: money(pixTotal) })}</p>
-              )}
-            </div>
+            <button
+              type="button"
+              onClick={addToBag}
+              aria-label={tr("store.addToBag")}
+              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border-2 border-[#3483fa] bg-white text-[#3483fa]"
+            >
+              <ShoppingBag size={22} />
+            </button>
             <button
               type="button"
               onClick={startCheckout}
