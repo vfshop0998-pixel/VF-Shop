@@ -499,10 +499,8 @@ export function ProductPage({
   const pixTotal = settings.pixDiscountPercent > 0
     ? Math.round(qtyTotal * (1 - settings.pixDiscountPercent / 100))
     : qtyTotal;
-  // Preço grande acompanha o kit escolhido: com 2/3 unidades ele vira
-  // o preço por unidade do kit (com "/un."), o % OFF recalcula sobre
-  // o preço "de" e Pix/parcelas passam a ser sobre o total do kit —
-  // o mesmo valor que vai para a sacola e para o checkout.
+  // Preço grande sempre de 1 unidade, limpo: quantidade não troca
+  // o preço principal nem Pix/parcela (correção 29/12/2026).
   const displayUnit = unitPrice; // preço grande sempre de 1 unidade, limpo (29/12/2026)
   const displayDiscount =
     product && compareAtPrice > displayUnit
