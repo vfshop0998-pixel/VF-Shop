@@ -264,7 +264,6 @@ export function ReviewSummaryTop({ reviews, avg }: { reviews: Review[]; avg: num
   const move = (delta: number) =>
     setOpenIdx((i) => (i === null ? i : (i + delta + media.length) % media.length));
 
-  const topics = reviewTopicExcerpts(reviews, locale);
   const shownMedia = media.slice(0, 3);
   const extraMedia = media.length - shownMedia.length;
   const goReviews = () =>
@@ -273,7 +272,7 @@ export function ReviewSummaryTop({ reviews, avg }: { reviews: Review[]; avg: num
   return (
     <section
       aria-label={locale === "en" ? "Product reviews" : locale === "es" ? "Opiniones del producto" : "Avaliações do produto"}
-      className="mt-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-2.5"
+      className="mt-1"
     >
       <button
         type="button"
@@ -289,22 +288,7 @@ export function ReviewSummaryTop({ reviews, avg }: { reviews: Review[]; avg: num
         </span>
         <ChevronRight size={20} className="ml-auto shrink-0 text-[var(--dim)]" />
       </button>
-      <div className="mt-1.5 rounded-lg bg-black/[0.04] p-2.5">
-        <h2 className="font-display text-base font-extrabold">
-          {locale === "en" ? "Review summary" : locale === "es" ? "Resumen de las opiniones" : "Resumo das avaliações"}
-        </h2>
-        {topics.length > 0 && (
-          <ul className="mt-1.5 space-y-1 text-sm leading-snug">
-            {topics.map((t) => (
-              <li key={`${t.label}-${t.text}`} className="flex gap-2">
-                <span aria-hidden="true">•</span>
-                <span>
-                  <strong className="font-extrabold">{t.label}:</strong> {t.text}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
+      <div>
         {shownMedia.length > 0 && (
           <div className="mt-2 flex gap-1.5">
             {shownMedia.map((m, i) => (
@@ -331,7 +315,7 @@ export function ReviewSummaryTop({ reviews, avg }: { reviews: Review[]; avg: num
                           ? `Ampliar la foto de la opinión de ${m.name}`
                           : `Ampliar foto da avaliação de ${m.name}`
                 }
-                className="relative h-20 min-w-0 flex-1 overflow-hidden rounded-lg bg-black/5"
+                className="relative h-16 min-w-0 flex-1 overflow-hidden rounded-lg bg-black/5"
               >
                 {m.thumb ? (
                   <img src={m.thumb} alt="" className="h-full w-full object-cover" loading="lazy" />
@@ -463,29 +447,13 @@ export function ReviewSummaryTop({ reviews, avg }: { reviews: Review[]; avg: num
  */
 export function TrustNearBuy() {
   const { locale, isIntl } = useLocale();
-  const items =
+  const line =
     locale === "en"
-      ? ["Protected purchase", "Returns within 7 days", "Secure payment", "Store support"]
+      ? "Protected purchase · Returns within 7 days · Secure payment"
       : locale === "es"
-        ? ["Compra protegida", "Devolución en 7 días", "Pago seguro", "Soporte de la tienda"]
+        ? "Compra protegida · Devolución en 7 días · Pago seguro"
         : isIntl
-          ? ["Compra protegida", "Devolução em até 7 dias", "Pagamento seguro", "Suporte da loja"]
-          : [
-              "Compra protegida",
-              "Devolução em até 7 dias",
-              "Pix e cartão em até 12x",
-              "Suporte no WhatsApp",
-            ];
-  return (
-    <ul className="mt-2 flex flex-wrap gap-1.5" aria-label={items.join(", ")}>
-      {items.map((item) => (
-        <li
-          key={item}
-          className="rounded-full bg-[var(--space-surface-alt)] px-2.5 py-1 text-xs font-bold leading-tight"
-        >
-          ✓ {item}
-        </li>
-      ))}
-    </ul>
-  );
+          ? "Compra protegida · Devolução em até 7 dias · Pagamento seguro"
+          : "Compra protegida · Devolução em até 7 dias · Pix e cartão";
+  return <p className="mt-2 text-center text-xs font-semibold text-[var(--dim)]">✓ {line}</p>;
 }

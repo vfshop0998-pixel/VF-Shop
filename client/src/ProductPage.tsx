@@ -907,16 +907,6 @@ export function ProductPage({
                     })}
                   </div>
                 )}
-
-                {unitPrice > 0 && (
-                  <p className="mt-2 text-sm font-semibold">
-                    {locale === "en"
-                      ? `You are taking ${qty} ${qty === 1 ? "unit" : "units"}`
-                      : locale === "es"
-                        ? `Llevas ${qty} ${qty === 1 ? "unidad" : "unidades"}`
-                        : `Você está levando ${qty} ${qty === 1 ? "unidade" : "unidades"}`}
-                  </p>
-                )}
                 {unitPrice > 0 ? (
                   <>
                     {/* Botões estilo Mercado Livre, iguais aos da escova. */}
@@ -927,13 +917,6 @@ export function ProductPage({
               className="font-display mt-2 flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-[#3483fa] text-base font-black uppercase tracking-wide text-white shadow-md active:scale-[0.99]"
                     >
                       <Zap size={22} /> {buyButtonLabel(settings, locale, "buyNow", tr("store.buyNow"))}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={addToBag}
-                      className="font-display mt-1.5 flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-[#d9e7fa] text-base font-extrabold text-[#3483fa] active:scale-[0.99]"
-                    >
-                      <ShoppingBag size={21} /> {buyButtonLabel(settings, locale, "addToBag", tr("store.addToBag"))}
                     </button>
                   </>
                 ) : (
@@ -948,14 +931,14 @@ export function ProductPage({
                     o caminho óbvio; levar mais é opcional, abaixo do
                     botão, sem travar a primeira compra. */}
                 {!isAppmaxTestProduct && (
-                  <div className="mt-3 border-t border-[var(--border)] pt-1">
-                    <p className="mt-1 text-sm font-bold">
+                  <details className="mt-3 border-t border-[var(--border)] pt-2">
+                    <summary className="cursor-pointer py-1 text-sm font-bold">
                       {locale === "en"
-                        ? "Want more than one? Optional"
+                        ? "Take more than one (optional)"
                         : locale === "es"
-                          ? "¿Quieres más de uno? Opcional"
-                          : "Quer levar mais de um? Opcional"}
-                    </p>
+                          ? "Llevar más de uno (opcional)"
+                          : "Levar mais de um (opcional)"}
+                    </summary>
                 {/* Kits em quadradinhos estilo Velo, componente único. */}
                     <KitSelector tiers={tiers} unitPriceCents={unitPrice} activeMinQty={activeTier.minQty} onSelect={setQty} money={money} locale={locale} />
 
@@ -982,7 +965,7 @@ export function ProductPage({
                   </div>
                 </div>
 
-                  </div>
+                  </details>
                 )}
 
                 {/* Vendedor/loja: quem vende, direto ao ponto. */}
@@ -990,15 +973,6 @@ export function ProductPage({
                   <BadgeCheck size={16} className="shrink-0 text-[var(--accent)]" />
                   <span className="text-[var(--dim)]">{withNoTranslate(tr("store.soldBy", { name: product?.storeName || "VF Shop" }), product?.storeName || "VF Shop")}</span>
                 </p>
-
-                <ul className="mt-2 space-y-1 text-sm">
-                  <li className="flex items-center gap-2">
-                    <ShieldCheck size={17} className="text-[var(--accent)]" /> {tr("store.protectedLine")}
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <Clock3 size={17} className="text-[var(--accent)]" /> {tr("store.postLine")}
-                  </li>
-                </ul>
               </div>
             </div>
 
@@ -1179,19 +1153,6 @@ export function ProductPage({
       {product && unitPrice > 0 && barVisible && (
         <div className={`vf-slide-up fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border)] bg-[var(--surface)] px-3 pb-safe pt-2.5 shadow-[0_-4px_20px_rgba(0,0,0,0.12)] md:hidden`}>
           <div className="mx-auto flex max-w-3xl items-center gap-2.5">
-            <button
-              type="button"
-              onClick={addToBag}
-              aria-label={tr("store.bagOpenAria")}
-              className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-full border-2 border-[var(--accent)] text-[var(--accent)]"
-            >
-              <ShoppingBag size={21} />
-              {inBag && (
-                <span className="font-display absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--orange)] px-1 text-[11px] font-black text-white">
-                  {qty}
-                </span>
-              )}
-            </button>
             <div className="hidden min-w-0 flex-1 min-[420px]:block">
               <p className="truncate text-sm font-bold">
                 {money(qtyTotal)}

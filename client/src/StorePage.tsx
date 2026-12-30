@@ -1530,14 +1530,6 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
                 ))}
               </div>
             ) : null}
-
-            <p className="mt-2 text-sm font-semibold">
-              {locale === "en"
-                ? `You are taking ${qty} ${qty === 1 ? "unit" : "units"}`
-                : locale === "es"
-                  ? `Llevas ${qty} ${qty === 1 ? "unidad" : "unidades"}`
-                  : `Você está levando ${qty} ${qty === 1 ? "unidade" : "unidades"}`}
-            </p>
             {/* Botões estilo Mercado Livre: "Comprar agora" azul cheio e
                 "Adicionar ao carrinho" azul claro. */}
             <button
@@ -1548,26 +1540,19 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
             >
               <Zap size={22} /> {buyButtonLabel(settings, locale, "buyNow", t("store.buyNow"))}
             </button>
-            <button
-              type="button"
-              onClick={addToBag}
-              className="font-display mt-1.5 flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-[#d9e7fa] text-base font-extrabold text-[#3483fa] active:scale-[0.99]"
-            >
-              <ShoppingBag size={21} /> {buyButtonLabel(settings, locale, "addToBag", t("store.addToBag"))}
-            </button>
 
             <TrustNearBuy />
 
             {/* Kits fora da decisão inicial (29/12/2026): Leve 1 é o
                 caminho óbvio; levar mais é opcional, abaixo do botão. */}
-            <div className="mt-3 border-t border-[var(--border)] pt-1">
-              <p className="mt-1 text-sm font-bold">
+            <details className="mt-3 border-t border-[var(--border)] pt-2">
+              <summary className="cursor-pointer py-1 text-sm font-bold">
                 {locale === "en"
-                  ? "Want more than one? Optional"
+                  ? "Take more than one (optional)"
                   : locale === "es"
-                    ? "¿Quieres más de uno? Opcional"
-                    : "Quer levar mais de um? Opcional"}
-              </p>
+                    ? "Llevar más de uno (opcional)"
+                    : "Levar mais de um (opcional)"}
+              </summary>
             {/* Kits em quadradinhos estilo Velo, componente único. */}
             <KitSelector tiers={tiers} unitPriceCents={settings.priceCents} activeMinQty={activeTier.minQty} onSelect={setQty} money={money} locale={locale} includedShippingCents={includedShippingCents} />
 
@@ -1602,25 +1587,13 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
               </div>
             </div>
 
-            </div>
+            </details>
 
             {/* Vendedor/loja: quem vende, direto ao ponto. */}
             <p className="mt-2 flex items-center gap-1.5 text-sm">
               <BadgeCheck size={16} className="shrink-0 text-[var(--accent)]" />
               <span className="text-[var(--dim)]">{withNoTranslate(t("store.soldBy", { name: copy?.storeName || "VF Shop" }), copy?.storeName || "VF Shop")}</span>
             </p>
-
-            <ul className="mt-2 space-y-1 text-sm">
-              <li className="flex items-center gap-2">
-                <ShieldCheck size={17} className="text-[var(--accent)]" /> {t("store.protectedLine")}
-              </li>
-              <li className="flex items-center gap-2">
-                <Clock3 size={17} className="text-[var(--accent)]" /> {t("store.postLine")}
-              </li>
-              <li className="flex items-center gap-2">
-                <Package size={17} className="text-[var(--accent)]" /> {t("store.boxLine")}
-              </li>
-            </ul>
 
             <SwipeCarousel label={locale === "en" ? "Product highlights" : locale === "es" ? "Ventajas del producto" : "Destaques do produto"}>
               {highlights.map((h) => (
@@ -1725,19 +1698,6 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
       {barVisible && (
         <div className="vf-slide-up fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border)] bg-[var(--surface)] px-3 pb-safe pt-2.5 shadow-[0_-4px_20px_rgba(0,0,0,0.12)] md:hidden">
           <div className="mx-auto flex max-w-3xl items-center gap-2.5">
-            <button
-              type="button"
-              onClick={addToBag}
-              aria-label={t("store.bagOpenAria")}
-              className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-full border-2 border-[var(--accent)] text-[var(--accent)]"
-            >
-              <ShoppingBag size={21} />
-              {inBag && (
-                <span className="font-display absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--orange)] px-1 text-[11px] font-black text-white">
-                  {qty}
-                </span>
-              )}
-            </button>
             <div className="hidden min-w-0 flex-1 min-[420px]:block">
               <p className="truncate text-sm font-bold">
                 {money(qtyTotal)}

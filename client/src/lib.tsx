@@ -262,7 +262,6 @@ export function KitSelector({
   const bestPercent = Math.max(...shown.map((t) => t.percent));
   return (
     <div className="mt-2" role="group" aria-label={translate(locale, "store.qtyGroupAria")}>
-      <p className="text-sm font-semibold">{translate(locale, "store.tierTitle")}</p>
       <div className="mt-1.5 grid grid-cols-3 items-stretch gap-2">
         {shown.map((t) => {
           const productTotal = Math.round(unitPriceCents * t.minQty * (1 - t.percent / 100));
