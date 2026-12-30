@@ -918,6 +918,13 @@ export function ProductPage({
                     >
                       <Zap size={22} /> {buyButtonLabel(settings, locale, "buyNow", tr("store.buyNow"))}
                     </button>
+                    <button
+                      type="button"
+                      onClick={addToBag}
+                      className="font-display mx-auto mt-2 flex min-h-11 items-center justify-center gap-1.5 rounded-full bg-[#d9e7fa] px-6 text-sm font-extrabold text-[#3483fa] active:scale-[0.99]"
+                    >
+                      <ShoppingBag size={17} /> {buyButtonLabel(settings, locale, "addToBag", tr("store.addToBag"))}
+                    </button>
                   </>
                 ) : (
                   <p className="mt-5 rounded-xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800">

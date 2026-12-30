@@ -1540,6 +1540,13 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
             >
               <Zap size={22} /> {buyButtonLabel(settings, locale, "buyNow", t("store.buyNow"))}
             </button>
+            <button
+              type="button"
+              onClick={addToBag}
+              className="font-display mx-auto mt-2 flex min-h-11 items-center justify-center gap-1.5 rounded-full bg-[#d9e7fa] px-6 text-sm font-extrabold text-[#3483fa] active:scale-[0.99]"
+            >
+              <ShoppingBag size={17} /> {buyButtonLabel(settings, locale, "addToBag", t("store.addToBag"))}
+            </button>
 
             <TrustNearBuy />
 
