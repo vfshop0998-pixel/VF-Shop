@@ -2249,6 +2249,97 @@ export async function detectDeliveryLocation(): Promise<DeliveryLocation | null>
   return null;
 }
 
+
+/** Chat de devolução (30/12/2026): perguntas automáticas passo a passo,
+ *  foto do produto quando faz sentido e resumo final para a loja analisar.
+ *  Não promete reembolso automático: a loja analisa e decide. */
+export function ReturnChat({ isIntl }: { isIntl: boolean }) {
+  const [step, setStep] = useState(0);
+  const [reason, setReason] = useState("");
+  const [orderCode, setOrderCode] = useState("");
+  const [name, setName] = useState("");
+  const [detail, setDetail] = useState("");
+  const [photoName, setPhotoName] = useState("");
+  const [photoUrl, setPhotoUrl] = useState("");
+  const reasons = isIntl
+    ? ["Arrived broken or damaged", "Arrived with a defect / not working", "Different from what I ordered", "I changed my mind"]
+    : ["Chegou quebrado ou danificado", "Chegou com defeito / não funciona", "Veio diferente do que pedi", "Mudei de ideia"];
+  const needsPhoto = /quebrado|defeito|diferente|broken|defect|Different/i.test(reason);
+  const bubble = "max-w-[88%] rounded-2xl rounded-bl-md bg-white px-3 py-2 text-[13px] leading-relaxed text-gray-800 shadow-sm ring-1 ring-black/5";
+  const chip = "min-h-11 rounded-full bg-white px-3 py-2 text-left text-[13px] font-semibold text-[#07507e] ring-1 ring-[#07507e]/25 active:bg-blue-50";
+  const inputCls = "min-h-11 w-full rounded-xl bg-white px-3 py-2 text-sm text-gray-900 ring-1 ring-black/10 outline-none focus:ring-2 focus:ring-[#07507e]";
+  const summary = isIntl
+    ? `Hello! I would like to request a return analysis at VF Shop.\nOrder code: ${orderCode}\nName: ${name}\nWhat happened: ${reason}\nDetails: ${detail || "-"}\n${photoName ? "I have a photo of the product to send here in this chat." : ""}`
+    : `Olá! Quero pedir a análise de devolução na VF Shop.\nCódigo do pedido: ${orderCode}\nNome: ${name}\nO que aconteceu: ${reason}\nDetalhes: ${detail || "-"}\n${photoName ? "Tenho a foto do produto para enviar aqui nesta conversa." : ""}`;
+  return (
+    <div className="mt-2 space-y-2 rounded-2xl bg-[#eef6fb] p-3 ring-1 ring-black/5" aria-live="polite">
+      <div className={bubble}>{isIntl ? "Hi! I will help with your return. What happened with your product?" : "Oi! Vou te ajudar com a devolução. O que aconteceu com o seu produto?"}</div>
+      {step === 0 && (
+        <div className="flex flex-wrap gap-2">
+          {reasons.map((r) => (
+            <button key={r} type="button" className={chip} onClick={() => { setReason(r); setStep(1); }}>{r}</button>
+          ))}
+        </div>
+      )}
+      {reason && <div className="ml-auto max-w-[88%] rounded-2xl rounded-br-md bg-[#07507e] px-3 py-2 text-[13px] font-semibold text-white">{reason}</div>}
+      {step >= 1 && (
+        <>
+          <div className={bubble}>{isIntl ? "Got it. What is your order code and your name?" : "Entendi. Qual é o código do seu pedido e o seu nome?"}</div>
+          {step === 1 ? (
+            <div className="space-y-2">
+              <input className={inputCls} value={orderCode} onChange={(e) => setOrderCode(e.target.value)} placeholder={isIntl ? "Order code" : "Código do pedido"} autoComplete="off" />
+              <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} placeholder={isIntl ? "Your name" : "Seu nome"} autoComplete="name" />
+              <button type="button" disabled={!orderCode.trim() || !name.trim()} onClick={() => setStep(2)} className="min-h-11 w-full rounded-full bg-[#00a650] px-4 font-bold text-white disabled:opacity-40">{isIntl ? "Continue" : "Continuar"}</button>
+            </div>
+          ) : (
+            <div className="ml-auto max-w-[88%] rounded-2xl rounded-br-md bg-[#07507e] px-3 py-2 text-[13px] font-semibold text-white">{orderCode} · {name}</div>
+          )}
+        </>
+      )}
+      {step >= 2 && (
+        <>
+          <div className={bubble}>{needsPhoto
+            ? (isIntl ? "Can you send a photo showing how the product arrived? That helps our team analyze it." : "Você consegue enviar uma foto mostrando como o produto está? Isso ajuda nossa equipe a analisar.")
+            : (isIntl ? "Tell us a little more about what happened." : "Conta um pouquinho mais sobre o que aconteceu.")}</div>
+          {step === 2 ? (
+            <div className="space-y-2">
+              {needsPhoto && (
+                <label className="flex min-h-11 cursor-pointer items-center justify-center rounded-full bg-white px-4 text-[13px] font-bold text-[#07507e] ring-1 ring-[#07507e]/25">
+                  {photoName ? (isIntl ? "Change photo" : "Trocar foto") : (isIntl ? "Choose product photo" : "Escolher foto do produto")}
+                  <input type="file" accept="image/*" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; if (f) { setPhotoName(f.name); setPhotoUrl(URL.createObjectURL(f)); } }} />
+                </label>
+              )}
+              {photoUrl && <img src={photoUrl} alt={isIntl ? "Product photo" : "Foto do produto"} className="max-h-44 w-full rounded-xl object-cover" />}
+              <textarea className={inputCls} value={detail} onChange={(e) => setDetail(e.target.value)} rows={3} placeholder={isIntl ? "Describe what happened (optional)" : "Descreva o que aconteceu (opcional)"} />
+              <button type="button" onClick={() => setStep(3)} className="min-h-11 w-full rounded-full bg-[#00a650] px-4 font-bold text-white">{isIntl ? "See summary" : "Ver resumo"}</button>
+            </div>
+          ) : null}
+        </>
+      )}
+      {step >= 3 && (
+        <>
+          <div className={bubble}>
+            <p className="font-bold">{isIntl ? "Summary for analysis" : "Resumo para análise"}</p>
+            <p className="mt-1 whitespace-pre-line">{summary}</p>
+            <p className="mt-2 text-gray-500">{isIntl ? "Our team will analyze your case and guide the next steps. The refund is not automatic." : "Nossa equipe vai analisar o seu caso e orientar os próximos passos. O reembolso não é automático."}</p>
+          </div>
+          {!isIntl ? (
+            <a href={whatsappSupportUrl(summary)} target="_blank" rel="noreferrer" className="flex min-h-11 items-center justify-center rounded-full bg-[#00a650] px-4 text-center font-bold text-white">
+              Enviar para análise no suporte
+            </a>
+          ) : (
+            <a href={`mailto:suporte.vfshop@gmail.com?subject=${encodeURIComponent("Return analysis - VF Shop")}&body=${encodeURIComponent(summary)}`} className="flex min-h-11 items-center justify-center rounded-full bg-[#00a650] px-4 text-center font-bold text-white">
+              Send for analysis to support
+            </a>
+          )}
+          {photoName && <p className="text-center text-[12px] text-gray-500">{isIntl ? "Attach the chosen photo in the support chat." : "Anexe a foto escolhida na conversa com o suporte."}</p>}
+          <button type="button" onClick={() => { setStep(0); setReason(""); setDetail(""); setPhotoName(""); setPhotoUrl(""); }} className="min-h-11 w-full text-[13px] font-semibold text-[#07507e] underline underline-offset-2">{isIntl ? "Start over" : "Começar de novo"}</button>
+        </>
+      )}
+    </div>
+  );
+}
+
 export function DeliveryEstimate({ settings, intlShippingIncluded = false }: { settings: Settings; intlShippingIncluded?: boolean }) {
   const { t, isIntl, locale, money } = useLocale();
   const [loc, setLoc] = useState<DeliveryLocation | null>(null);
@@ -2387,25 +2478,7 @@ export function DeliveryEstimate({ settings, intlShippingIncluded = false }: { s
                   <span className="text-gray-500">{t("store.deliveryReturnText")}</span>
                 </span>
               </button>
-              {showReturn && (
-                <div className="ml-6 mt-1 rounded-lg bg-white p-2.5 text-[13px] leading-relaxed text-gray-700 ring-1 ring-black/5">
-                  <p>
-                    {isIntl
-                      ? "You can request a return within 7 days after delivery. Contact support with your order code, name and reason, and our team will guide you through the next steps."
-                      : "Você pode pedir a devolução em até 7 dias a partir do recebimento. Chame o suporte informando o código do pedido, seu nome e o motivo, e nossa equipe vai orientar os próximos passos. O reembolso é analisado e aprovado pela loja, não é automático."}
-                  </p>
-                  {!isIntl && (
-                    <a
-                      href={whatsappSupportUrl("Olá! Preciso de ajuda com a devolução do meu pedido na VF Shop. Meu código do pedido é: ")}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="mt-2 inline-flex min-h-11 items-center font-bold text-[#00a650] underline underline-offset-2"
-                    >
-                      Falar com o suporte no WhatsApp
-                    </a>
-                  )}
-                </div>
-              )}
+              {showReturn && <ReturnChat isIntl={isIntl} />}
             </div>
             <p className="flex items-start gap-2">
               <ShieldCheck size={18} className="mt-0.5 shrink-0 text-[#2563eb]" />
@@ -2534,9 +2607,9 @@ export function Footer({ settings, branding, market, localeOverride }: { setting
           {cnpj ? <p>CNPJ: {cnpj}</p> : null}
           <p>Rua Hannemann, 415 - Canindé, São Paulo - SP, 03031-040</p>
           <p>
-            Atendimento pelo{" "}
+            Atendimento no{" "}
             <a href={whatsappHref} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center px-1 font-semibold text-white underline underline-offset-2">
-              WhatsApp
+              suporte
             </a>{" "}
             e{" "}
             <a href="mailto:suporte.vfshop@gmail.com" className="inline-flex min-h-11 items-center px-1 font-semibold text-white underline underline-offset-2">
@@ -2593,7 +2666,7 @@ export function Footer({ settings, branding, market, localeOverride }: { setting
             <p>{t(footerInfo === "protected" ? "footer.protectedInfo" : "footer.refundInfo")}</p>
             {!intl ? (
               <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
-                <a href={whatsappHref} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center font-semibold text-white underline underline-offset-2">WhatsApp</a>
+                <a href={whatsappHref} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center font-semibold text-white underline underline-offset-2">suporte</a>
                 <a href="mailto:suporte.vfshop@gmail.com" className="inline-flex min-h-11 items-center font-semibold text-white underline underline-offset-2">suporte.vfshop@gmail.com</a>
               </p>
             ) : (
