@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode, type TouchEvent as ReactTouchEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ShieldCheck, Lock, BadgeCheck, Star, ChevronLeft, Truck, X, RotateCcw, Award, Zap, MoveHorizontal, Flame, Download, Check, MessageSquare, Bot, Send } from "lucide-react";
+import { ShieldCheck, Lock, BadgeCheck, Star, ChevronLeft, Truck, X, RotateCcw, Award, Zap, MoveHorizontal, Flame, Download, Check, MessageSquare, Bot, Send, Menu, Search, ShoppingBag } from "lucide-react";
 import { translate, useLocale, type Locale } from "./i18n";
 import {
   canInstallWithPrompt,
@@ -831,6 +831,61 @@ export function Stars({ value, size = 16 }: { value: number; size?: number }) {
         />
       ))}
     </span>
+  );
+}
+
+// Barra superior limpa da página de produto (pedido 29/12/2026):
+// menu hambúrguer de um lado, logomarca no meio, pesquisa e
+// sacolinha do outro. Não é fixa/pesada: rola junto com a página.
+export function ProductTopBar({ onBag, bagCount = 0 }: { onBag: () => void; bagCount?: number }) {
+  const { locale } = useLocale();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [q, setQ] = useState("");
+  const L = (pt: string, es: string, en: string) => (locale === "pt" ? pt : locale === "es" ? es : en);
+  const go = (hash: string) => { window.location.hash = hash; };
+  const links: Array<[string, string]> = [
+    [L("Início", "Inicio", "Home"), "#/"],
+    [L("Ofertas", "Ofertas", "Deals"), "#/ofertas"],
+    [L("Rastrear pedido", "Rastrear pedido", "Track order"), "#/rastrear"],
+  ];
+  return (
+    <div className="relative border-b border-[var(--border)] bg-white">
+      <div className="mx-auto flex max-w-5xl items-center justify-between px-3 py-2">
+        <button type="button" aria-label={L("Menu", "Menú", "Menu")} aria-expanded={menuOpen} onClick={() => { setMenuOpen((v) => !v); setSearchOpen(false); }} className="flex h-10 w-10 items-center justify-center rounded-full text-[var(--accent)] active:scale-[0.97]">
+          <Menu size={24} />
+        </button>
+        <a href="#/" aria-label="VF Shop" className="flex items-center justify-center">
+          <Logo height={36} />
+        </a>
+        <div className="flex items-center gap-1">
+          <button type="button" aria-label={L("Pesquisar", "Buscar", "Search")} aria-expanded={searchOpen} onClick={() => { setSearchOpen((v) => !v); setMenuOpen(false); }} className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--accent)]/10 text-[var(--accent)] active:scale-[0.97]">
+            <Search size={20} />
+          </button>
+          <button type="button" aria-label={L("Sacola", "Bolsa", "Bag")} onClick={onBag} className="relative flex h-10 w-10 items-center justify-center rounded-full bg-[var(--accent)]/10 text-[var(--accent)] active:scale-[0.97]">
+            <ShoppingBag size={20} />
+            {bagCount > 0 && <span className="absolute -right-0.5 -top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-[#00a650] px-1 text-[11px] font-black text-white">{bagCount}</span>}
+          </button>
+        </div>
+      </div>
+      {menuOpen && (
+        <nav className="absolute left-3 top-full z-50 w-52 rounded-2xl bg-white p-2 shadow-2xl ring-1 ring-[var(--border)]">
+          {links.map(([label, hash]) => (
+            <button key={hash} type="button" onClick={() => { setMenuOpen(false); go(hash); }} className="flex min-h-11 w-full items-center rounded-xl px-3 text-left text-sm font-bold text-[var(--text)] active:bg-[var(--accent)]/10">
+              {label}
+            </button>
+          ))}
+        </nav>
+      )}
+      {searchOpen && (
+        <form className="mx-auto max-w-5xl px-3 pb-3" role="search" onSubmit={(e) => { e.preventDefault(); const term = q.trim(); if (term) go(`#/busca?q=${encodeURIComponent(term)}`); }}>
+          <label className="relative block">
+            <Search size={18} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--dim)]" />
+            <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={L("Pesquisar na VF Shop", "Buscar en VF Shop", "Search VF Shop")} className="min-h-11 w-full rounded-full border border-[var(--border)] bg-white py-2.5 pl-10 pr-4 text-[15px] outline-none focus:ring-2 focus:ring-[var(--accent)]" />
+          </label>
+        </form>
+      )}
+    </div>
   );
 }
 

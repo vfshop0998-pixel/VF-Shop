@@ -41,6 +41,7 @@ resolveMedia,
 reviewVideoOf,
 tierPercentFor,
 OfferTopBar,
+ProductTopBar,
 OfferRedStrip,
 OfferCountdownClock,
 useGallerySwipe,
@@ -1324,6 +1325,7 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
     <div className="relative min-h-screen pb-24">
       <div ref={topRef} aria-hidden="true" className="absolute left-0 top-0 h-6 w-px" />
       <OfferTopBar settings={settings} intlFreeShipping={includedShippingCents > 0} />
+      <ProductTopBar onBag={() => setBagOpen(true)} bagCount={inBag ? qty : 0} />
       {/* Bolinha de avaliações removida da galeria (pedido do dono em
           26/12/2026): cobria parte da foto no celular. As avaliações
           reais seguem na seção de avaliações da página. */}

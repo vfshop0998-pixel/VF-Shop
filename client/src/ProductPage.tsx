@@ -21,6 +21,7 @@ import {
   DeliveryEstimate,
   Footer,
     OfferTopBar,
+  ProductTopBar,
   OfferRedStrip,
   OfferCountdownClock,
   useGallerySwipe,
@@ -579,6 +580,7 @@ export function ProductPage({
       {/* Ledzinho rolante no topo, igual ao da escova e editável no
           Admin (Produto & Loja → Ofertas) — vale para todas as páginas. */}
       <OfferTopBar settings={settings} />
+      <ProductTopBar onBag={() => setBagOpen(true)} bagCount={inBag ? qty : 0} />
       {/* Bolinha de avaliações removida da galeria (26/12/2026), igual
           à página da escova: cobria parte da foto no celular. */}
       <main className="mx-auto max-w-5xl">
