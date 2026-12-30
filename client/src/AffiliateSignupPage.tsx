@@ -1,10 +1,10 @@
 import { useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { Check, LayoutGrid, Send } from "lucide-react";
 import { api } from "./api";
 import { actionFields } from "./fields";
 import type { Actions } from "../../server/src/actions";
-import { Footer, Logo, fmtBRL } from "./lib";
+import { Footer, Logo } from "./lib";
 import { useLocale } from "./i18n";
 
 const FIELDS = actionFields<typeof Actions>();
@@ -26,22 +26,6 @@ export function AffiliateSignupPage() {
   const [whatsapp, setWhatsapp] = useState("");
   const [email, setEmail] = useState("");
   const [sent, setSent] = useState(false);
-  const store = useQuery({
-    queryKey: ["store"],
-    queryFn: () => api.getStore({ refCode: "" }),
-  });
-  const commissionPercent = store.data?.settings.defaultCommissionPercent ?? 30;
-  const feePercent = store.data?.settings.feePercent ?? 5;
-  const brushPriceCents = store.data?.settings.priceCents ?? 12990;
-  const saleWithCouponCents = Math.round(brushPriceCents * 0.9);
-  const commissionWithCouponCents = Math.round(
-    (saleWithCouponCents * commissionPercent) / 100,
-  );
-  const feeWithCouponCents = Math.round((saleWithCouponCents * feePercent) / 100);
-  const gainWithCouponCents = Math.max(
-    0,
-    commissionWithCouponCents - feeWithCouponCents,
-  );
   const signup = useMutation({
     mutationFn: () =>
       api.registerAffiliate({ name, whatsapp, email }),
@@ -82,33 +66,30 @@ export function AffiliateSignupPage() {
       <main className="mx-auto max-w-3xl px-4 pb-10 pt-5">
         <h1 className="font-display text-2xl font-black">{t("aff.signupTitle")}</h1>
         <p className="mt-1 text-[15px] text-[var(--dim)]">{t("aff.signupSubtitle")}</p>
-        <div className="mt-4 overflow-hidden rounded-3xl bg-gradient-to-br from-[#073b7a] via-[#0b63c7] to-[#0aa06e] p-5 text-white shadow-lg">
-          <div className="flex flex-col items-center gap-5 sm:flex-row">
-            <div className="relative mx-auto w-[150px] shrink-0 rounded-[28px] border-[6px] border-slate-900 bg-slate-100 p-2 shadow-2xl sm:mx-0">
-              <div className="mx-auto mb-2 h-4 w-16 rounded-full bg-slate-900" />
-              <p className="text-center text-[10px] font-bold uppercase tracking-wide text-slate-500">Exemplo visual</p>
-              <div className="mt-2 space-y-2">
-                {[
-                  ["Pix gerado! ⏳", "Sua comissão: R$ 18,50"],
-                  ["Venda Aprovada no Pix! 🎉", "Sua comissão: R$ 30,84"],
-                  ["Venda Aprovada no Pix! 🎉", "Sua comissão: R$ 47,90"],
-                  ["Pix gerado! ⏳", "Sua comissão: R$ 12,75"],
-                  ["Venda Aprovada no Pix! 🎉", "Sua comissão: R$ 62,30"],
-                ].map(([title, body]) => (
-                  <div key={title + body} className="rounded-2xl bg-white p-2 shadow-sm">
-                    <p className="text-[10px] font-extrabold leading-tight text-slate-900">{title}</p>
-                    <p className="mt-0.5 text-[10px] font-semibold leading-tight text-emerald-700">{body}</p>
-                    <p className="text-[9px] text-slate-400">VF Shop · agora</p>
+        <div className="vf-banner-in mt-4 overflow-hidden rounded-3xl bg-gradient-to-br from-[#073b7a] via-[#0b63c7] to-[#0aa06e] p-4 text-white shadow-lg">
+          <div className="flex items-center gap-4">
+            <div className="vf-banner-float relative w-[128px] shrink-0 rounded-[26px] border-[6px] border-slate-900 bg-slate-100 p-1.5 shadow-2xl">
+              <div className="mx-auto mb-1.5 h-3.5 w-14 rounded-full bg-slate-900" />
+              <div className="space-y-1.5">
+                {([
+                  ["Pix gerado! ⏳", "Comissão prevista: R$ 18,50 · Aguardando pagamento"],
+                  ["Venda Aprovada no Pix! 🎉", "Valor total da sua comissão: R$ 30,84 · Pagamento aprovado com sucesso"],
+                  ["Venda Aprovada no Cartão! 🎉", "Valor total da sua comissão: R$ 47,90 · Pagamento aprovado com sucesso"],
+                  ["Venda Aprovada no Pix! 🎉", "Valor total da sua comissão: R$ 62,30 · Pagamento aprovado com sucesso"],
+                ] as [string, string][]).map(([title, body], i) => (
+                  <div key={title + body} className="vf-premium-in rounded-2xl bg-white p-1.5 shadow-sm" style={{ animationDelay: `${i * 0.18}s` }}>
+                    <p className="text-[9px] font-extrabold leading-tight text-slate-900">{title}</p>
+                    <p className="mt-0.5 text-[8.5px] font-semibold leading-tight text-emerald-700">{body}</p>
+                    <p className="text-[8px] text-slate-400">VF Shop · agora</p>
                   </div>
                 ))}
               </div>
             </div>
-            <div className="min-w-0 flex-1 text-sm leading-relaxed">
-              <p className="font-display text-xl font-black leading-tight">Ganhe em vários produtos da VF Shop 💙</p>
-              <p className="mt-2 font-semibold">Comissões em média de <strong>30% até 60%</strong>, com valores diferentes em cada produto.</p>
-              <p className="mt-2"><strong>Criadoras convidadas:</strong> comissão especial de <strong>40%</strong>, ajustada na aprovação do cadastro.</p>
-              <p className="mt-2">Exemplo na escova de R$ 97,90: com cupom de 10%, a cliente paga R$ 88,11 e seu ganho líquido fica em cerca de <strong>R$ 30,84 por venda</strong>, já descontada a taxa da plataforma de 5%.</p>
-              <p className="mt-2 text-white/85">Afiliado comum, sem convite: comissão padrão de {commissionPercent}%, com exemplo líquido de {fmtBRL(gainWithCouponCents)} na escova. O ganho varia por produto e venda, sem promessa de ganho garantido.</p>
+            <div className="min-w-0 flex-1 text-[13px] leading-snug">
+              <p className="font-display text-lg font-black leading-tight">Ganhe em vários produtos da VF Shop 💙</p>
+              <p className="mt-1.5 font-semibold">Comissões em média de <strong>30% até 60%</strong>, com valores diferentes em cada produto.</p>
+              <p className="mt-1.5"><strong>Criadoras convidadas:</strong> comissão especial de <strong>40%</strong>, ajustada na aprovação.</p>
+              <p className="mt-1.5">Na escova de R$ 97,90, com cupom de 10%, seu ganho líquido fica em cerca de <strong>R$ 30,84 por venda</strong>.</p>
             </div>
           </div>
         </div>
@@ -139,12 +120,6 @@ export function AffiliateSignupPage() {
           </div>
         ) : (
           <>
-            <div className="mt-5 space-y-1 rounded-2xl bg-[var(--surface)] p-5 text-sm text-[var(--dim)] shadow-sm">
-              <p>{t("aff.signupStep1")}</p>
-              <p>{t("aff.signupStep2")}</p>
-              <p>{t("aff.signupStep3")}</p>
-            </div>
-
             <form
               className="mt-4 space-y-4 rounded-2xl bg-[var(--surface)] p-5 shadow-sm"
               onSubmit={(e) => {
