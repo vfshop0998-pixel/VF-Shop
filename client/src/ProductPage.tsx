@@ -1197,7 +1197,9 @@ export function ProductPage({
               )}
               <div className="min-w-0 flex-1">
                 <p className="line-clamp-2 text-sm font-bold leading-snug">{dispTitle}</p>
-                <p className="mt-0.5 text-sm text-[var(--dim)]">{tr("store.perUnit", { v: money(effUnit) })}</p>
+                <p className="font-display mt-1 text-xl font-black leading-tight">{money(qtyTotal)}</p>
+                {qty > 1 ? (<p className="mt-0.5 text-sm font-semibold text-emerald-700">{locale === "en" ? `${qty} units at ${money(effUnit)} each` : locale === "es" ? `${qty} unidades a ${money(effUnit)} cada una` : `${qty} unidades saindo a ${money(effUnit)} cada`}{tierPercent > 0 ? (locale === "en" ? ` · ${tierPercent}% off` : locale === "es" ? ` · ${tierPercent}% de descuento` : ` · ${tierPercent}% de desconto`) : ""}</p>) : (<p className="mt-0.5 text-sm text-[var(--dim)]">{locale === "en" ? "1 unit" : locale === "es" ? "1 unidad" : "1 unidade"}</p>)}
+
                 <div className="mt-2 flex items-center justify-between gap-2">
                   <div className="flex items-center rounded-full border border-[var(--border)]">
                     <button
@@ -1218,7 +1220,6 @@ export function ProductPage({
                       +
                     </button>
                   </div>
-                  <p className="font-display text-base font-black">{money(qtyTotal)}</p>
                 </div>
               </div>
             </div>
