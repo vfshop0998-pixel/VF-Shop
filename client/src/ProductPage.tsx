@@ -22,7 +22,7 @@ import {
   Footer,
     OfferTopBar,
   ProductTopBar,
-  useScrolledPast,
+  useBuyAreaOutOfView,
   OfferRedStrip,
   OfferCountdownClock,
   useGallerySwipe,
@@ -243,6 +243,7 @@ export function ProductPage({
   const [bagOpen, setBagOpen] = useState(false);
   const [inBag, setInBag] = useState(() => readBagDraft()?.slug === slug);
   const beforeAfterRef = useRef<HTMLDivElement>(null);
+  const buyAreaRef = useRef<HTMLDivElement>(null);
   // Variação escolhida pelo cliente: nome da variação → rótulo da opção.
   // Sem escolha, a opção padrão é a primeira de cada variação.
   const [selectedVariation, setSelectedVariation] = useState<Record<string, string>>(() => savedChoice?.selectedVariation ?? {});
@@ -310,8 +311,8 @@ export function ProductPage({
     }
   }, [product, locale, currency, setLocaleSession]);
 
-  const scrolledPast = useScrolledPast();
-  const barVisible = !bagOpen && !!product && scrolledPast;
+  const buyAreaOut = useBuyAreaOutOfView(buyAreaRef);
+  const barVisible = !bagOpen && !!product && buyAreaOut;
 
   // Gavetinha da sacola: fecha com Esc e trava a rolagem do fundo.
   useEffect(() => {
@@ -887,7 +888,7 @@ export function ProductPage({
                   </div>
                 )}
                 {unitPrice > 0 ? (
-                  <>
+                  <div ref={buyAreaRef}>
                     {!isAppmaxTestProduct && (
                       <div className="mt-3 flex items-center justify-between" aria-label={tr("store.quantity")}>
                         <span className="text-sm font-semibold text-[var(--dim)]">{tr("store.quantity")}</span>
@@ -916,7 +917,7 @@ export function ProductPage({
                       <ShoppingBag size={17} className="shrink-0" /> {buyButtonLabel(settings, locale, "addToBag", tr("store.addToBag"))}
                     </button>
                     </div>
-                  </>
+                  </div>
                 ) : (
                   <p className="mt-5 rounded-xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800">
                     {tr("product.pricePending")}

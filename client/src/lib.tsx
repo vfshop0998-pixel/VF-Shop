@@ -850,6 +850,37 @@ export function useScrolledPast(threshold = 420) {
   return past;
 }
 
+
+// Barra fixa do rodapé (pedido 29/12/2026): só aparece depois que a
+// área de compra (quantidade + Comprar Agora + Adicionar à Sacola)
+// sai da tela na rolagem, e some de novo ao voltar para cima dela.
+export function useBuyAreaOutOfView(ref: { current: HTMLElement | null }) {
+  const [out, setOut] = useState(false);
+  useEffect(() => {
+    const check = () => {
+      const el = ref.current;
+      if (!el) { setOut(false); return; }
+      setOut(el.getBoundingClientRect().bottom < 0);
+    };
+    check();
+    const t = window.setTimeout(check, 300);
+    window.addEventListener("scroll", check, { passive: true });
+    window.addEventListener("resize", check);
+    let obs: IntersectionObserver | null = null;
+    if (ref.current && typeof IntersectionObserver !== "undefined") {
+      obs = new IntersectionObserver(check, { threshold: 0 });
+      obs.observe(ref.current);
+    }
+    return () => {
+      window.clearTimeout(t);
+      window.removeEventListener("scroll", check);
+      window.removeEventListener("resize", check);
+      obs?.disconnect();
+    };
+  }, [ref]);
+  return out;
+}
+
 export function ProductTopBar({ onBag, bagCount = 0 }: { onBag: () => void; bagCount?: number }) {
   const { locale } = useLocale();
   const [menuOpen, setMenuOpen] = useState(false);

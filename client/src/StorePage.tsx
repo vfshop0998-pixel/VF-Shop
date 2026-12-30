@@ -42,7 +42,7 @@ reviewVideoOf,
 tierPercentFor,
 OfferTopBar,
 ProductTopBar,
-useScrolledPast,
+useBuyAreaOutOfView,
 OfferRedStrip,
 OfferCountdownClock,
 useGallerySwipe,
@@ -1198,6 +1198,7 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
   const [qty, setQty] = useState(() => savedChoice?.qty ?? 1);
   const topRef = useRef<HTMLDivElement>(null);
   const beforeAfterRef = useRef<HTMLDivElement>(null);
+  const buyAreaRef = useRef<HTMLDivElement>(null);
   const [bagOpen, setBagOpen] = useState(false);
   const [specsOpen, setSpecsOpen] = useState(false);
   const [inBag, setInBag] = useState(() => { const b = readBagDraft(); return !!b && (b.slug === "" || b.slug === "escova"); });
@@ -1234,8 +1235,8 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
   );
   const avg = reviews.length ? reviews.reduce((a, r) => a + r.rating, 0) / reviews.length : 0;
 
-  const scrolledPast = useScrolledPast();
-  const barVisible = !bagOpen && scrolledPast;
+  const buyAreaOut = useBuyAreaOutOfView(buyAreaRef);
+  const barVisible = !bagOpen && buyAreaOut;
 
   // Gavetinha da sacola: fecha com Esc e trava a rolagem do fundo.
   useEffect(() => {
@@ -1512,6 +1513,7 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
                 ))}
               </div>
             ) : null}
+            <div ref={buyAreaRef}>
             <div className="mt-3 flex items-center justify-between" aria-label={t("store.quantity")}>
               <span className="text-sm font-semibold text-[var(--dim)]">{t("store.quantity")}</span>
               <div className="flex items-center overflow-hidden rounded-lg border border-[var(--border)]">
@@ -1537,6 +1539,7 @@ export function StorePage({ settings: baseSettings, reviews: baseReviews }: { se
             >
               <ShoppingBag size={17} className="shrink-0" /> {buyButtonLabel(settings, locale, "addToBag", t("store.addToBag"))}
             </button>
+            </div>
             </div>
 
             <TrustNearBuy />
