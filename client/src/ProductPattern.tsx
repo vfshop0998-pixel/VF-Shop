@@ -286,7 +286,7 @@ export function ReviewSummaryTop({ reviews, avg }: { reviews: Review[]; avg: num
 
   return (
     <section
-      aria-label={locale === "en" ? "Product reviews" : locale === "es" ? "Opiniones del producto" : "Avaliações do produto"}
+      aria-label={locale === "en" ? "Reviews summary" : locale === "es" ? "Resumen de opiniones" : "Resumo de avaliações"}
       className="-mx-4 mt-3 border-y-8 border-[var(--space-surface-alt)] bg-[var(--surface)] px-4 py-3"
     >
       <button
@@ -296,7 +296,7 @@ export function ReviewSummaryTop({ reviews, avg }: { reviews: Review[]; avg: num
         aria-label={locale === "en" ? "See all reviews" : locale === "es" ? "Ver todas las opiniones" : "Ver todas as avaliações"}
       >
         <span className="font-display text-[15px] font-bold">
-          {locale === "en" ? "Product reviews" : locale === "es" ? "Opiniones del producto" : "Avaliações do produto"}
+          {locale === "en" ? "Reviews summary" : locale === "es" ? "Resumen de opiniones" : "Resumo de avaliações"}
         </span>
         <span className="text-[13px] leading-none tracking-[1px] text-[#ee4d2d]" aria-hidden="true">★★★★★</span>
         <span className="text-sm font-semibold text-[#ee4d2d]">{avg.toFixed(1).replace(".", ",")}/5</span>
