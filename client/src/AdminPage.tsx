@@ -38,6 +38,17 @@ Wallet,
 X,
 } from "lucide-react";
 import { api, type ApiResponse } from "./api";
+/** Detalhe técnico do erro do gateway (só Admin): ex. PAYEE_ACCOUNT_RESTRICTED. */
+function paymentErrorOf(paymentInfo: string): string {
+  try {
+    const info = JSON.parse(paymentInfo) as { errorDetail?: string; parts?: Array<{ info?: { errorDetail?: string } }> };
+    if (info.errorDetail) return info.errorDetail;
+    for (const part of info.parts ?? [])
+      if (part.info?.errorDetail) return part.info.errorDetail;
+  } catch { /* sem detalhe */ }
+  return "";
+}
+
 import { fileToBase64 } from "./sdk-client";
 import { actionFields } from "./fields";
 import type { Actions } from "../../server/src/actions";
@@ -3509,6 +3520,11 @@ function DashboardPanel({ pin, onNavigate }: { pin: string; onNavigate: (tab: Ad
                   {o.city}/{o.uf} · {PAY_LABELS[o.paymentMethod] ?? o.paymentMethod} · {o.paymentStatus === "aprovado" ? "Pago" : "Aguardando pagamento"}
                   {" · "}{o.affiliateCode ? `Afiliado ${o.affiliateCode}` : o.utmSource || o.utmCampaign ? [o.utmSource, o.utmMedium, o.utmCampaign].filter(Boolean).join(" · ") : o.referrer ? o.referrer : "Sem origem registrada"}
                 </p>
+                {paymentErrorOf(o.paymentInfo) && (
+                  <p className="mt-1 rounded-lg bg-red-50 px-2.5 py-1.5 text-xs font-semibold text-red-800">
+                    Erro do gateway: {paymentErrorOf(o.paymentInfo)}
+                  </p>
+                )}
               </li>
             ))}
           </ul>
