@@ -38,6 +38,7 @@ import { BULK_PHOTO_REVIEW_FIXES } from "./bulk-photo-review-fixes";
 import { CJ_PRODUCTS, CJ_CATALOG_VERSION, type CjProduct } from "./cj-products";
 import { CJ_SEASONAL_PRODUCTS, CJ_SEASONAL_VERSION } from "./cj-seasonal-products";
 import { CJ_NEW_PRODUCTS, CJ_NEW_VERSION } from "./cj-new-products";
+import { CJ_WAREHOUSE_PRODUCTS, CJ_WAREHOUSE_VERSION } from "./cj-warehouse-products";
 import {
   buildOrderEmail,
   orderEmailConfigured,
@@ -498,6 +499,7 @@ const settingsSchema = z.object({
   cjCatalogSeedVersion: z.number().int().min(0).max(1000).default(0),
   cjSeasonalSeedVersion: z.number().int().min(0).max(1000).default(0),
   cjNewSeedVersion: z.number().int().min(0).max(1000).default(0),
+  cjWarehouseSeedVersion: z.number().int().min(0).max(1000).default(0),
   // Última importação automática de avaliações reais da CJ (epoch ms).
   // Marcador interno: com chave salva e fornecedor ligado, o servidor
   // importa no máximo 1x por dia, sem duplicar avaliação.
@@ -753,6 +755,7 @@ const DEFAULT_SETTINGS: StoreSettings = {
   cjCatalogSeedVersion: 0,
   cjSeasonalSeedVersion: 0,
   cjNewSeedVersion: 0,
+  cjWarehouseSeedVersion: 0,
   cjReviewsLastAutoImportAt: 0,
   offerCountdown30Migrated: false,
   affiliateCommission30Migrated: false,
@@ -10837,6 +10840,7 @@ async function ensureCjProductsSeeded(ctx: Ctx): Promise<void> {
       ...((s.cjCatalogSeedVersion ?? 0) >= CJ_CATALOG_VERSION ? [] : CJ_PRODUCTS),
       ...((s.cjSeasonalSeedVersion ?? 0) >= CJ_SEASONAL_VERSION ? [] : CJ_SEASONAL_PRODUCTS),
       ...((s.cjNewSeedVersion ?? 0) >= CJ_NEW_VERSION ? [] : CJ_NEW_PRODUCTS),
+      ...((s.cjWarehouseSeedVersion ?? 0) >= CJ_WAREHOUSE_VERSION ? [] : CJ_WAREHOUSE_PRODUCTS),
     ];
     if (pending.length === 0) return;
     const db = ctx.db<typeof schema>();
@@ -10962,7 +10966,7 @@ async function ensureCjProductsSeeded(ctx: Ctx): Promise<void> {
         compareAtUsdCents: 0,
       });
     }
-    await saveSettings(ctx, { ...s, cjCatalogSeedVersion: CJ_CATALOG_VERSION, cjSeasonalSeedVersion: CJ_SEASONAL_VERSION, cjNewSeedVersion: CJ_NEW_VERSION });
+    await saveSettings(ctx, { ...s, cjCatalogSeedVersion: CJ_CATALOG_VERSION, cjSeasonalSeedVersion: CJ_SEASONAL_VERSION, cjNewSeedVersion: CJ_NEW_VERSION, cjWarehouseSeedVersion: CJ_WAREHOUSE_VERSION });
   })();
   try {
     await cjSeeding;
@@ -13111,6 +13115,7 @@ export const Actions = {
         cjCatalogSeedVersion: Math.max(s.cjCatalogSeedVersion ?? 0, args.settings.cjCatalogSeedVersion ?? 0),
         cjSeasonalSeedVersion: Math.max(s.cjSeasonalSeedVersion ?? 0, args.settings.cjSeasonalSeedVersion ?? 0),
         cjNewSeedVersion: Math.max(s.cjNewSeedVersion ?? 0, args.settings.cjNewSeedVersion ?? 0),
+        cjWarehouseSeedVersion: Math.max(s.cjWarehouseSeedVersion ?? 0, args.settings.cjWarehouseSeedVersion ?? 0),
         cjReviewsLastAutoImportAt: Math.max(
           s.cjReviewsLastAutoImportAt ?? 0,
           args.settings.cjReviewsLastAutoImportAt ?? 0,
