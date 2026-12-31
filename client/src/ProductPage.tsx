@@ -48,6 +48,7 @@ function youtubeEmbed(src: string): string {
 }
 
 const APPMAX_TEST_SLUG = "produto-de-teste-interno-appmax-pix-5";
+const PAYPAL_TEST_1USD_SLUG = "international-test-product-us-1-00-checkout";
 
 /**
  * Página de venda INDIVIDUAL de um produto da vitrine (#/produto/<slug>),
@@ -236,7 +237,8 @@ export function ProductPage({
   const viewContentFired = useRef("");
   const [savedChoice] = useState(() => readProductChoice(slug));
   const [photoIdx, setPhotoIdx] = useState(() => savedChoice?.photoIdx ?? 0);
-  const isAppmaxTestProduct = slug === APPMAX_TEST_SLUG;
+  const isAppmaxTestProduct =
+    slug === APPMAX_TEST_SLUG || slug === PAYPAL_TEST_1USD_SLUG;
   const [qtyChoice, setQty] = useState(() => savedChoice?.qty ?? 1);
   const qty = isAppmaxTestProduct ? 1 : qtyChoice;
   const [bagOpen, setBagOpen] = useState(false);
@@ -296,7 +298,10 @@ export function ProductPage({
   // em todas as visitas seguintes.
   useEffect(() => {
     if (!product) return;
-    if (product.market === "br") {
+    if (slug === PAYPAL_TEST_1USD_SLUG) {
+      // Teste do PayPal: sempre inglês/US$, total exato de US$ 1,00.
+      if (locale !== "en" || currency !== "USD") setLocaleSession("en", "USD");
+    } else if (product.market === "br") {
       if (locale !== "pt" || currency !== "BRL") setLocaleSession("pt", "BRL");
     } else if (product.market === "intl") {
       if (product.language === "en" || product.language === "es") {

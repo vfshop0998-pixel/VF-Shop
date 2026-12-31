@@ -3855,6 +3855,10 @@ const MAIN_PRODUCT_SLUG = "escova";
 // da vitrine de afiliados. Só o de checkout continua acessível por link
 // direto, para o teste pequeno do dono; os outros foram despublicados.
 const PAYPAL_TEST_SLUG = "international-test-product-us-0-11-checkout";
+// Produto oculto de teste do PayPal de US$ 1,00 (pedido do dono em
+// 2026-12-31): fora da vitrine pública e da de afiliados, só por
+// link direto, frete zero e total exato de US$ 1,00 no PayPal.
+const PAYPAL_TEST_1USD_SLUG = "international-test-product-us-1-00-checkout";
 // Produto de teste interno da Appmax (Brasil): fora da vitrine pública
 // e da vitrine de afiliados, acessível só por link direto. O preço de
 // R$ 5,26 fecha R$ 5,00 no Pix com o desconto de 5% da loja
@@ -3867,6 +3871,7 @@ const RETIRED_TEST_SLUGS = new Set([
 ]);
 const HIDDEN_TEST_SLUGS = new Set([
   PAYPAL_TEST_SLUG,
+  PAYPAL_TEST_1USD_SLUG,
   APPMAX_TEST_SLUG,
   ...RETIRED_TEST_SLUGS,
 ]);
@@ -3964,6 +3969,110 @@ async function ensureAppmaxTestProduct(ctx: Ctx): Promise<void> {
     // A semeadura do teste nunca pode derrubar a loja: na próxima
     // leitura ela tenta de novo.
     appmaxTestSeeding = null;
+  }
+}
+
+let paypalTest1UsdSeeding: Promise<void> | null = null;
+
+/**
+ * Garante o produto oculto de teste do PayPal de US$ 1,00 no
+ * catálogo: internacional, ativo só por link direto, preço próprio
+ * de US$ 1,00, frete grátis, sem variações, sem desconto por
+ * quantidade, sem avaliações e sem comissão. Idempotente.
+ */
+async function ensurePaypalTest1UsdProduct(ctx: Ctx): Promise<void> {
+  if (paypalTest1UsdSeeding) {
+    await paypalTest1UsdSeeding;
+    return;
+  }
+  paypalTest1UsdSeeding = (async () => {
+    const db = ctx.db<typeof schema>();
+    const s = await loadSettings(ctx);
+    const values = {
+      slug: PAYPAL_TEST_1USD_SLUG,
+      supplier: "",
+      sourceUrl: "",
+      title: "Produto de teste interno — PayPal US$ 1,00",
+      subtitle:
+        "Teste interno da VF Shop para conferir o PayPal internacional. Não é produto para venda ao público.",
+      // Preço em R$ só para o catálogo/checkout aceitarem o produto;
+      // quem manda no total internacional é o US$ 1,00 abaixo.
+      priceCents: Math.max(100, Math.round(100 * (s.usdRate || 5))),
+      compareAtCents: 0,
+      costCents: 0,
+      description:
+        "Produto interno de teste da VF Shop. Use somente para conferir o pagamento internacional pelo PayPal: o total é US$ 1,00, com frete grátis, sem cupom e sem produto extra.",
+      photos: JSON.stringify(["/icons/icon-512-vf5.png"]),
+      rating: "",
+      reviewsCount: 0,
+      active: 1,
+      specs: JSON.stringify([
+        { label: "Uso", value: "Teste interno" },
+        { label: "Pagamento", value: "PayPal internacional" },
+        { label: "Total", value: "US$ 1,00" },
+      ]),
+      descriptionImage: "",
+      beforeAfter: "",
+      importedReviews: "[]",
+      market: "intl",
+      language: "en",
+      sortOrder: 999999,
+      badges: JSON.stringify(["Internal test"]),
+      category: "",
+      variations: "[]",
+      quantityTiers: JSON.stringify([{ minQty: 1, percent: 0 }]),
+      freeShipping: 1,
+      videoUrl: "",
+      descriptionBlocks: JSON.stringify([
+        { type: "heading", content: "Teste interno do PayPal" },
+        {
+          type: "text",
+          content:
+            "Este produto existe só para o teste pequeno do PayPal internacional, no total de US$ 1,00.",
+        },
+      ]),
+      commissionType: "percent",
+      commissionValue: 0,
+      titleEn: "Internal test product — PayPal US$1.00",
+      subtitleEn:
+        "VF Shop internal test to check international PayPal payment. Not a product for public sale.",
+      descriptionEn:
+        "VF Shop internal test product. Use it only to check international PayPal payment: the total is US$1.00, with free shipping, no coupon and no extra product.",
+      specsEn: JSON.stringify([
+        { label: "Use", value: "Internal test" },
+        { label: "Payment", value: "International PayPal" },
+        { label: "Total", value: "US$1.00" },
+      ]),
+      variationsEn: "[]",
+      descriptionBlocksEn: JSON.stringify([
+        { type: "heading", content: "Internal PayPal test" },
+        {
+          type: "text",
+          content:
+            "This product exists only for the small international PayPal test, for a total of US$1.00.",
+        },
+      ]),
+      priceUsdCents: 100,
+      compareAtUsdCents: 0,
+    };
+    const existing = await db
+      .select({ id: schema.catalogProducts.id })
+      .from(schema.catalogProducts)
+      .where(eq(schema.catalogProducts.slug, PAYPAL_TEST_1USD_SLUG))
+      .limit(1);
+    if (existing[0]) {
+      await db
+        .update(schema.catalogProducts)
+        .set(values)
+        .where(eq(schema.catalogProducts.id, existing[0].id));
+    } else {
+      await db.insert(schema.catalogProducts).values(values);
+    }
+  })();
+  try {
+    await paypalTest1UsdSeeding;
+  } catch {
+    paypalTest1UsdSeeding = null;
   }
 }
 
@@ -11250,7 +11359,10 @@ export const Actions = {
       message: z.string(),
     }),
     async handler(ctx, args) {
-      if (args.productSlug.trim() === APPMAX_TEST_SLUG) {
+      if (
+        args.productSlug.trim() === APPMAX_TEST_SLUG ||
+        args.productSlug.trim() === PAYPAL_TEST_1USD_SLUG
+      ) {
         return {
           valid: false,
           percent: 0,
@@ -11409,6 +11521,26 @@ export const Actions = {
       const s = await loadSettings(ctx);
       const market = args.market;
       const isAppmaxTestOrder = args.productSlug.trim() === APPMAX_TEST_SLUG;
+      const isPaypalTest1UsdOrder =
+        args.productSlug.trim() === PAYPAL_TEST_1USD_SLUG;
+      if (isPaypalTest1UsdOrder) {
+        await ensurePaypalTest1UsdProduct(ctx);
+        if (
+          market !== "intl" ||
+          args.currency !== "USD" ||
+          args.quantity !== 1 ||
+          args.shippingId !== "internacional" ||
+          args.couponCode.trim() ||
+          args.orderBump ||
+          args.orderBumpSlugs.length > 0 ||
+          args.paymentMethod !== "paypal" ||
+          args.paymentParts.length > 0
+        ) {
+          throw new Error(
+            "Internal test product: buy 1 unit with PayPal, free international shipping, no coupon and no extra product, for a total of US$1.00.",
+          );
+        }
+      }
       if (isAppmaxTestOrder) {
         await ensureAppmaxTestProduct(ctx);
         if (
@@ -11490,7 +11622,7 @@ export const Actions = {
       // this product (set in HIS panel) applies to his sales.
       let affiliateUsed = "";
       let affiliateCommissionPercent = s.defaultCommissionPercent;
-      if (!isAppmaxTestOrder && args.affiliateCode.trim()) {
+      if (!isAppmaxTestOrder && !isPaypalTest1UsdOrder && args.affiliateCode.trim()) {
         const aff = await db
           .select({
             code: schema.affiliates.code,
@@ -11690,7 +11822,11 @@ export const Actions = {
       if (RETIRED_TEST_SLUGS.has(wantedSlug)) {
         throw new Error("Produto não encontrado ou indisponível na vitrine.");
       }
-      if (market === "intl" && wantedSlug === PAYPAL_TEST_SLUG) {
+      if (
+        market === "intl" &&
+        (wantedSlug === PAYPAL_TEST_SLUG ||
+          wantedSlug === PAYPAL_TEST_1USD_SLUG)
+      ) {
         ship = {
           ...ship,
           name:
@@ -14630,6 +14766,7 @@ export const Actions = {
       await ensureBulkProductsSeeded(ctx);
       await ensureCjProductsSeeded(ctx);
       await ensureAppmaxTestProduct(ctx);
+      await ensurePaypalTest1UsdProduct(ctx);
       const s = await loadSettings(ctx);
       const db = ctx.db<typeof schema>();
       const rows = await db
@@ -17466,13 +17603,18 @@ export const Actions = {
     async handler(ctx, args) {
       await ensureBulkProductsSeeded(ctx);
       await ensureAppmaxTestProduct(ctx);
+      await ensurePaypalTest1UsdProduct(ctx);
       const s = await loadSettings(ctx);
       const db = ctx.db<typeof schema>();
       let affiliateCode = "";
       let commissionPercent = s.defaultCommissionPercent;
       let branding = { storeName: "VF Shop", logoUrl: "" };
       // Teste interno nunca usa cópia/preço de afiliado.
-      if (args.slug.trim() !== APPMAX_TEST_SLUG && args.refCode.trim()) {
+      if (
+        args.slug.trim() !== APPMAX_TEST_SLUG &&
+        args.slug.trim() !== PAYPAL_TEST_1USD_SLUG &&
+        args.refCode.trim()
+      ) {
         const aff = await db
           .select()
           .from(schema.affiliates)
@@ -17702,6 +17844,7 @@ export const Actions = {
       await ensureBulkProductsSeeded(ctx);
       await ensureCjProductsSeeded(ctx);
       await ensureAppmaxTestProduct(ctx);
+      await ensurePaypalTest1UsdProduct(ctx);
       const s = await loadSettings(ctx);
       const db = ctx.db<typeof schema>();
       const categories = [...(s.storeCategories ?? DEFAULT_CATEGORIES)]
@@ -17819,6 +17962,7 @@ export const Actions = {
       await ensureBulkProductsSeeded(ctx);
       await ensureCjProductsSeeded(ctx);
       await ensureAppmaxTestProduct(ctx);
+      await ensurePaypalTest1UsdProduct(ctx);
       const s = await loadSettings(ctx);
       const db = ctx.db<typeof schema>();
       const code = args.accessCode.trim();
@@ -17927,6 +18071,7 @@ export const Actions = {
       await ensureBulkProductsSeeded(ctx);
       await ensureCjProductsSeeded(ctx);
       await ensureAppmaxTestProduct(ctx);
+      await ensurePaypalTest1UsdProduct(ctx);
       const s = await loadSettings(ctx);
       assertAdmin(s, args.pin);
       const db = ctx.db<typeof schema>();
