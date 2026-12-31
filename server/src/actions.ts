@@ -1762,7 +1762,6 @@ async function createPayPalPayment(
     };
   }
   const fail = (detail: string): PaymentResult => {
-    void detail;
     return {
     status: "erro",
     info: JSON.stringify({
@@ -1772,6 +1771,10 @@ async function createPayPalPayment(
       payUrl: "",
       amountUsd: amountValue,
       currency,
+      // Detalhe técnico do erro (ex.: PAYEE_ACCOUNT_RESTRICTED) para
+        // o Admin diagnosticar; toOrder remove antes de expor ao
+        // cliente. Sem isso a falha era invisível fora do log.
+      errorDetail: detail.slice(0, 500),
       // Mensagem clara para o cliente, sem código técnico: o detalhe
       // do erro (ex.: PAYEE_ACCOUNT_RESTRICTED) fica no log do
       // servidor. Nada foi cobrado e o pedido continua pendente,
@@ -2961,7 +2964,31 @@ const orderShape = z.object({
 
 type OrderRow = typeof schema.orders.$inferSelect;
 
-function toOrder(row: OrderRow): z.infer<typeof orderShape> {
+function toOrder(
+  row: OrderRow,
+  keepPaymentError = false,
+): z.infer<typeof orderShape> {
+  // O detalhe técnico de erro do gateway é só para o Admin (listOrders
+  // e dashboard passam keepPaymentError); página pública do pedido e
+  // rastreio nunca mostram código interno do PayPal/Appmax.
+  let publicPaymentInfo = row.paymentInfo;
+  if (!keepPaymentError && publicPaymentInfo.includes("errorDetail")) {
+    try {
+      const parsedInfo = JSON.parse(publicPaymentInfo) as Record<string, unknown>;
+      const scrub = (o: Record<string, unknown>) => {
+        delete o.errorDetail;
+        if (Array.isArray(o.parts))
+          for (const part of o.parts) {
+            const info = asRecord(asRecord(part).info);
+            if (info) delete info.errorDetail;
+          }
+      };
+      scrub(parsedInfo);
+      publicPaymentInfo = JSON.stringify(parsedInfo);
+    } catch {
+      /* mantém como está */
+    }
+  }
   let stages: Record<string, string> = {};
   try {
     stages = JSON.parse(row.stageTimestamps) as Record<string, string>;
@@ -3002,7 +3029,7 @@ function toOrder(row: OrderRow): z.infer<typeof orderShape> {
     shippingName: row.shippingName,
     paymentMethod: row.paymentMethod,
     paymentStatus: row.paymentStatus,
-    paymentInfo: row.paymentInfo,
+    paymentInfo: publicPaymentInfo,
     utmSource: row.utmSource ?? "",
     utmMedium: row.utmMedium ?? "",
     utmCampaign: row.utmCampaign ?? "",
@@ -3160,6 +3187,42 @@ async function notifySalePush(
   }
 }
 
+/**
+ * Valor da notificação na moeda do pedido. totalCents é SEMPRE em
+ * centavos de real (500 = R$ 5,00 internos), mesmo fora do Brasil:
+ * formatar 500 como US$ mostrava US$ 5,00 num teste de US$ 1,00.
+ * O valor certo é o amountUsd gravado na cobrança (o que o PayPal/
+ * Stripe cobra); a comissão do afiliado escala na mesma proporção.
+ */
+function pushOrderMoney(
+  order: { totalCents: number; paymentInfo?: string; currency?: string },
+  cents: number,
+): string {
+  const currency = order.currency ?? "BRL";
+  if (currency !== "USD" && currency !== "EUR")
+    return pushMoney(cents, currency);
+  let charged = 0;
+  try {
+    const info = JSON.parse(order.paymentInfo ?? "{}") as Record<string, unknown>;
+    const parts = Array.isArray(info.parts) ? info.parts : [];
+    if (parts.length > 0) {
+      for (const part of parts) {
+        const pInfo = asRecord(asRecord(part).info);
+        charged += Number(asString(pInfo?.amountUsd)) || 0;
+      }
+    } else {
+      charged = Number(asString(info.amountUsd)) || 0;
+    }
+  } catch {
+    charged = 0;
+  }
+  if (charged > 0 && order.totalCents > 0) {
+    const value = (charged * cents) / order.totalCents;
+    return pushMoney(Math.round(value * 100), currency);
+  }
+  return pushMoney(cents, currency);
+}
+
 function pushMoney(cents: number, currency = "BRL"): string {
   const cur = ["BRL", "USD", "EUR"].includes(currency) ? currency : "BRL";
   // pt-BR nos três: R$ 129,90 / US$ 35,96 / € 33,08 — moeda clara
@@ -3288,7 +3351,7 @@ function salePushPayload(
       sound: "cash-register",
     };
   }
-  const total = pushMoney(order.totalCents, order.currency);
+  const total = pushOrderMoney(order, order.totalCents);
   const phrase = pushMethodPhrase(pushOrderMethods(order, kind === "paid"));
   return kind === "paid"
     ? {
@@ -3345,7 +3408,7 @@ function affiliateSalePushPayload(
     };
   }
   const phrase = pushMethodPhrase(pushOrderMethods(order, kind === "paid"));
-  const commission = pushMoney(order.affiliateGainCents, order.currency);
+  const commission = pushOrderMoney(order, order.affiliateGainCents);
   return kind === "paid"
     ? {
         // Afiliado vê só a comissão dele, nunca o total do pedido.
@@ -12458,7 +12521,7 @@ export const Actions = {
           return true;
         return false;
       });
-      return { orders: matches.slice(0, 10).map(toOrder) };
+      return { orders: matches.slice(0, 10).map((r) => toOrder(r)) };
     },
   }),
 
@@ -12488,6 +12551,73 @@ export const Actions = {
       return {
         order: result.row ? toOrder(result.row) : null,
         message: result.message,
+      };
+    },
+  }),
+
+  retryPayPalPayment: defineAction({
+    description:
+      "Recreates the PayPal approval for a pending international order whose PayPal payment could not start (or was cancelled), updating the same order instead of creating a new one. Nothing is charged until the buyer approves on PayPal.",
+    request: z.object({ code: z.string().min(3).max(40) }),
+    response: z.object({ order: orderShape.nullable(), message: z.string() }),
+    async handler(ctx, args) {
+      const s = await loadSettings(ctx);
+      const db = ctx.db<typeof schema>();
+      const rows = await db
+        .select()
+        .from(schema.orders)
+        .where(eq(schema.orders.code, args.code.trim().toUpperCase()))
+        .limit(1);
+      const row = rows[0];
+      if (!row) return { order: null, message: "pedido nao encontrado" };
+      if (row.paymentStatus === "aprovado")
+        return { order: toOrder(row), message: "ja aprovado" };
+      let info: Record<string, unknown> = {};
+      try {
+        info = JSON.parse(row.paymentInfo) as Record<string, unknown>;
+      } catch {
+        info = {};
+      }
+      const viaPaypal =
+        info.mode === "paypal" ||
+        info.method === "paypal" ||
+        row.paymentMethod === "paypal";
+      if (!viaPaypal || info.split === true)
+        return { order: toOrder(row), message: "pedido nao e PayPal simples" };
+      // Trava anti-spam: uma nova tentativa por minuto por pedido.
+      const lastRetry = Number(info.lastRetryAt) || 0;
+      if (Date.now() - lastRetry < 60_000)
+        return { order: toOrder(row), message: "aguarde um minuto para tentar de novo" };
+      const currency = row.currency === "EUR" ? "EUR" : "USD";
+      const locale =
+        row.locale === "es" ? "es" : row.locale === "pt" ? "pt" : "en";
+      const payment = await createPayPalPayment(
+        s,
+        row.code,
+        row.totalCents,
+        `-retry-${Date.now()}`,
+        currency,
+        locale,
+      );
+      const newInfo = JSON.parse(payment.info) as Record<string, unknown>;
+      newInfo.lastRetryAt = Date.now();
+      const paymentInfo = JSON.stringify(newInfo);
+      await db
+        .update(schema.orders)
+        .set({ paymentInfo, paymentStatus: payment.status })
+        .where(eq(schema.orders.id, row.id));
+      ctx.invalidateQueries();
+      const updated = {
+        ...row,
+        paymentInfo,
+        paymentStatus: payment.status,
+      } as OrderRow;
+      return {
+        order: toOrder(updated),
+        message:
+          payment.status === "erro"
+            ? "PayPal ainda nao conseguiu iniciar; nada foi cobrado"
+            : "aprovacao PayPal recriada",
       };
     },
   }),
@@ -13694,7 +13824,7 @@ export const Actions = {
         .from(schema.orders)
         .orderBy(desc(schema.orders.id))
         .limit(300);
-      return { orders: rows.map(toOrder) };
+      return { orders: rows.map((r) => toOrder(r, true)) };
     },
   }),
 
@@ -17129,7 +17259,7 @@ export const Actions = {
         affiliates: [...affMap.values()].sort(
           (a, b) => b.revenueCents - a.revenueCents,
         ),
-        orders: inRange.slice(0, 300).map(toOrder),
+        orders: inRange.slice(0, 300).map((r) => toOrder(r, true)),
         metrics: {
           confirmedRevenueCents: confirmedRevenue,
           confirmedOrders: confirmed.length,

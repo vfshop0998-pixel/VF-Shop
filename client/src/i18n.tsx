@@ -492,6 +492,7 @@ const PT: Dict = {
   "track.paypalCancelTitle": "Pagamento não concluído",
   "track.paypalCancelText": "Você voltou do PayPal sem concluir o pagamento, então nada foi cobrado. Seu pedido continua pendente: você pode tentar pagar de novo abaixo ou voltar para a loja.",
   "track.paypalReturnText": "Você voltou do PayPal. Estamos confirmando o pagamento com o PayPal; se ele não for confirmado, o pedido continua pendente e nada é cobrado duas vezes.",
+  "track.retryPaypal": "Tentar pagar com PayPal de novo",
   "track.paymentAria": "Pagamento",
   "track.timelineAria": "Acompanhamento do pedido",
 
@@ -1498,6 +1499,7 @@ const EN: Dict = {
   "track.paypalCancelTitle": "Payment not completed",
   "track.paypalCancelText": "You came back from PayPal without completing payment, so nothing was charged. Your order is still pending: you can try paying again below or go back to the store.",
   "track.paypalReturnText": "You came back from PayPal. We are confirming the payment with PayPal; if it is not confirmed, your order stays pending and nothing is charged twice.",
+  "track.retryPaypal": "Try paying with PayPal again",
   "track.paymentAria": "Payment",
   "track.timelineAria": "Order tracking",
 
@@ -2499,6 +2501,7 @@ const ES: Dict = {
   "track.paypalCancelTitle": "Pago no completado",
   "track.paypalCancelText": "Volviste de PayPal sin completar el pago, así que no se cobró nada. Tu pedido sigue pendiente: puedes intentar pagar de nuevo abajo o volver a la tienda.",
   "track.paypalReturnText": "Volviste de PayPal. Estamos confirmando el pago con PayPal; si no se confirma, tu pedido sigue pendiente y no se cobra nada dos veces.",
+  "track.retryPaypal": "Intentar pagar con PayPal de nuevo",
   "track.paymentAria": "Pago",
   "track.timelineAria": "Seguimiento del pedido",
   "aff.title": "Panel del afiliado",

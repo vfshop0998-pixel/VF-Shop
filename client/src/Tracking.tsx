@@ -205,6 +205,7 @@ export function orderMethodLabel(
 }
 
 export function OrderCard({ order, settings }: { order: OrderT; settings: Settings }) {
+  const [retryingPaypal, setRetryingPaypal] = useState(false);
   const { t, locale, dateTime } = useLocale();
   // Valores na moeda que o cliente viu ao comprar (guardada no
   // pedido), não na moeda do aparelho de quem abre o rastreio.
@@ -358,6 +359,33 @@ export function OrderCard({ order, settings }: { order: OrderT; settings: Settin
               </code>
               <CopyButton text={paymentCode} label={t("track.copyPayment")} />
             </div>
+          )}
+          {viaPaypal && !paymentUrl && order.paymentStatus !== "aprovado" && (
+            <button
+              type="button"
+              disabled={retryingPaypal}
+              onClick={() => {
+                setRetryingPaypal(true);
+                void api
+                  .retryPayPalPayment({ code: order.code })
+                  .then((r) => {
+                    let url = "";
+                    try {
+                      url =
+                        (JSON.parse(r.order?.paymentInfo ?? "{}") as { payUrl?: string })
+                          .payUrl ?? "";
+                    } catch {
+                      url = "";
+                    }
+                    if (url) window.location.href = url;
+                    else window.location.reload();
+                  })
+                  .catch(() => setRetryingPaypal(false));
+              }}
+              className="font-display mt-3 flex min-h-12 w-full items-center justify-center rounded-full bg-emerald-600 px-5 text-base font-black text-white disabled:opacity-60"
+            >
+              {t("track.retryPaypal")}
+            </button>
           )}
           {paymentUrl && (
             <a

@@ -297,6 +297,14 @@ export const FIELDS = {
       "maxLength": 40
     }
   },
+  "retryPayPalPayment": {
+    "code": {
+      "name": "code",
+      "minLength": 3,
+      "required": true,
+      "maxLength": 40
+    }
+  },
   "adminLogin": {
     "pin": {
       "name": "pin",
