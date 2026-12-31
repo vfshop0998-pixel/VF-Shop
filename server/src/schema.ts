@@ -66,6 +66,14 @@ export const affiliates = pgTable("affiliates", {
   name: text("name").notNull(),
   email: text("email").notNull().default(""),
   whatsapp: text("whatsapp").notNull().default(""),
+  // Fontes de tráfego que a pessoa disse no cadastro que vai usar para
+  // divulgar (JSON com ids: instagram, tiktok, youtube, whatsapp,
+  // facebook, kwai, pinterest, telegram, blog_site, google,
+  // paid_traffic, groups, referral, other), o @ ou link principal dela
+  // e o texto livre quando marca "other". Só o Admin vê.
+  trafficSources: text("traffic_sources").notNull().default(""),
+  trafficProfile: text("traffic_profile").notNull().default(""),
+  trafficOther: text("traffic_other").notNull().default(""),
   commissionPercent: integer("commission_percent").notNull().default(30),
   clicks: integer("clicks").notNull().default(0),
   active: integer("active").notNull().default(1),

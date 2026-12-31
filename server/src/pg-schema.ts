@@ -106,6 +106,11 @@ ALTER TABLE affiliates ADD COLUMN IF NOT EXISTS google_ads_id text NOT NULL DEFA
 ALTER TABLE affiliates ADD COLUMN IF NOT EXISTS tiktok_pixel_id text NOT NULL DEFAULT '';
 ALTER TABLE affiliates ADD COLUMN IF NOT EXISTS custom_logo_url text NOT NULL DEFAULT '';
 ALTER TABLE affiliates ADD COLUMN IF NOT EXISTS custom_store_name text NOT NULL DEFAULT '';
+-- Fontes de tráfego informadas no cadastro de afiliado (2026-12-31):
+-- onde a pessoa vai divulgar, o @ ou link principal e texto de "outra".
+ALTER TABLE affiliates ADD COLUMN IF NOT EXISTS traffic_sources text NOT NULL DEFAULT '';
+ALTER TABLE affiliates ADD COLUMN IF NOT EXISTS traffic_profile text NOT NULL DEFAULT '';
+ALTER TABLE affiliates ADD COLUMN IF NOT EXISTS traffic_other text NOT NULL DEFAULT '';
 -- Comissão do afiliado já paga pelo dono (0 = a receber, 1 = paga).
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS commission_paid integer NOT NULL DEFAULT 0;
 

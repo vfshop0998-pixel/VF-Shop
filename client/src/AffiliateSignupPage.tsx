@@ -15,28 +15,82 @@ function go(hash: string) {
 }
 
 /**
+ * Todas as formas de tráfego que a pessoa pode marcar no cadastro,
+ * antes de concluir: de onde vem a divulgação dela. Os ids são os
+ * mesmos que o servidor aceita e guarda junto do afiliado para o
+ * Admin ver; os nomes aparecem no idioma da página.
+ */
+const TRAFFIC_SOURCES: {
+  id:
+    | "instagram" | "tiktok" | "youtube" | "whatsapp" | "facebook"
+    | "kwai" | "pinterest" | "telegram" | "blog_site" | "google"
+    | "paid_traffic" | "groups" | "referral" | "other";
+  pt: string;
+  en: string;
+  es: string;
+}[] = [
+  { id: "instagram", pt: "Instagram", en: "Instagram", es: "Instagram" },
+  { id: "tiktok", pt: "TikTok", en: "TikTok", es: "TikTok" },
+  { id: "youtube", pt: "YouTube", en: "YouTube", es: "YouTube" },
+  { id: "whatsapp", pt: "WhatsApp", en: "WhatsApp", es: "WhatsApp" },
+  { id: "facebook", pt: "Facebook", en: "Facebook", es: "Facebook" },
+  { id: "kwai", pt: "Kwai", en: "Kwai", es: "Kwai" },
+  { id: "pinterest", pt: "Pinterest", en: "Pinterest", es: "Pinterest" },
+  { id: "telegram", pt: "Telegram", en: "Telegram", es: "Telegram" },
+  { id: "blog_site", pt: "Blog ou site", en: "Blog or website", es: "Blog o sitio web" },
+  { id: "google", pt: "Google (busca)", en: "Google (search)", es: "Google (búsqueda)" },
+  { id: "paid_traffic", pt: "Tráfego pago (anúncios)", en: "Paid traffic (ads)", es: "Tráfico pago (anuncios)" },
+  { id: "groups", pt: "Grupos e comunidades", en: "Groups and communities", es: "Grupos y comunidades" },
+  { id: "referral", pt: "Indicação boca a boca", en: "Word-of-mouth referrals", es: "Recomendación boca a boca" },
+  { id: "other", pt: "Outra forma", en: "Other", es: "Otra forma" },
+];
+
+/**
  * Cadastro público de afiliado (#/afiliado/cadastro): qualquer visitante
- * se cadastra com nome, WhatsApp e e-mail. O cadastro nasce PENDENTE —
+ * se cadastra com nome, WhatsApp e e-mail e, antes de concluir, responde
+ * de onde vem o tráfego dela (todas as formas que vai usar para divulgar)
+ * e informa o @ ou link principal — as respostas ficam salvas junto do
+ * afiliado para o Flavio ver no Admin. O cadastro nasce PENDENTE —
  * sem código e sem link de vendas — e só vale depois que o Flavio aprovar
  * no Admin (Admin > Afiliados > Aprovar). O código do afiliado não é
  * mostrado aqui: ele só é entregue depois da aprovação.
  */
 export function AffiliateSignupPage() {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const [name, setName] = useState("");
   const [whatsapp, setWhatsapp] = useState("");
   const [email, setEmail] = useState("");
+  const [trafficSources, setTrafficSources] = useState<
+    (typeof TRAFFIC_SOURCES)[number]["id"][]
+  >([]);
+  const [trafficProfile, setTrafficProfile] = useState("");
+  const [trafficOther, setTrafficOther] = useState("");
   const [sent, setSent] = useState(false);
   const signup = useMutation({
     mutationFn: () =>
-      api.registerAffiliate({ name, whatsapp, email }),
+      api.registerAffiliate({
+        name,
+        whatsapp,
+        email,
+        trafficSources,
+        trafficProfile,
+        trafficOther,
+      }),
     onSuccess: () => setSent(true),
   });
+
+  const toggleTraffic = (id: (typeof TRAFFIC_SOURCES)[number]["id"]) =>
+    setTrafficSources((cur) =>
+      cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id],
+    );
 
   const valid =
     name.trim().length >= 2 &&
     whatsapp.replace(/\D/g, "").length >= 10 &&
-    email.trim().includes("@");
+    email.trim().includes("@") &&
+    trafficSources.length >= 1 &&
+    trafficProfile.trim().length >= 2 &&
+    (!trafficSources.includes("other") || trafficOther.trim().length >= 2);
 
   return (
     <div className="min-h-screen">
@@ -177,6 +231,65 @@ export function AffiliateSignupPage() {
                   className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-[15px] outline-none focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent)]/25"
                 />
               </div>
+              <fieldset>
+                <legend className="mb-1 block text-sm font-semibold">
+                  {t("aff.signupTrafficTitle")}
+                </legend>
+                <p className="mb-2.5 text-sm text-[var(--dim)]">
+                  {t("aff.signupTrafficHint")}
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {TRAFFIC_SOURCES.map((src) => {
+                    const checked = trafficSources.includes(src.id);
+                    return (
+                      <label
+                        key={src.id}
+                        className={`flex min-h-11 cursor-pointer items-center gap-2 rounded-full border-2 px-3.5 text-sm font-semibold ${
+                          checked
+                            ? "border-[var(--accent)] bg-[var(--accent)]/10 text-[var(--accent)]"
+                            : "border-[var(--border)]"
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleTraffic(src.id)}
+                          className="h-4 w-4 shrink-0 accent-[var(--accent)]"
+                        />
+                        {src[locale]}
+                      </label>
+                    );
+                  })}
+                </div>
+              </fieldset>
+              <div>
+                <label htmlFor="aff-signup-traffic-profile" className="mb-1 block text-sm font-semibold">
+                  {t("aff.signupTrafficProfile")}
+                </label>
+                <input
+                  {...FIELDS.registerAffiliate.trafficProfile}
+                  id="aff-signup-traffic-profile"
+                  value={trafficProfile}
+                  onChange={(e) => setTrafficProfile(e.target.value)}
+                  placeholder={t("aff.signupTrafficProfilePh")}
+                  className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-[15px] outline-none focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent)]/25"
+                />
+              </div>
+              {trafficSources.includes("other") && (
+                <div>
+                  <label htmlFor="aff-signup-traffic-other" className="mb-1 block text-sm font-semibold">
+                    {t("aff.signupTrafficOther")}
+                  </label>
+                  <input
+                    {...FIELDS.registerAffiliate.trafficOther}
+                    id="aff-signup-traffic-other"
+                    value={trafficOther}
+                    onChange={(e) => setTrafficOther(e.target.value)}
+                    placeholder={t("aff.signupTrafficOtherPh")}
+                    className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-[15px] outline-none focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent)]/25"
+                  />
+                </div>
+              )}
               {signup.isError && (
                 <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">
                   {signup.error instanceof Error ? signup.error.message : t("aff.signupError")}

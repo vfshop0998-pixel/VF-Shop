@@ -4461,6 +4461,40 @@ function AffiliatesPanel({ pin }: { pin: string }) {
                   <p className="text-sm text-[var(--dim)]">
                     Comissão {a.commissionPercent}%{a.email ? ` · ${a.email}` : ""}{a.whatsapp ? ` · ${a.whatsapp}` : ""}
                   </p>
+                  {(a.trafficSources.length > 0 || a.trafficProfile) && (
+                    <p className="mt-1 text-sm">
+                      <span className="font-semibold">Tráfego:</span>{" "}
+                      {a.trafficSources
+                        .map(
+                          (id) =>
+                            ({
+                              instagram: "Instagram",
+                              tiktok: "TikTok",
+                              youtube: "YouTube",
+                              whatsapp: "WhatsApp",
+                              facebook: "Facebook",
+                              kwai: "Kwai",
+                              pinterest: "Pinterest",
+                              telegram: "Telegram",
+                              blog_site: "Blog ou site",
+                              google: "Google (busca)",
+                              paid_traffic: "Tráfego pago (anúncios)",
+                              groups: "Grupos e comunidades",
+                              referral: "Indicação boca a boca",
+                              other: a.trafficOther
+                                ? `Outra: ${a.trafficOther}`
+                                : "Outra forma",
+                            })[id] ?? id,
+                        )
+                        .join(", ")}
+                      {a.trafficProfile ? (
+                        <>
+                          {" "}· <span className="font-semibold">@/link principal:</span>{" "}
+                          {a.trafficProfile}
+                        </>
+                      ) : null}
+                    </p>
+                  )}
                 </div>
                 <div className="flex gap-3 text-center">
                   <span>

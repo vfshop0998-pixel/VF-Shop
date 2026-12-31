@@ -914,6 +914,13 @@ export const FIELDS = {
         "min": 0,
         "max": 1000
       },
+      "cjWarehouseSeedVersion": {
+        "name": "cjWarehouseSeedVersion",
+        "type": "number",
+        "step": 1,
+        "min": 0,
+        "max": 1000
+      },
       "cjReviewsLastAutoImportAt": {
         "name": "cjReviewsLastAutoImportAt",
         "type": "number",
@@ -925,6 +932,9 @@ export const FIELDS = {
       },
       "affiliateCommission30Migrated": {
         "name": "affiliateCommission30Migrated"
+      },
+      "brushPrice12990Migrated20261230": {
+        "name": "brushPrice12990Migrated20261230"
       },
       "whatsappTemplates": {
         "id": {
@@ -2540,6 +2550,19 @@ export const FIELDS = {
       "maxLength": 160,
       "type": "email",
       "required": true
+    },
+    "trafficSources": {
+      "name": "trafficSources"
+    },
+    "trafficProfile": {
+      "name": "trafficProfile",
+      "minLength": 2,
+      "required": true,
+      "maxLength": 200
+    },
+    "trafficOther": {
+      "name": "trafficOther",
+      "maxLength": 200
     }
   },
   "getAffiliateCustomers": {

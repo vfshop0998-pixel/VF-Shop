@@ -3398,6 +3398,11 @@ const affiliateAdminShape = z.object({
   name: z.string(),
   email: z.string(),
   whatsapp: z.string(),
+  // Fontes de tráfego que a pessoa informou no cadastro (ids), o @ ou
+  // link principal dela e o texto de "outra". Vazio nos cadastros antigos.
+  trafficSources: z.array(z.string()),
+  trafficProfile: z.string(),
+  trafficOther: z.string(),
   commissionPercent: z.number(),
   clicks: z.number(),
   active: z.boolean(),
@@ -16049,6 +16054,18 @@ export const Actions = {
           name: a.name,
           email: a.email,
           whatsapp: a.whatsapp,
+          trafficSources: (() => {
+            try {
+              const parsed = JSON.parse(a.trafficSources || "[]");
+              return Array.isArray(parsed)
+                ? parsed.filter((x): x is string => typeof x === "string")
+                : [];
+            } catch {
+              return [];
+            }
+          })(),
+          trafficProfile: a.trafficProfile,
+          trafficOther: a.trafficOther,
           commissionPercent: a.commissionPercent,
           clicks: a.clicks,
           active: a.active === 1,
@@ -16078,11 +16095,37 @@ export const Actions = {
 
   registerAffiliate: defineAction({
     description:
-      "Cadastro público de afiliado (#/afiliado/cadastro, sem PIN): cria o afiliado como PENDENTE (active = 0, approved = 0) com a comissão padrão da loja. O código de vendas só é gerado internamente e só vale depois que o Flavio aprovar no Admin — a resposta não expõe o código. E-mail ou WhatsApp já cadastrado é rejeitado.",
+      "Cadastro público de afiliado (#/afiliado/cadastro, sem PIN): cria o afiliado como PENDENTE (active = 0, approved = 0) com a comissão padrão da loja. Antes de concluir, a pessoa responde de onde vem o tráfego dela (Instagram, TikTok, YouTube, WhatsApp, Facebook, tráfego pago e outras formas) e informa o @ ou link principal; as respostas ficam salvas junto do afiliado e só o Admin vê. O código de vendas só é gerado internamente e só vale depois que o Flavio aprovar no Admin — a resposta não expõe o código. E-mail ou WhatsApp já cadastrado é rejeitado.",
     request: z.object({
       name: z.string().trim().min(2).max(100),
       whatsapp: z.string().trim().min(10).max(20),
       email: z.string().trim().max(160).email(),
+      // De onde vem o tráfego: pelo menos uma forma marcada.
+      trafficSources: z
+        .array(
+          z.enum([
+            "instagram",
+            "tiktok",
+            "youtube",
+            "whatsapp",
+            "facebook",
+            "kwai",
+            "pinterest",
+            "telegram",
+            "blog_site",
+            "google",
+            "paid_traffic",
+            "groups",
+            "referral",
+            "other",
+          ]),
+        )
+        .min(1)
+        .max(14),
+      // @ ou link principal onde a pessoa divulga.
+      trafficProfile: z.string().trim().min(2).max(200),
+      // Texto livre, obrigatório quando marca "other".
+      trafficOther: z.string().trim().max(200).optional().default(""),
     }),
     response: okResponse,
     async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
@@ -16094,6 +16137,14 @@ export const Actions = {
       if (digits.length < 10 || digits.length > 11) {
         throw new Error(
           "Informe um WhatsApp válido com DDD (10 ou 11 dígitos).",
+        );
+      }
+      if (
+        args.trafficSources.includes("other") &&
+        !args.trafficOther.trim()
+      ) {
+        throw new Error(
+          "Você marcou outra forma de tráfego: conte qual é no campo abaixo.",
         );
       }
       const existing = await db.select().from(schema.affiliates);
@@ -16124,6 +16175,9 @@ export const Actions = {
         name: args.name.trim(),
         email,
         whatsapp: digits,
+        trafficSources: JSON.stringify([...new Set(args.trafficSources)]),
+        trafficProfile: args.trafficProfile.trim(),
+        trafficOther: args.trafficOther.trim(),
         commissionPercent: s.defaultCommissionPercent,
         clicks: 0,
         active: 0,
