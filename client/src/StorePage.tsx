@@ -872,16 +872,20 @@ export function ReviewsSection({ reviews, summaryRating, variant = "list", title
         <>
           <div className={list ? "mt-4 flex flex-col gap-5 rounded-md border border-orange-100 bg-[#fff8f3] p-5 sm:flex-row sm:items-center" : "mt-4 flex flex-col gap-5 rounded-2xl bg-[var(--surface)] p-5 shadow-sm sm:flex-row sm:items-center"}>
             <div className="text-center sm:w-40">
-              <p className={list ? "font-display text-5xl font-black text-[#ee4d2d]" : "font-display text-5xl font-black"}>{locale === "en" ? avg.toFixed(1) : avg.toFixed(1).replace(".", ",")}</p>
-              <div className="mt-1 flex justify-center">
-                <Stars value={avg} size={18} />
-              </div>
+              {avg > 0 && (
+                <>
+                  <p className={list ? "font-display text-5xl font-black text-[#ee4d2d]" : "font-display text-5xl font-black"}>{locale === "en" ? avg.toFixed(1) : avg.toFixed(1).replace(".", ",")}</p>
+                  <div className="mt-1 flex justify-center">
+                    <Stars value={avg} size={18} />
+                  </div>
+                </>
+              )}
               <p className="mt-1 text-sm text-[var(--dim)]">
                 {total} {total === 1 ? t("reviews.one") : t("reviews.many")}
               </p>
             </div>
             <div className="flex-1 space-y-1.5">
-              {dist.map((d) => (
+              {rated.length > 0 && dist.map((d) => (
                 <div key={d.star} className="flex items-center gap-2 text-sm">
                   <span className="w-8 shrink-0">{d.star} ★</span>
                   <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-gray-200">

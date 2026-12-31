@@ -298,8 +298,12 @@ export function ReviewSummaryTop({ reviews, avg }: { reviews: Review[]; avg: num
         <span className="font-display text-[15px] font-bold">
           {locale === "en" ? "Reviews summary" : locale === "es" ? "Resumen de opiniones" : "Resumo de avaliações"}
         </span>
-        <span className="text-[13px] leading-none tracking-[1px] text-[#ee4d2d]" aria-hidden="true">★★★★★</span>
-        <span className="text-sm font-semibold text-[#ee4d2d]">{avg.toFixed(1).replace(".", ",")}/5</span>
+        {avg > 0 && (
+          <>
+            <span className="text-[13px] leading-none tracking-[1px] text-[#ee4d2d]" aria-hidden="true">★★★★★</span>
+            <span className="text-sm font-semibold text-[#ee4d2d]">{avg.toFixed(1).replace(".", ",")}/5</span>
+          </>
+        )}
         <span className="text-[13px] text-[var(--dim)]">({reviews.length})</span>
         <span className="ml-auto flex shrink-0 items-center text-[13px] font-semibold text-[#ee4d2d]">
           {locale === "en" ? "See all" : locale === "es" ? "Ver todo" : "Ver tudo"}

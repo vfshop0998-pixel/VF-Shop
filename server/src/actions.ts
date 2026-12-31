@@ -33,7 +33,7 @@ import { BUMP_REVIEW_TRANSLATIONS } from "./bump-reviews-i18n";
 import { CATALOG_ES, CATALOG_EN_FIXES } from "./catalog-es";
 import { CATALOG_REVIEW_TRANSLATIONS } from "./catalog-review-translations";
 import { CATALOG_PHOTOS_EN, CATALOG_PHOTOS_ES, DESCRIPTION_IMAGE_REPLACEMENTS, CLEAN_PHOTO_URL_REPLACEMENTS } from "./catalog-photos-i18n";
-import { BULK_PRODUCTS, BULK_CATALOG_VERSION, BULK_BEFORE_AFTER_FIXES, BULK_PHOTO_FIXES, BULK_COLOR_FIXES, NEW_PRODUCTS_2026_12_26, DEPILADOR_4EM1_UPDATE_2026_12_27, DEPILADOR_4EM1_GIF, DUPLICATE_PRODUCTS_TO_UNPUBLISH, type BulkProduct } from "./bulk-products";
+import { BULK_PRODUCTS, BULK_CATALOG_VERSION, BULK_BEFORE_AFTER_FIXES, BULK_PHOTO_FIXES, BULK_COLOR_FIXES, NEW_PRODUCTS_2026_12_26, NEW_PRODUCT_WAP_W3_2026_12_31, DEPILADOR_4EM1_UPDATE_2026_12_27, DEPILADOR_4EM1_GIF, DUPLICATE_PRODUCTS_TO_UNPUBLISH, type BulkProduct } from "./bulk-products";
 import { BULK_PHOTO_REVIEW_FIXES } from "./bulk-photo-review-fixes";
 import { CJ_PRODUCTS, CJ_CATALOG_VERSION, type CjProduct } from "./cj-products";
 import { CJ_SEASONAL_PRODUCTS, CJ_SEASONAL_VERSION } from "./cj-seasonal-products";
@@ -10631,7 +10631,7 @@ async function ensureBulkProductsSeeded(ctx: Ctx): Promise<void> {
     }
     let nextSort = existing.reduce((m, r) => Math.max(m, r.sortOrder), 0);
     const usdRate = s.usdRate > 0 ? s.usdRate : 5;
-    for (const rawP of prevVersion >= 1 ? (prevVersion < 7 ? NEW_PRODUCTS_2026_12_26 : []) : [...BULK_PRODUCTS, ...NEW_PRODUCTS_2026_12_26]) {
+    for (const rawP of prevVersion >= 1 ? [...(prevVersion < 7 ? NEW_PRODUCTS_2026_12_26 : []), ...(prevVersion < 32 ? NEW_PRODUCT_WAP_W3_2026_12_31 : [])] : [...BULK_PRODUCTS, ...NEW_PRODUCTS_2026_12_26, ...NEW_PRODUCT_WAP_W3_2026_12_31]) {
       const fix8 = BULK_PHOTO_REVIEW_FIXES[rawP.slug];
       const p = fix8 ? { ...rawP, photos: fix8.photos, rating: fix8.rating, reviewsCount: fix8.reviewsCount, reviews: fix8.reviews } : rawP;
       if (existingSlugs.has(p.slug)) continue;
@@ -10657,8 +10657,8 @@ async function ensureBulkProductsSeeded(ctx: Ctx): Promise<void> {
         specs: JSON.stringify(bulkSpecItems(p.specs)),
         descriptionImage: p.photos[1] ?? "",
         beforeAfter: p.beforeAfter ? JSON.stringify(p.beforeAfter) : "",
-        importedReviews: JSON.stringify((p.reviews ?? []).map(r=>({name:r.name,rating:r.rating,title:"",body:r.body,titleEn:"",bodyEn:r.bodyEn ?? "",titleEs:"",bodyEs:r.bodyEs ?? "",photoUrl:"",videoUrl:"",date:""}))),
-        market: "both",
+        importedReviews: JSON.stringify((p.reviews ?? []).map(r=>({name:r.name,rating:r.rating,title:"",body:r.body,titleEn:"",bodyEn:r.bodyEn ?? "",titleEs:"",bodyEs:r.bodyEs ?? "",photoUrl:"",videoUrl:"",date:r.date ?? ""}))),
+        market: p.market ?? "both",
         language: "auto",
         sortOrder: nextSort,
         badges: "[]",
