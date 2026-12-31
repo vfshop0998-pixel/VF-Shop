@@ -3980,7 +3980,7 @@ async function ensureAppmaxTestProduct(ctx: Ctx): Promise<void> {
       costCents: 0,
       description:
         "Produto interno de teste da VF Shop. Use somente para conferir o pagamento Pix da Appmax: o total no Pix é R$ 5,00, com frete padrão grátis, sem cupom e sem produto extra.",
-      photos: JSON.stringify(["/icons/icon-512-vf5.png"]),
+      photos: JSON.stringify(["/icons/icon-512-vf7.png"]),
       rating: "",
       reviewsCount: 0,
       active: 1,
@@ -4073,7 +4073,7 @@ async function ensurePaypalTest1UsdProduct(ctx: Ctx): Promise<void> {
       costCents: 0,
       description:
         "Produto interno de teste da VF Shop. Use somente para conferir o pagamento internacional pelo PayPal: o total é US$ 1,00, com frete grátis, sem cupom e sem produto extra.",
-      photos: JSON.stringify(["/icons/icon-512-vf5.png"]),
+      photos: JSON.stringify(["/icons/icon-512-vf7.png"]),
       rating: "",
       reviewsCount: 0,
       active: 1,
