@@ -128,7 +128,7 @@ export function AffiliateSignupPage() {
               <div className="space-y-1.5">
                 {([
                   ["Pix gerado! ⏳", "05:54", "Valor total: R$ 163,95 · Aguardando pagamento"],
-                  ["Venda Aprovada no Pix! 🎉", "06:02", "Valor total da sua comissão: R$ 30,84"],
+                  ["Venda Aprovada no Pix! 🎉", "06:02", "Valor total da sua comissão: R$ 40,92"],
                   ["Venda Aprovada no Cartão! 🎉", "06:15", "Valor total da sua comissão: R$ 47,90"],
                   ["Venda Aprovada no Pix! 🎉", "06:31", "Valor total da sua comissão: R$ 62,30"],
                 ] as [string, string, string][]).map(([title, time, body], i) => (
@@ -152,7 +152,7 @@ export function AffiliateSignupPage() {
               <p className="font-display text-lg font-black leading-tight">Ganhe em vários produtos da VF Shop 💙</p>
               <p className="mt-1.5 font-semibold">Comissões em média de <strong>30% até 60%</strong>, com valores diferentes em cada produto.</p>
               <p className="mt-1.5"><strong>Criadoras convidadas:</strong> comissão especial de <strong>40%</strong>, ajustada na aprovação.</p>
-              <p className="mt-1.5">Na escova de R$ 97,90, com cupom de 10%, seu ganho líquido fica em cerca de <strong>R$ 30,84 por venda</strong>.</p>
+              <p className="mt-1.5">Na escova de R$ 129,90, com cupom de 10% (a cliente paga R$ 116,91), seu ganho líquido fica em cerca de <strong>R$ 40,92 por venda</strong>.</p>
             </div>
           </div>
         </div>
