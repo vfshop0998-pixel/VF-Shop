@@ -3338,11 +3338,13 @@ function pushMethodPhrase(methods: string[]): string {
 
 /**
  * Textos definidos pelo Flavio: pedido gerado ainda não pago diz
- * "Pedido gerado" deixando claro que não foi pago; venda aprovada
- * diz "🎉 Pedido no Pix/cartão/PayPal aprovado" e "Pedido
- * concluído com sucesso", sempre com o
- * total do pedido (e a moeda, fora do Brasil). Som de caixa no
- * pedido gerado, na venda aprovada e no teste.
+ * "Pedido gerado" deixando claro que não foi pago. Venda aprovada
+ * no Pix (2027-01-02) é igual à notificação da Appmax: título
+ * "Venda por Pix realizada!" e corpo "Valor do pedido R$ …",
+ * sem emoji nem texto extra. Os outros métodos aprovados mantêm
+ * "Venda Aprovada no cartão/PayPal! 🎉" com o total do pedido
+ * (e a moeda, fora do Brasil). Som de caixa no pedido gerado,
+ * na venda aprovada e no teste.
  */
 function salePushPayload(
   kind: "created" | "paid" | "test",
@@ -3367,19 +3369,36 @@ function salePushPayload(
     };
   }
   const total = pushOrderMoney(order, order.totalCents);
-  const phrase = pushMethodPhrase(pushOrderMethods(order, kind === "paid"));
+  const methods = pushOrderMethods(order, kind === "paid");
+  const phrase = pushMethodPhrase(methods);
+  // Pix aprovado igual à Appmax (pedido do Flavio em 2027-01-02):
+  // só Pix puro em reais; dividido com Pix, cartão e PayPal
+  // continuam no texto anterior, sem dizer "por Pix" errado.
+  const pixApproved =
+    kind === "paid" &&
+    methods.length === 1 &&
+    methods[0] === "Pix" &&
+    (order.currency ?? "BRL") === "BRL";
   return kind === "paid"
-    ? {
-        // Título curto para o 🎉 ficar ao lado do método no celular,
-        // sem quebrar para a linha de baixo.
-        title: phrase
-          ? `Venda Aprovada ${phrase.replace("cartão", "Cartão")}! 🎉`
-          : "Venda Aprovada! 🎉",
-        body: `Valor total: ${total} · Pagamento aprovado com sucesso`,
-        url: "/#/admin",
-        tag: `vf-shop-pago-${order.code}`,
-        sound: "cash-register",
-      }
+    ? pixApproved
+      ? {
+          title: "Venda por Pix realizada!",
+          body: `Valor do pedido ${total}`,
+          url: "/#/admin",
+          tag: `vf-shop-pago-${order.code}`,
+          sound: "cash-register",
+        }
+      : {
+          // Título curto para o 🎉 ficar ao lado do método no celular,
+          // sem quebrar para a linha de baixo.
+          title: phrase
+            ? `Venda Aprovada ${phrase.replace("cartão", "Cartão")}! 🎉`
+            : "Venda Aprovada! 🎉",
+          body: `Valor total: ${total} · Pagamento aprovado com sucesso`,
+          url: "/#/admin",
+          tag: `vf-shop-pago-${order.code}`,
+          sound: "cash-register",
+        }
     : {
         // Curto, como o Flavio pediu ao ver a notificação: método só
         // no título, corpo só total e aguardando pagamento.
