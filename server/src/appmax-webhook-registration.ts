@@ -219,9 +219,13 @@ async function registerOnce(): Promise<RegistrationStatus> {
         state: "error",
         checkedAt,
         message:
-          `A API da Appmax não cadastrou o webhook. ` +
-          `Consulta: HTTP ${existing.httpStatus} — ${errorMessage(existing.data, existing.httpStatus, secrets)}. ` +
-          `Cadastro: HTTP ${created.httpStatus} — ${errorMessage(created.data, created.httpStatus, secrets)}.`,
+          `A API transacional da Appmax não cadastrou o webhook para estas credenciais ` +
+          `(consulta HTTP ${existing.httpStatus}, cadastro HTTP ${created.httpStatus}: ` +
+          `${errorMessage(created.data, created.httpStatus, secrets)}). ` +
+          `O cadastro que vale é o do painel da Appmax em API > Webhooks: confira se a URL ` +
+          `mostrada no Admin da loja está cadastrada lá com os eventos de Pedidos e Pagamentos ` +
+          `(OrderPaid e OrderPaidByPix inclusos). Enquanto isso, a reconciliação do servidor ` +
+          `reconsulta a Appmax e aprova pedido pago mesmo sem webhook.`,
         events: ORDER_AND_PAYMENT_EVENTS,
       };
       return appmaxWebhookRegistrationStatus();

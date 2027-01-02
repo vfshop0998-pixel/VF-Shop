@@ -2259,9 +2259,24 @@ function appmaxErrorDetail(data: Record<string, unknown>, httpStatus: number): s
 }
 /** Status Appmax -> status interno. autorizado = antifraude (aguardando). */
 export function appmaxStatusToInternal(status: string): string {
-  if (["aprovado", "integrado", "pendente_integracao", "pendente_integracao_em_analise"].includes(status)) return "aprovado";
-  if (["cancelado", "recusado_por_risco", "estornado"].includes(status)) return "recusado";
+  const normalized = status.trim().toLowerCase();
+  if (["aprovado", "pago", "paid", "integrado", "pendente_integracao", "pendente_integracao_em_analise"].includes(normalized)) return "aprovado";
+  if (["cancelado", "recusado_por_risco", "estornado", "chargeback_perdido"].includes(normalized)) return "recusado";
   return "aguardando";
+}
+
+/**
+ * O pedido da Appmax está pago? Além do status, `paid_at` preenchido
+ * na reconsulta oficial prova o pagamento mesmo se o status vier com
+ * um nome fora do mapa acima — exceto estorno/cancelamento/chargeback
+ * perdido, que nunca aprovam.
+ */
+export function appmaxOrderIsPaid(order: Record<string, unknown>): boolean {
+  const status = asString(order.status).trim().toLowerCase();
+  if (appmaxStatusToInternal(status) === "aprovado") return true;
+  if (appmaxStatusToInternal(status) === "recusado") return false;
+  const paidAt = order.paid_at;
+  return typeof paidAt === "string" ? paidAt.trim().length > 0 : paidAt != null && paidAt !== "";
 }
 
 async function createAppmaxPayment(
@@ -3980,7 +3995,7 @@ async function ensureAppmaxTestProduct(ctx: Ctx): Promise<void> {
       costCents: 0,
       description:
         "Produto interno de teste da VF Shop. Use somente para conferir o pagamento Pix da Appmax: o total no Pix é R$ 5,00, com frete padrão grátis, sem cupom e sem produto extra.",
-      photos: JSON.stringify(["/icons/icon-512-vf7.png"]),
+      photos: JSON.stringify(["/icons/icon-512-vf5.png"]),
       rating: "",
       reviewsCount: 0,
       active: 1,
@@ -4073,7 +4088,7 @@ async function ensurePaypalTest1UsdProduct(ctx: Ctx): Promise<void> {
       costCents: 0,
       description:
         "Produto interno de teste da VF Shop. Use somente para conferir o pagamento internacional pelo PayPal: o total é US$ 1,00, com frete grátis, sem cupom e sem produto extra.",
-      photos: JSON.stringify(["/icons/icon-512-vf7.png"]),
+      photos: JSON.stringify(["/icons/icon-512-vf5.png"]),
       rating: "",
       reviewsCount: 0,
       active: 1,
@@ -12536,7 +12551,23 @@ export const Actions = {
         .from(schema.orders)
         .where(eq(schema.orders.code, args.code.trim().toUpperCase()))
         .limit(1);
-      const row = rows[0];
+      let row = rows[0];
+      // Pedido Appmax pendente: reconsulta a API oficial antes de
+      // responder, para o cliente (e o Admin) verem o pago mesmo se
+      // o webhook não chegou. Throttle interno de 1 minuto.
+      if (row && row.paymentStatus !== "aprovado") {
+        let hasAppmax = false;
+        try { hasAppmax = appmaxIdsInInfo(JSON.parse(row.paymentInfo), true).length > 0; } catch { hasAppmax = false; }
+        if (hasAppmax) {
+          await runAppmaxReconciliation(ctx);
+          const fresh = await db
+            .select()
+            .from(schema.orders)
+            .where(eq(schema.orders.code, args.code.trim().toUpperCase()))
+            .limit(1);
+          row = fresh[0] ?? row;
+        }
+      }
       return { order: row ? toOrder(row) : null };
     },
   }),
@@ -13818,6 +13849,7 @@ export const Actions = {
     async handler(ctx, args) {
       const s = await loadSettings(ctx);
       assertAdmin(s, args.pin);
+      await runAppmaxReconciliation(ctx);
       const db = ctx.db<typeof schema>();
       const rows = await db
         .select()
@@ -17023,6 +17055,7 @@ export const Actions = {
     async handler(ctx, args) {
       const s = await loadSettings(ctx);
       assertAdmin(s, args.pin);
+      await runAppmaxReconciliation(ctx);
       const db = ctx.db<typeof schema>();
       const rows = await db
         .select()
@@ -18684,61 +18717,93 @@ export const Actions = {
 // secreto no caminho + RECONSULTAR o pedido na API antes de aprovar.
 // Idempotente: evento repetido de pedido já aprovado não faz nada.
 // ---------------------------------------------------------------------------
-export async function handleAppmaxWebhook(
+// Diagnóstico sem segredo da sincronização Appmax (webhook +
+// reconciliação), exposto em /healthz/appmax-webhook: só evento,
+// resultado e contagens — nunca token, credencial ou dado do cliente.
+type AppmaxSyncStatus = {
+  lastWebhookAt: string | null;
+  lastWebhookEvent: string;
+  lastWebhookResult: string;
+  lastReconcileAt: string | null;
+  lastReconcileChecked: number;
+  lastReconcileApproved: number;
+  lastReconcileResult: string;
+};
+const appmaxSync: AppmaxSyncStatus = {
+  lastWebhookAt: null,
+  lastWebhookEvent: "",
+  lastWebhookResult: "nenhum webhook recebido neste processo",
+  lastReconcileAt: null,
+  lastReconcileChecked: 0,
+  lastReconcileApproved: 0,
+  lastReconcileResult: "reconciliacao ainda nao rodou neste processo",
+};
+export function appmaxSyncStatus(): AppmaxSyncStatus {
+  return { ...appmaxSync };
+}
+
+function appmaxIdsInInfo(info: unknown, onlyUnpaidParts: boolean): number[] {
+  if (typeof info !== "object" || info === null) return [];
+  const r = info as Record<string, unknown>;
+  const ids: number[] = [];
+  if (typeof r.appmaxOrderId === "number" && r.appmaxOrderId > 0) ids.push(r.appmaxOrderId);
+  if (Array.isArray(r.parts)) {
+    for (const part of r.parts) {
+      const partRecord = asRecord(part);
+      if (onlyUnpaidParts && partRecord.status === "aprovado") continue;
+      ids.push(...appmaxIdsInInfo(partRecord.info, onlyUnpaidParts));
+    }
+  }
+  return ids;
+}
+
+/**
+ * Aplica a aprovação de um pedido Appmax já reconsultado na API
+ * oficial ao pedido da loja. Idempotente: pedido já aprovado não
+ * muda nada nem renotifica. Dividido: aprova a parte; o pedido só
+ * fica aprovado com todas as partes pagas.
+ */
+async function applyAppmaxApproval(
   ctx: Ctx,
-  token: string,
-  body: unknown,
-): Promise<{ ok: boolean; message: string }> {
-  const s = await loadSettings(ctx);
-  if (!appmaxConfigured(s)) return { ok: false, message: "appmax nao configurada" };
-  if (s.appmaxWebhookToken && token !== s.appmaxWebhookToken) {
-    return { ok: false, message: "token invalido" };
+  s: StoreSettings,
+  appmaxOrderId: number,
+  remoteOrder: Record<string, unknown>,
+  source: "webhook" | "reconciliacao",
+): Promise<string> {
+  const remoteStatus = asString(remoteOrder.status);
+  if (!appmaxOrderIsPaid(remoteOrder)) {
+    return `status ${remoteStatus || "desconhecido"}; sem aprovacao`;
   }
-  const payload = asRecord(body);
-  const data = asRecord(payload.data);
-  const appmaxOrderId = typeof data.id === "number" ? data.id : Number(data.id);
-  if (!appmaxOrderId || Number.isNaN(appmaxOrderId)) {
-    return { ok: true, message: "sem id de pedido; ignorado" };
-  }
-  // Reconsulta oficial: nunca aprovar só pelo corpo do webhook.
-  const check = await appmaxApi(s, "GET", `/v1/orders/${appmaxOrderId}`);
-  if (!check.ok) {
-    // 404 = evento de teste do painel / id inexistente: responde 2xx.
-    // Outro erro: nao-2xx para a Appmax tentar de novo depois.
-    return check.httpStatus === 404
-      ? { ok: true, message: "pedido nao existe na Appmax; ignorado" }
-      : { ok: false, message: "reconsulta falhou" };
-  }
-  const remoteStatus = asString(asRecord(asRecord(check.data.data).order).status);
-  const internal = appmaxStatusToInternal(remoteStatus);
   const db = ctx.db<typeof schema>();
   const rows = await db.select().from(schema.orders).orderBy(desc(schema.orders.id)).limit(500);
-  const findInInfo = (info: unknown): boolean => {
-    if (typeof info !== "object" || info === null) return false;
-    const r = info as Record<string, unknown>;
-    if (r.appmaxOrderId === appmaxOrderId) return true;
-    if (Array.isArray(r.parts)) return r.parts.some((part) => findInInfo(asRecord(part).info));
-    return false;
-  };
   const row = rows.find((r) => {
-    try { return findInInfo(JSON.parse(r.paymentInfo)); } catch { return false; }
+    try { return appmaxIdsInInfo(JSON.parse(r.paymentInfo), false).includes(appmaxOrderId); } catch { return false; }
   });
-  if (!row) return { ok: true, message: "pedido nao encontrado; ignorado" };
-  if (internal !== "aprovado") return { ok: true, message: `status ${remoteStatus}; sem aprovacao` };
-  if (row.paymentStatus === "aprovado") return { ok: true, message: "ja aprovado" };
-  // Dividido: aprova a parte; pedido só fica aprovado com todas pagas.
+  if (!row) return "pedido nao encontrado; ignorado";
+  if (row.paymentStatus === "aprovado") return "ja aprovado";
   let paymentInfo = row.paymentInfo;
   let allPaid = true;
   try {
     const parsed = JSON.parse(row.paymentInfo) as Record<string, unknown>;
+    const paidAt = asString(remoteOrder.paid_at);
     if (parsed.split === true && Array.isArray(parsed.parts)) {
       for (const part of parsed.parts as Array<Record<string, unknown>>) {
         const info = asRecord(part.info);
-        if (info.appmaxOrderId === appmaxOrderId) part.status = "aprovado";
+        if (info.appmaxOrderId === appmaxOrderId) {
+          part.status = "aprovado";
+          info.appmaxStatus = remoteStatus;
+          if (paidAt) info.appmaxPaidAt = paidAt;
+          info.appmaxConfirmedVia = source;
+          part.info = info;
+        }
       }
       allPaid = (parsed.parts as Array<Record<string, unknown>>).every((part) => part.status === "aprovado");
-      paymentInfo = JSON.stringify(parsed);
+    } else {
+      parsed.appmaxStatus = remoteStatus;
+      if (paidAt) parsed.appmaxPaidAt = paidAt;
+      parsed.appmaxConfirmedVia = source;
     }
+    paymentInfo = JSON.stringify(parsed);
   } catch { /* mantém info original */ }
   const now = new Date();
   let stages: Record<string, string> = {};
@@ -18750,6 +18815,7 @@ export async function handleAppmaxWebhook(
     status: allPaid && row.status === "pendente" ? "confirmado" : row.status,
     stageTimestamps: JSON.stringify(stages),
   }).where(eq(schema.orders.id, row.id));
+  console.log(`[appmax ${source}] pedido ${row.code} ${allPaid ? "aprovado" : "parte aprovada"} (status Appmax: ${remoteStatus || "pago"})`);
   if (allPaid) {
     const updated = { ...row, paymentInfo, paymentStatus: "aprovado", status: row.status === "pendente" ? "confirmado" : row.status, stageTimestamps: JSON.stringify(stages) };
     notifyOrderPush(ctx, "paid", toOrder(updated as OrderRow));
@@ -18766,7 +18832,127 @@ export async function handleAppmaxWebhook(
     });
   }
   ctx.invalidateQueries();
-  return { ok: true, message: allPaid ? "pedido aprovado" : "parte aprovada" };
+  return allPaid ? "pedido aprovado" : "parte aprovada";
+}
+
+export async function handleAppmaxWebhook(
+  ctx: Ctx,
+  token: string,
+  body: unknown,
+): Promise<{ ok: boolean; message: string }> {
+  const payload = asRecord(body);
+  const event = asString(payload.event).slice(0, 80);
+  const record = (ok: boolean, message: string) => {
+    appmaxSync.lastWebhookAt = new Date().toISOString();
+    appmaxSync.lastWebhookEvent = event;
+    appmaxSync.lastWebhookResult = message;
+    console.log(`[appmax webhook] evento=${event || "?"} resultado=${message}`);
+    return { ok, message };
+  };
+  const s = await loadSettings(ctx);
+  if (!appmaxConfigured(s)) return record(false, "appmax nao configurada");
+  if (s.appmaxWebhookToken && token !== s.appmaxWebhookToken) {
+    return record(false, "token invalido");
+  }
+  const data = asRecord(payload.data);
+  const appmaxOrderId = typeof data.id === "number" ? data.id : Number(data.id);
+  if (!appmaxOrderId || Number.isNaN(appmaxOrderId)) {
+    return record(true, "sem id de pedido; ignorado");
+  }
+  // Reconsulta oficial: nunca aprovar só pelo corpo do webhook.
+  const check = await appmaxApi(s, "GET", `/v1/orders/${appmaxOrderId}`);
+  if (!check.ok) {
+    // 404 = evento de teste do painel / id inexistente: responde 2xx.
+    // Outro erro: nao-2xx para a Appmax tentar de novo depois.
+    return check.httpStatus === 404
+      ? record(true, "pedido nao existe na Appmax; ignorado")
+      : record(false, "reconsulta falhou");
+  }
+  const remoteOrder = asRecord(asRecord(check.data.data).order);
+  const message = await applyAppmaxApproval(ctx, s, appmaxOrderId, remoteOrder, "webhook");
+  return record(true, message);
+}
+
+// ---------------------------------------------------------------------------
+// Reconciliação Appmax: o webhook é o caminho rápido, mas se a entrega
+// falhar (URL/token/evento no painel, loja fora do ar nas tentativas),
+// o pedido pago ficava preso em "aguardando pagamento" para sempre,
+// porque nada reconsultava a Appmax depois. Esta rotina reconsulta a
+// API oficial para os pedidos recentes ainda não aprovados e aprova
+// só com prova da Appmax (status aprovado/pago ou paid_at), de forma
+// idempotente. Roda na abertura do servidor, a cada poucos minutos,
+// ao abrir o Dashboard do Admin e ao consultar um pedido pendente.
+// ---------------------------------------------------------------------------
+let appmaxReconcileRunning: Promise<string> | null = null;
+let appmaxReconcileLastRunMs = 0;
+
+async function reconcileAppmaxPendingOrdersOnce(ctx: Ctx): Promise<string> {
+  const s = await loadSettings(ctx);
+  if (!appmaxConfigured(s)) {
+    appmaxSync.lastReconcileResult = "appmax nao configurada";
+    return appmaxSync.lastReconcileResult;
+  }
+  const db = ctx.db<typeof schema>();
+  const rows = await db.select().from(schema.orders).orderBy(desc(schema.orders.id)).limit(200);
+  const cutoff = Date.now() - 14 * 24 * 60 * 60 * 1000;
+  const pendingIds: number[] = [];
+  for (const row of rows) {
+    if (row.paymentStatus === "aprovado") continue;
+    const created = row.createdAt instanceof Date ? row.createdAt.getTime() : Date.parse(String(row.createdAt ?? ""));
+    if (Number.isFinite(created) && created < cutoff) continue;
+    try {
+      pendingIds.push(...appmaxIdsInInfo(JSON.parse(row.paymentInfo), true));
+    } catch { /* paymentInfo inválido: ignora */ }
+  }
+  const uniqueIds = [...new Set(pendingIds)].slice(0, 30);
+  let approved = 0;
+  let errors = 0;
+  for (const appmaxOrderId of uniqueIds) {
+    try {
+      const check = await appmaxApi(s, "GET", `/v1/orders/${appmaxOrderId}`);
+      if (!check.ok) {
+        if (check.httpStatus !== 404) errors += 1;
+        continue;
+      }
+      const remoteOrder = asRecord(asRecord(check.data.data).order);
+      const message = await applyAppmaxApproval(ctx, s, appmaxOrderId, remoteOrder, "reconciliacao");
+      if (message === "pedido aprovado" || message === "parte aprovada") approved += 1;
+    } catch (e) {
+      errors += 1;
+      console.error("[appmax reconciliacao]", e instanceof Error ? e.message : e);
+    }
+  }
+  appmaxSync.lastReconcileAt = new Date().toISOString();
+  appmaxSync.lastReconcileChecked = uniqueIds.length;
+  appmaxSync.lastReconcileApproved = approved;
+  appmaxSync.lastReconcileResult =
+    `conferidos ${uniqueIds.length} pedido(s) pendente(s) na Appmax; ${approved} aprovado(s)` +
+    (errors ? `; ${errors} erro(s) de reconsulta` : "");
+  if (uniqueIds.length > 0) console.log(`[appmax reconciliacao] ${appmaxSync.lastReconcileResult}`);
+  return appmaxSync.lastReconcileResult;
+}
+
+export async function runAppmaxReconciliation(
+  ctx: Ctx,
+  force = false,
+): Promise<string> {
+  if (appmaxReconcileRunning) return appmaxReconcileRunning;
+  if (!force && Date.now() - appmaxReconcileLastRunMs < 60_000) {
+    return appmaxSync.lastReconcileResult;
+  }
+  appmaxReconcileLastRunMs = Date.now();
+  appmaxReconcileRunning = reconcileAppmaxPendingOrdersOnce(ctx)
+    .catch((e) => {
+      const message = `erro na reconciliacao: ${e instanceof Error ? e.message : "desconhecido"}`;
+      appmaxSync.lastReconcileAt = new Date().toISOString();
+      appmaxSync.lastReconcileResult = message;
+      console.error("[appmax reconciliacao]", message);
+      return message;
+    })
+    .finally(() => {
+      appmaxReconcileRunning = null;
+    });
+  return appmaxReconcileRunning;
 }
 
 // ---------------------------------------------------------------------------

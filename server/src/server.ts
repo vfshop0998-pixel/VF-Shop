@@ -22,7 +22,7 @@ import { extname, join, normalize, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Pool } from "pg";
 import { z } from "zod";
-import { Actions, handleAppmaxWebhook, handlePagarmeWebhook, handlePayPalWebhook, handleStripeWebhook, handleEmailUnsubscribe, runCjReviewsAutoImport, runEmailRemarketing } from "./actions";
+import { Actions, handleAppmaxWebhook, handlePagarmeWebhook, handlePayPalWebhook, handleStripeWebhook, handleEmailUnsubscribe, runCjReviewsAutoImport, runEmailRemarketing, runAppmaxReconciliation, appmaxSyncStatus } from "./actions";
 import { PG_SCHEMA_SQL } from "./pg-schema";
 import { MEDIA_EN } from "./media-en";
 import { MEDIA_EN_VIDEO } from "./media-en-video";
@@ -227,7 +227,7 @@ const server = createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/healthz/appmax-webhook") {
       // Diagnóstico sem segredo: nunca devolve credencial, token ou a
       // URL completa do webhook, só o estado da última conferência.
-      sendJson(res, 200, appmaxWebhookRegistrationStatus());
+      sendJson(res, 200, { ...appmaxWebhookRegistrationStatus(), sync: appmaxSyncStatus() });
       return;
     }
     // Aplicativo instalável (PWA): manifesto, service worker, tela
@@ -518,6 +518,22 @@ server.listen(PORT, "0.0.0.0", () => {
       .catch((e) => console.error("[appmax webhook cadastro]", e instanceof Error ? e.message : e));
   }, 10_000);
   appmaxWebhookTimer.unref?.();
+  // Reconciliação Appmax: reconsulta a API oficial para pedidos
+  // recentes ainda não aprovados (Pix pago com webhook perdido não
+  // fica preso em "aguardando pagamento"). Primeira conferência logo
+  // após subir — é ela que destrava pedido pago antes do deploy — e
+  // depois a cada 3 minutos, com throttle interno de 1 minuto.
+  const appmaxReconcileTimer = setTimeout(() => {
+    void runAppmaxReconciliation(createCtx(), true)
+      .then((result) => console.log(`[appmax reconciliacao abertura] ${result}`))
+      .catch((e) => console.error("[appmax reconciliacao abertura]", e instanceof Error ? e.message : e));
+    const appmaxReconcileInterval = setInterval(
+      () => void runAppmaxReconciliation(createCtx()),
+      3 * 60 * 1000,
+    );
+    appmaxReconcileInterval.unref?.();
+  }, 15_000);
+  appmaxReconcileTimer.unref?.();
   const cjTimer = setTimeout(() => {
     void runCjReviewsAutoImport(createCtx());
     const cjInterval = setInterval(
