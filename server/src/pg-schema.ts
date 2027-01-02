@@ -498,6 +498,13 @@ ALTER TABLE funnel_events ADD COLUMN IF NOT EXISTS utm_content text NOT NULL DEF
 ALTER TABLE funnel_events ADD COLUMN IF NOT EXISTS has_click_id integer NOT NULL DEFAULT 0;
 ALTER TABLE funnel_events ADD COLUMN IF NOT EXISTS referrer_host text NOT NULL DEFAULT '';
 ALTER TABLE funnel_events ADD COLUMN IF NOT EXISTS landing_page text NOT NULL DEFAULT '';
+ALTER TABLE funnel_events ADD COLUMN IF NOT EXISTS order_code text NOT NULL DEFAULT '';
+ALTER TABLE funnel_events ADD COLUMN IF NOT EXISTS affiliate_code text NOT NULL DEFAULT '';
+ALTER TABLE funnel_events ADD COLUMN IF NOT EXISTS coupon_code text NOT NULL DEFAULT '';
+-- Um Purchase por pedido, mesmo com webhook + reconciliação +
+-- navegador tentando registrar a mesma venda paga.
+CREATE UNIQUE INDEX IF NOT EXISTS funnel_events_purchase_order_idx
+  ON funnel_events (event, order_code) WHERE order_code <> '';
 `;
 
 export const PG_TABLES = [

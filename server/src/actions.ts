@@ -2049,6 +2049,7 @@ async function capturePayPalForOrder(
     stageTimestamps: JSON.stringify(stages),
   } as OrderRow;
   if (allPaid) {
+    await recordPurchaseFunnelEvent(ctx, updated, s);
     notifyOrderPush(ctx, "paid", toOrder(updated));
     void sendOrderEmail(s, {
       code: row.code,
@@ -3495,6 +3496,107 @@ function affiliateSalePushPayload(
  *  aprovado de verdade — pedido pendente, dividido com uma parte
  *  só aprovada ou confirmação manual de status sem pagamento
  *  confirmado nunca viram venda aprovada na notificação. */
+// ---------------------------------------------------------------------------
+// Purchase do funil/Admin registrado no SERVIDOR na aprovação do
+// pagamento (2027-01-02). Antes o Purchase só nascia no navegador, na
+// página do pedido pago: quem pagava o Pix no banco e não voltava para
+// a loja nunca contava, e o funil mostrava Purchase = 0 com venda paga
+// no Dashboard. Agora webhook, reconciliação, captura e checkout já
+// aprovado registram aqui, uma única vez por pedido (índice único
+// event+order_code + onConflictDoNothing). Pedido aguardando, teste,
+// cancelado ou recusado nunca vira Purchase.
+// ---------------------------------------------------------------------------
+export async function recordPurchaseFunnelEvent(
+  ctx: Ctx,
+  order: OrderRow,
+  s?: StoreSettings,
+  at?: Date,
+): Promise<boolean> {
+  try {
+    if (order.paymentStatus !== "aprovado") return false;
+    if (HIDDEN_TEST_SLUGS.has(order.productSlug)) return false;
+    const db = ctx.db<typeof schema>();
+    let referrerHost = "";
+    try {
+      if (order.referrer) referrerHost = new URL(order.referrer).hostname.replace(/^www\./, "");
+    } catch { /* origem ilegível fica vazia, nunca inventada */ }
+    const hasUtm = !!(order.utmSource || order.utmMedium || order.utmCampaign || order.utmContent);
+    const sourceType = order.clickId || hasUtm ? "anuncio" : "organico";
+    // Valor/moeda como o cliente pagou, igual à página do pedido:
+    // totalCents guarda centavos de BRL; fora do Brasil converte.
+    const currency = order.currency === "EUR" ? "EUR" : order.currency === "USD" || order.market === "intl" ? "USD" : "BRL";
+    const usdRate = s?.usdRate || 5;
+    const valueCents = currency === "EUR"
+      ? Math.round((order.totalCents / usdRate) * (s?.eurPerUsd ?? 0.92))
+      : currency === "USD"
+        ? Math.round(order.totalCents / usdRate)
+        : order.totalCents;
+    let when = at;
+    if (!when) {
+      try {
+        const stages = JSON.parse(order.stageTimestamps || "{}") as Record<string, string>;
+        const parsed = stages.confirmado ? new Date(stages.confirmado) : null;
+        if (parsed && Number.isFinite(parsed.getTime())) when = parsed;
+      } catch { /* sem carimbo, usa agora */ }
+    }
+    const inserted = await db
+      .insert(schema.funnelEvents)
+      .values({
+        event: "Purchase",
+        contentId: order.productSlug,
+        contentName: order.productTitle,
+        valueCents,
+        currency,
+        sourceType,
+        utmSource: order.utmSource,
+        utmMedium: order.utmMedium,
+        utmCampaign: order.utmCampaign,
+        utmContent: order.utmContent,
+        hasClickId: order.clickId ? 1 : 0,
+        referrerHost,
+        landingPage: order.landingPage,
+        orderCode: order.code,
+        affiliateCode: order.affiliateCode,
+        couponCode: order.couponCode,
+        createdAt: when ?? new Date(),
+      })
+      .onConflictDoNothing()
+      .returning({ id: schema.funnelEvents.id });
+    return inserted.length > 0;
+  } catch (e) {
+    // Medição nunca pode derrubar aprovação de pagamento.
+    console.error("[purchase funnel]", e instanceof Error ? e.message : e);
+    return false;
+  }
+}
+
+/** Backfill idempotente: venda paga antiga sem Purchase no funil
+ *  (ex.: a primeira venda Pix, paga fora da página do pedido) ganha o
+ *  evento com a data da confirmação, sem inventar clique/sessão/
+ *  sacola/checkout que não existiram. Rodar de novo não duplica. */
+export async function ensurePurchaseFunnelEvents(
+  ctx: Ctx,
+  orders: OrderRow[],
+  s?: StoreSettings,
+): Promise<number> {
+  let created = 0;
+  for (const order of orders) {
+    if (order.paymentStatus !== "aprovado") continue;
+    let at: Date | undefined;
+    try {
+      const stages = JSON.parse(order.stageTimestamps || "{}") as Record<string, string>;
+      const parsed = stages.confirmado ? new Date(stages.confirmado) : null;
+      if (parsed && Number.isFinite(parsed.getTime())) at = parsed;
+    } catch { /* usa a criação do pedido */ }
+    if (!at) {
+      const createdAt = order.createdAt instanceof Date ? order.createdAt : new Date(order.createdAt);
+      if (Number.isFinite(createdAt.getTime())) at = createdAt;
+    }
+    if (await recordPurchaseFunnelEvent(ctx, order, s, at)) created += 1;
+  }
+  return created;
+}
+
 function notifyOrderPush(
   ctx: Ctx,
   kind: "created" | "paid",
@@ -12595,6 +12697,7 @@ export const Actions = {
         // Pago já na criação: só o aviso de pago, sem duplicar com
         // "gerado". Pendente (ex.: Pix gerado): só o aviso de gerado;
         // o de pago sai quando a confirmação chegar.
+        if (order.paymentStatus === "aprovado") void recordPurchaseFunnelEvent(ctx, row, s);
         notifyOrderPush(ctx, order.paymentStatus === "aprovado" ? "paid" : "created", order);
       }
       return { order: toOrder(row) };
@@ -17022,6 +17125,24 @@ export const Actions = {
     response: z.object({ ok: z.literal(true) }),
     handler: async (ctx, args): Promise<{ ok: true }> => {
       const db = ctx.db<typeof schema>();
+      // Purchase do navegador não é prova: só conta se o pedido
+      // (contentId = código) existir e estiver pago no banco, e o
+      // registro sai dos dados do pedido no servidor, idempotente.
+      // Quem pagou e não voltou para a loja já foi contado na
+      // aprovação; esta chamada vira só uma segunda tentativa.
+      if (args.event === "Purchase") {
+        const rows = await db
+          .select()
+          .from(schema.orders)
+          .where(eq(schema.orders.code, args.contentId.trim().toUpperCase()))
+          .limit(1);
+        const order = rows[0];
+        if (order && order.paymentStatus === "aprovado") {
+          const s = await loadSettings(ctx);
+          await recordPurchaseFunnelEvent(ctx, order, s);
+        }
+        return { ok: true as const };
+      }
       const hasUtm = !!(args.utmSource.trim() || args.utmMedium.trim() || args.utmCampaign.trim() || args.utmContent.trim());
       const sourceType = args.isAdmin ? "admin" : (args.hasClickId || hasUtm) ? "anuncio" : "organico";
       await db.insert(schema.funnelEvents).values({
@@ -17073,6 +17194,8 @@ export const Actions = {
           code: z.string(),
           name: z.string(),
           salesCount: z.number(),
+          generatedCount: z.number(),
+          pendingCount: z.number(),
           revenueCents: z.number(),
           commissionCents: z.number(),
           feeCents: z.number(),
@@ -17177,7 +17300,9 @@ export const Actions = {
         if (o.ownerProfitCents > 0) return o.ownerProfitCents;
         return o.totalCents - feeOf(o) - commissionOf(o);
       };
-      const revenue = inRange.reduce((a, o) => a + o.totalCents, 0);
+      const revenue = inRange
+        .filter((o) => o.paymentStatus === "aprovado")
+        .reduce((a, o) => a + o.totalCents, 0);
       const daysMap = new Map<string, { revenueCents: number; ordersCount: number }>();
       for (const o of inRange.filter((x) => x.paymentStatus === "aprovado")) {
         const day = dayKeySP(o.createdAt);
@@ -17188,7 +17313,7 @@ export const Actions = {
       }
       const affMap = new Map<
         string,
-        { code: string; name: string; salesCount: number; revenueCents: number; commissionCents: number; feeCents: number; ownerProfitCents: number }
+        { code: string; name: string; salesCount: number; generatedCount: number; pendingCount: number; revenueCents: number; commissionCents: number; feeCents: number; ownerProfitCents: number }
       >();
       for (const o of inRange) {
         if (!o.affiliateCode) continue;
@@ -17196,19 +17321,29 @@ export const Actions = {
           code: o.affiliateCode,
           name: affByCode.get(o.affiliateCode)?.name ?? o.affiliateCode,
           salesCount: 0,
+          generatedCount: 0,
+          pendingCount: 0,
           revenueCents: 0,
           commissionCents: 0,
           feeCents: 0,
           ownerProfitCents: 0,
         };
-        cur.salesCount += 1;
-        cur.revenueCents += o.totalCents;
-        cur.commissionCents += commissionOf(o);
-        cur.feeCents += feeOf(o);
-        cur.ownerProfitCents += ownerProfitOf(o);
+        // Pedido gerado não é venda: só pagamento aprovado conta
+        // venda, receita e comissão. Gerado/aguardando aparece
+        // separado, para não inflar o afiliado.
+        cur.generatedCount += 1;
+        if (o.paymentStatus === "aprovado") {
+          cur.salesCount += 1;
+          cur.revenueCents += o.totalCents;
+          cur.commissionCents += commissionOf(o);
+          cur.feeCents += feeOf(o);
+          cur.ownerProfitCents += ownerProfitOf(o);
+        } else if (o.paymentStatus === "aguardando") {
+          cur.pendingCount += 1;
+        }
         affMap.set(o.affiliateCode, cur);
       }
-      const affiliateOrders = inRange.filter((o) => o.affiliateCode);
+      const affiliateOrders = inRange.filter((o) => o.affiliateCode && o.paymentStatus === "aprovado");
       // Métricas do painel de controle: confirmado = pagamento
       // aprovado; pendente = aguardando pagamento (carrinho que não
       // pagou). Nada aqui é estimado: tudo sai dos pedidos, leads,
@@ -17217,7 +17352,13 @@ export const Actions = {
       const pending = inRange.filter((o) => o.paymentStatus === "aguardando");
       const confirmedRevenue = confirmed.reduce((a, o) => a + o.totalCents, 0);
       const statusMap = new Map<string, number>();
-      for (const o of inRange) statusMap.set(o.status, (statusMap.get(o.status) ?? 0) + 1);
+      for (const o of inRange) {
+        // "Aguardando pagamento" é estado do PAGAMENTO, igual ao
+        // card do topo; o status de atendimento (pendente etc.) não
+        // pode usar o mesmo nome e divergir do card.
+        const key = o.paymentStatus === "aguardando" ? "aguardando_pagamento" : o.status;
+        statusMap.set(key, (statusMap.get(key) ?? 0) + 1);
+      }
       const payMap = new Map<string, { method: string; count: number; revenueCents: number }>();
       for (const o of confirmed) {
         const cur = payMap.get(o.paymentMethod) ?? { method: o.paymentMethod, count: 0, revenueCents: 0 };
@@ -17270,6 +17411,9 @@ export const Actions = {
         if (to && day > to) return false;
         return true;
       });
+      // Venda paga sem Purchase no funil (paga fora da página do
+      // pedido, antes desta correção) ganha o evento agora, uma vez.
+      await ensurePurchaseFunnelEvents(ctx, rows, s);
       const funnelRowsAll = await db.select().from(schema.funnelEvents).orderBy(desc(schema.funnelEvents.id)).limit(10000);
       const funnelRows = funnelRowsAll.filter((v) => {
         const day = dayKeySP(v.createdAt);
@@ -17359,9 +17503,11 @@ export const Actions = {
         totals: {
           revenueCents: revenue,
           ordersCount: inRange.length,
-          itemsSold: inRange.reduce((a, o) => a + o.quantity, 0),
-          avgTicketCents: inRange.length
-            ? Math.round(revenue / inRange.length)
+          itemsSold: inRange
+            .filter((o) => o.paymentStatus === "aprovado")
+            .reduce((a, o) => a + o.quantity, 0),
+          avgTicketCents: confirmed.length
+            ? Math.round(revenue / confirmed.length)
             : 0,
           commissionsCents: inRange
             .filter((o) => o.paymentStatus === "aprovado")
@@ -18928,6 +19074,7 @@ async function applyAppmaxApproval(
   console.log(`[appmax ${source}] pedido ${row.code} ${allPaid ? "aprovado" : "parte aprovada"} (status Appmax: ${remoteStatus || "pago"})`);
   if (allPaid) {
     const updated = { ...row, paymentInfo, paymentStatus: "aprovado", status: row.status === "pendente" ? "confirmado" : row.status, stageTimestamps: JSON.stringify(stages) };
+    await recordPurchaseFunnelEvent(ctx, updated as OrderRow, s);
     notifyOrderPush(ctx, "paid", toOrder(updated as OrderRow));
     void sendOrderEmail(s, {
       code: row.code, customerName: row.customerName, email: row.email,
@@ -19148,6 +19295,7 @@ export async function handlePagarmeWebhook(
   }).where(eq(schema.orders.id, row.id));
   if (allPaid) {
     const updated = { ...row, paymentInfo, paymentStatus: "aprovado", status: row.status === "pendente" ? "confirmado" : row.status, stageTimestamps: JSON.stringify(stages) };
+    await recordPurchaseFunnelEvent(ctx, updated as OrderRow, s);
     notifyOrderPush(ctx, "paid", toOrder(updated as OrderRow));
     void sendOrderEmail(s, {
       code: row.code, customerName: row.customerName, email: row.email,
@@ -19220,6 +19368,7 @@ export async function handleStripeWebhook(ctx: Ctx, rawBody: string, signature: 
   await db.update(schema.orders).set({ paymentInfo, paymentStatus: allPaid ? "aprovado" : row.paymentStatus, status: allPaid && row.status === "pendente" ? "confirmado" : row.status, stageTimestamps: JSON.stringify(stages) }).where(eq(schema.orders.id, row.id));
   if (allPaid) {
     const updated = { ...row, paymentInfo, paymentStatus: "aprovado", status: row.status === "pendente" ? "confirmado" : row.status, stageTimestamps: JSON.stringify(stages) };
+    await recordPurchaseFunnelEvent(ctx, updated as OrderRow, s);
     notifyOrderPush(ctx, "paid", toOrder(updated as OrderRow));
   }
   ctx.invalidateQueries();

@@ -654,5 +654,11 @@ export const funnelEvents = pgTable("funnel_events", {
   hasClickId: integer("has_click_id").notNull().default(0),
   referrerHost: text("referrer_host").notNull().default(""),
   landingPage: text("landing_page").notNull().default(""),
+  // Purchase do servidor: pedido que gerou o evento (dedupe idempotente
+  // por pedido), afiliado/ref e cupom da venda paga. Vazio nos demais
+  // eventos do navegador.
+  orderCode: text("order_code").notNull().default(""),
+  affiliateCode: text("affiliate_code").notNull().default(""),
+  couponCode: text("coupon_code").notNull().default(""),
   createdAt: timestamp("created_at", { mode: "date", withTimezone: true }).notNull().defaultNow(),
 });

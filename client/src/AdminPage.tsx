@@ -3125,7 +3125,8 @@ function PushNotificationsPanel({ pin }: { pin: string }) {
 type AdminTab = "dashboard" | "cadastros" | "whatsapp" | "assistant" | "pages" | "orders" | "affiliates" | "imports" | "settings" | "reviews";
 
 const STATUS_LABELS: Record<string, string> = {
-  pendente: "Aguardando pagamento",
+  pendente: "Pendente — sem pagamento aprovado",
+  aguardando_pagamento: "Aguardando pagamento",
   confirmado: "Confirmado",
   preparacao: "Em preparação",
   enviado: "Enviado",
@@ -3378,7 +3379,7 @@ function DashboardPanel({ pin, onNavigate }: { pin: string; onNavigate: (tab: Ad
       {m && (
         <section className={sectionCls}>
           <h2 className={h2Cls}>Funil / Meta Pixel na loja</h2>
-          <p className="mt-1 text-sm text-[var(--dim)]">Separado por origem, no período escolhido acima. <strong>Somente anúncio</strong> é quem veio com UTM ou fbclid. Orgânico/direto, Admin/teste e eventos antigos sem origem ficam fora desse número.</p>
+          <p className="mt-1 text-sm text-[var(--dim)]">Separado por origem, no período escolhido acima. <strong>Somente anúncio</strong> é quem veio com UTM ou fbclid. Orgânico/direto, Admin/teste e eventos antigos sem origem ficam fora desse número. <strong>Purchase</strong> é registrado pelo servidor quando o pagamento é aprovado, mesmo se a cliente não voltar para a loja. O checkout pode abrir direto pelo Comprar Agora ou por link, sem passar pela sacola, por isso InitiateCheckout pode ficar maior que AddToCart.</p>
           {(() => {
             const groups = m.funnelSources?.length ? m.funnelSources : [{ sourceType: "anuncio", label: "Somente anúncio", detail: "", funnel: m.funnel, funnelProducts: m.funnelProducts, campaigns: [] }];
             const selected = groups.find((g) => g.sourceType === funnelSource) ?? groups[0]!;
@@ -3676,7 +3677,7 @@ function DashboardPanel({ pin, onNavigate }: { pin: string; onNavigate: (tab: Ad
                 <span className="min-w-0 flex-1 font-semibold">
                   {a.name} <span className="text-xs font-bold text-[var(--dim)]">({a.code})</span>
                 </span>
-                <span className="text-sm text-[var(--dim)]">{a.salesCount} venda(s) · {fmtBRL(a.revenueCents)}</span>
+                <span className="text-sm text-[var(--dim)]">{a.salesCount} venda(s) paga(s) · {fmtBRL(a.revenueCents)}{a.pendingCount > 0 ? ` · ${a.pendingCount} pedido(s) gerado(s) aguardando pagamento` : ""}</span>
                 <span className="rounded-full bg-violet-100 px-2.5 py-1 text-sm font-bold text-violet-700">Comissão {fmtBRL(a.commissionCents)}</span>
               </li>
             ))}
