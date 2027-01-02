@@ -2884,7 +2884,7 @@ export function AffiliatePage({ initialCode }: { initialCode: string }) {
             <div className="mt-4 grid grid-cols-2 gap-3">
               <StatCard
                 icon={ShoppingCart}
-                label="Vendas (todos)"
+                label="Pedidos gerados (todos)"
                 value={String(sales.length)}
               />
               <StatCard
@@ -2910,7 +2910,7 @@ export function AffiliatePage({ initialCode }: { initialCode: string }) {
                 icon={Clock}
                 label="Aguardando pagamento"
                 value={String(
-                  sales.filter((s) => s.paymentStatus !== "aprovado").length,
+                  sales.filter((s) => s.paymentStatus === "aguardando").length,
                 )}
               />
               <StatCard
@@ -3003,7 +3003,7 @@ export function AffiliatePage({ initialCode }: { initialCode: string }) {
                           {paymentLabel(sale.paymentMethod)}
                         </span>
                         <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-emerald-700">
-                          Sua comissão: {fmtBRL(sale.commissionCents)}
+                          {sale.paymentStatus === "aprovado" ? `Sua comissão: ${fmtBRL(sale.commissionCents)}` : `Comissão prevista: ${fmtBRL(sale.commissionCents)} — após o pagamento`}
                         </span>
                         <span
                           className={`rounded-full px-2.5 py-1 ${
@@ -3554,7 +3554,7 @@ export function AffiliatePage({ initialCode }: { initialCode: string }) {
                     />
                   </div>
                   <p className="mt-3 rounded-2xl bg-[var(--surface)] px-4 py-3 text-sm shadow-sm">
-                    Neste mês: {data.totals.monthSalesCount} vendas ·{" "}
+                    Neste mês: {data.totals.monthSalesCount} venda(s) paga(s) ·{" "}
                     {fmtBRL(data.totals.monthRevenueCents)} vendidos ·{" "}
                     {fmtBRL(data.totals.monthCommissionCents)} de comissão.
                   </p>
@@ -3575,7 +3575,7 @@ export function AffiliatePage({ initialCode }: { initialCode: string }) {
                                 {bp.title}
                               </p>
                               <p className="text-xs text-[var(--dim)]">
-                                {bp.salesCount} vendas ·{" "}
+                                {bp.salesCount} venda(s) paga(s) ·{" "}
                                 {fmtBRL(bp.revenueCents)} vendidos
                               </p>
                             </div>

@@ -283,11 +283,15 @@ function OrderAdminCard({
           </p>
           {order.affiliateCode && (
             <span className="mt-1 inline-block rounded-full bg-violet-100 px-2.5 py-0.5 text-xs font-bold text-violet-700">
-              Venda de afiliado: {order.affiliateCode}
+              {order.paymentStatus === "aprovado" ? "Venda paga de afiliado" : "Pedido de afiliado — sem pagamento aprovado"}: {order.affiliateCode}
             </span>
           )}
           <span className="mt-1 inline-block rounded-full bg-[var(--accent)]/10 px-2.5 py-0.5 text-xs font-bold text-[var(--accent)]">
-            {STATUS_LABEL[order.status]}
+            {order.paymentStatus === "aguardando"
+              ? "Aguardando pagamento"
+              : order.paymentStatus !== "aprovado"
+                ? `${STATUS_LABEL[order.status] ?? order.status} — sem pagamento aprovado (fora da receita)`
+                : STATUS_LABEL[order.status] ?? order.status}
           </span>
         </div>
       </div>
@@ -3126,13 +3130,28 @@ type AdminTab = "dashboard" | "cadastros" | "whatsapp" | "assistant" | "pages" |
 
 const STATUS_LABELS: Record<string, string> = {
   pendente: "Pendente — sem pagamento aprovado",
+  pendente_sem_pagamento: "Pendente — sem pagamento aprovado (fora da receita)",
   aguardando_pagamento: "Aguardando pagamento",
-  confirmado: "Confirmado",
-  preparacao: "Em preparação",
-  enviado: "Enviado",
-  entregue: "Entregue",
+  confirmado: "Confirmado (pagamento aprovado)",
+  confirmado_sem_pagamento: "Confirmado antigo/teste — sem pagamento aprovado (fora da receita)",
+  preparacao: "Em preparação (pagamento aprovado)",
+  preparacao_sem_pagamento: "Em preparação — sem pagamento aprovado (fora da receita)",
+  enviado: "Enviado (pagamento aprovado)",
+  enviado_sem_pagamento: "Enviado — sem pagamento aprovado (fora da receita)",
+  entregue: "Entregue (pagamento aprovado)",
+  entregue_sem_pagamento: "Entregue — sem pagamento aprovado (fora da receita)",
   cancelado: "Cancelado",
 };
+
+/** Mesmo critério do servidor/card do topo: pagamento manda no nome.
+ * Aguardando é só paymentStatus aguardando; status de atendimento
+ * sem pagamento aprovado nunca aparece como venda/receita. */
+function orderStatusKey(o: { status: string; paymentStatus: string }): string {
+  if (o.paymentStatus === "aguardando") return "aguardando_pagamento";
+  if (o.paymentStatus !== "aprovado")
+    return o.status === "cancelado" ? "cancelado" : `${o.status || "pendente"}_sem_pagamento`;
+  return o.status === "pendente" || !o.status ? "confirmado" : o.status;
+}
 const PAY_LABELS: Record<string, string> = {
   pix: "Pix",
   cartao: "Cartão de crédito",
@@ -3512,13 +3531,13 @@ function DashboardPanel({ pin, onNavigate }: { pin: string; onNavigate: (tab: Ad
               <li key={o.id} className="py-3">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-display font-black">{o.code}</span>
-                  <span className="rounded-full bg-[var(--space-surface-alt)] px-2.5 py-1 text-xs font-bold">{STATUS_LABELS[o.status] ?? o.status}</span>
+                  <span className="rounded-full bg-[var(--space-surface-alt)] px-2.5 py-1 text-xs font-bold">{STATUS_LABELS[orderStatusKey(o)] ?? orderStatusKey(o)}</span>
                   <span className="text-xs text-[var(--dim)]">{fmtDateTime(o.createdAt)}</span>
                   <span className="ml-auto font-display font-black">{fmtBRL(o.totalCents)}</span>
                 </div>
                 <p className="mt-1 truncate text-sm font-semibold">{o.productTitle} × {o.quantity}</p>
                 <p className="mt-0.5 text-xs text-[var(--dim)]">
-                  {o.city}/{o.uf} · {PAY_LABELS[o.paymentMethod] ?? o.paymentMethod} · {o.paymentStatus === "aprovado" ? "Pago" : "Aguardando pagamento"}
+                  {o.city}/{o.uf} · {PAY_LABELS[o.paymentMethod] ?? o.paymentMethod} · {o.paymentStatus === "aprovado" ? "Pago" : o.paymentStatus === "aguardando" ? "Aguardando pagamento" : "Sem pagamento aprovado"}
                   {" · "}{o.affiliateCode ? `Afiliado ${o.affiliateCode}` : o.utmSource || o.utmCampaign ? [o.utmSource, o.utmMedium, o.utmCampaign].filter(Boolean).join(" · ") : o.referrer ? o.referrer : "Sem origem registrada"}
                 </p>
                 {paymentErrorOf(o.paymentInfo) && (
@@ -3590,11 +3609,13 @@ function DashboardPanel({ pin, onNavigate }: { pin: string; onNavigate: (tab: Ad
         <div className="grid gap-4 lg:grid-cols-2">
           <section className={sectionCls}>
             <h2 className={h2Cls}>Pedidos por status</h2>
+            <p className="mt-1 text-xs text-[var(--dim)]">“Aguardando pagamento” aqui é o mesmo total e valor do card do topo. Pedido antigo/teste sem pagamento aprovado fica separado e fora da receita — não é venda.</p>
             {m.statusCounts.length === 0 ? <p className="mt-2 text-sm text-[var(--dim)]">Nenhum pedido no período.</p> : (
               <ul className="mt-3 divide-y divide-[var(--border)]">
                 {m.statusCounts.map((s) => (
                   <li key={s.status} className="flex items-center justify-between py-2.5">
                     <span className="font-semibold">{STATUS_LABELS[s.status] ?? s.status}</span>
+                    <span className="text-sm text-[var(--dim)]">{fmtBRL(s.valueCents)}</span>
                     <span className="font-display font-black">{s.count}</span>
                   </li>
                 ))}
@@ -4091,6 +4112,9 @@ function AffiliateSalesAdmin({
           {t("admin.affSalesTitle")} · {t("admin.affPendingLabel")}{" "}
           {fmtBRL(affiliate.commissionPendingCents)} ·{" "}
           {t("admin.affPaidLabel")} {fmtBRL(affiliate.commissionPaidCents)}
+          {affiliate.generatedPendingCount > 0
+            ? ` · ${affiliate.generatedPendingCount} pedido(s) gerado(s) aguardando pagamento (comissão prevista ${fmtBRL(affiliate.generatedPendingCommissionCents)}, ainda não confirmada)`
+            : ""}
         </span>
         <span className="text-[var(--accent)]">{open ? "▲" : "▼"}</span>
       </button>
@@ -4125,35 +4149,45 @@ function AffiliateSalesAdmin({
                   </p>
                 </div>
                 <p className="text-sm font-semibold">{fmtBRL(s.totalCents)}</p>
-                <p className="rounded-full bg-emerald-50 px-2.5 py-1 text-sm font-bold text-emerald-700">
-                  + {fmtBRL(s.commissionCents)}
+                <p className={`rounded-full px-2.5 py-1 text-sm font-bold ${s.paymentStatus === "aprovado" ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-800"}`}>
+                  {s.paymentStatus === "aprovado"
+                    ? `+ ${fmtBRL(s.commissionCents)}`
+                    : `Comissão prevista ${fmtBRL(s.commissionCents)} — ainda não confirmada`}
                 </p>
                 <span
                   className={`rounded-full px-2.5 py-1 text-xs font-bold ${
-                    s.commissionPaid
-                      ? "bg-emerald-100 text-emerald-800"
-                      : "bg-amber-50 text-amber-800"
+                    s.paymentStatus !== "aprovado"
+                      ? "bg-amber-50 text-amber-800"
+                      : s.commissionPaid
+                        ? "bg-emerald-100 text-emerald-800"
+                        : "bg-amber-50 text-amber-800"
                   }`}
                 >
-                  {s.commissionPaid
-                    ? t("admin.affPaidTag")
-                    : t("admin.affPendingTag2")}
+                  {s.paymentStatus !== "aprovado"
+                    ? s.paymentStatus === "aguardando"
+                      ? "Pedido gerado — aguardando pagamento"
+                      : "Pedido sem pagamento aprovado"
+                    : s.commissionPaid
+                      ? t("admin.affPaidTag")
+                      : t("admin.affPendingTag2")}
                 </span>
-                <button
-                  type="button"
-                  disabled={markPaid.isPending}
-                  onClick={() =>
-                    markPaid.mutate({
-                      orderCode: s.code,
-                      paid: !s.commissionPaid,
-                    })
-                  }
-                  className="min-h-9 rounded-full border-2 border-[var(--accent)] px-3 text-xs font-bold text-[var(--accent)] disabled:opacity-50"
-                >
-                  {s.commissionPaid
-                    ? t("admin.affUnmarkPaid")
-                    : t("admin.affMarkPaid")}
-                </button>
+                {s.paymentStatus === "aprovado" && (
+                  <button
+                    type="button"
+                    disabled={markPaid.isPending}
+                    onClick={() =>
+                      markPaid.mutate({
+                        orderCode: s.code,
+                        paid: !s.commissionPaid,
+                      })
+                    }
+                    className="min-h-9 rounded-full border-2 border-[var(--accent)] px-3 text-xs font-bold text-[var(--accent)] disabled:opacity-50"
+                  >
+                    {s.commissionPaid
+                      ? t("admin.affUnmarkPaid")
+                      : t("admin.affMarkPaid")}
+                  </button>
+                )}
               </li>
             ))}
           </ul>
@@ -4530,6 +4564,11 @@ function AffiliatesPanel({ pin }: { pin: string }) {
                   </span>
                 </div>
               </div>
+              {a.generatedPendingCount > 0 && (
+                <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800">
+                  {a.generatedPendingCount} pedido(s) gerado(s) aguardando pagamento · comissão prevista {fmtBRL(a.generatedPendingCommissionCents)} — ainda não confirmada, fora do a receber. Venda e comissão acima contam só pagamento aprovado.
+                </p>
+              )}
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 {a.pending ? (
                   <span className="flex min-w-0 flex-1 items-center gap-2 rounded-lg bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800">
@@ -4594,7 +4633,7 @@ function AffiliatesPanel({ pin }: { pin: string }) {
                   Clientes do afiliado: {a.customerAccess ? "ligado (toque para desligar)" : "desligado (toque para ligar)"}
                 </button>
               )}
-              {!a.pending && a.salesCount > 0 && (
+              {!a.pending && (a.salesCount > 0 || a.generatedPendingCount > 0) && (
                 <AffiliateSalesAdmin pin={pin} affiliate={a} />
               )}
             </article>

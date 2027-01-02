@@ -3632,7 +3632,12 @@ const affiliateAdminShape = z.object({
   // na lista; ativo/pausado são os já aprovados.
   pending: z.boolean(),
   customerAccess: z.boolean(),
+  // Venda, receita e comissão contam SOMENTE pedido com pagamento
+  // aprovado. Pedido gerado aguardando pagamento fica separado abaixo
+  // e nunca entra como venda nem como comissão a receber.
   salesCount: z.number(),
+  generatedPendingCount: z.number(),
+  generatedPendingCommissionCents: z.number(),
   revenueCents: z.number(),
   commissionCents: z.number(),
   // Comissão a receber (pedidos pagos, ainda não marcados como pagos) e
@@ -14994,7 +14999,10 @@ export const Actions = {
         })
         .nullable(),
       totals: z.object({
+        // Venda/receita/comissão só de pagamento aprovado; gerado
+        // aguardando pagamento fica separado e não vira comissão.
         salesCount: z.number(),
+        generatedPendingCount: z.number(),
         revenueCents: z.number(),
         commissionCents: z.number(),
         // Comissão a receber (pedidos pagos, ainda não marcados como
@@ -15145,6 +15153,7 @@ export const Actions = {
           affiliate: null,
           totals: {
             salesCount: 0,
+            generatedPendingCount: 0,
             revenueCents: 0,
             commissionCents: 0,
             commissionPendingCents: 0,
@@ -15183,12 +15192,14 @@ export const Actions = {
       const monthStart = new Date();
       monthStart.setUTCDate(1);
       monthStart.setUTCHours(0, 0, 0, 0);
-      const monthRows = orderRows.filter((o) => o.createdAt >= monthStart);
+      const paidRows = orderRows.filter((o) => o.paymentStatus === "aprovado");
+      const generatedPendingRows = orderRows.filter((o) => o.paymentStatus === "aguardando");
+      const monthRows = paidRows.filter((o) => o.createdAt >= monthStart);
       const byProductMap = new Map<
         string,
         { slug: string; title: string; salesCount: number; revenueCents: number; commissionCents: number }
       >();
-      for (const o of orderRows) {
+      for (const o of paidRows) {
         const cur = byProductMap.get(o.productSlug) ?? {
           slug: o.productSlug,
           title: o.productTitle,
@@ -15215,12 +15226,14 @@ export const Actions = {
       const sellable = await listSellableProducts(ctx, s);
       // Vendas reais da loja por produto (sinal "Em alta" da vitrine).
       const storeOrderSlugs = await db
-        .select({ slug: schema.orders.productSlug })
+        .select({ slug: schema.orders.productSlug, paymentStatus: schema.orders.paymentStatus })
         .from(schema.orders)
         .limit(5000);
       const storeSalesBySlug = new Map<string, number>();
-      for (const r of storeOrderSlugs)
+      for (const r of storeOrderSlugs) {
+        if (r.paymentStatus !== "aprovado") continue;
         storeSalesBySlug.set(r.slug, (storeSalesBySlug.get(r.slug) ?? 0) + 1);
+      }
       const panelCategories = [...(s.storeCategories ?? DEFAULT_CATEGORIES)];
       const products = sellable.map((p) => {
         const applied = applyOverride(p, overrides.get(p.slug));
@@ -15282,7 +15295,7 @@ export const Actions = {
           marketReferenceCents: p.compareAtCents,
           salesMonthCount: monthRows.filter((o) => o.productSlug === p.slug)
             .length,
-          salesTotalCount: orderRows.filter((o) => o.productSlug === p.slug)
+          salesTotalCount: paidRows.filter((o) => o.productSlug === p.slug)
             .length,
           storeSalesCount: storeSalesBySlug.get(p.slug) ?? 0,
           hot: (storeSalesBySlug.get(p.slug) ?? 0) >= 2,
@@ -15375,13 +15388,17 @@ export const Actions = {
           })),
         },
         totals: {
-          salesCount: sales.length,
-          revenueCents: sales.reduce((a, x) => a + x.totalCents, 0),
-          commissionCents: sales.reduce((a, x) => a + x.commissionCents, 0),
+          salesCount: paidRows.length,
+          generatedPendingCount: generatedPendingRows.length,
+          revenueCents: paidRows.reduce((a, o) => a + o.totalCents, 0),
+          commissionCents: paidRows.reduce(
+            (a, o) => a + affiliateGainOf(o, aff.commissionPercent),
+            0,
+          ),
           commissionPendingCents: orderRows
             .filter((o) => isCommissionPending(o))
             .reduce((a, o) => a + affiliateGainOf(o, aff.commissionPercent), 0),
-          commissionPaidCents: orderRows
+          commissionPaidCents: paidRows
             .filter((o) => o.commissionPaid === 1)
             .reduce((a, o) => a + affiliateGainOf(o, aff.commissionPercent), 0),
           monthSalesCount: monthRows.length,
@@ -16141,6 +16158,9 @@ export const Actions = {
       if (!order.affiliateCode) {
         throw new Error("Este pedido não foi feito pelo link de um afiliado.");
       }
+      if (args.paid && order.paymentStatus !== "aprovado") {
+        throw new Error("Pedido ainda sem pagamento aprovado: a comissão só pode ser marcada como paga depois da venda paga.");
+      }
       await db
         .update(schema.orders)
         .set({ commissionPaid: args.paid ? 1 : 0 })
@@ -16367,6 +16387,8 @@ export const Actions = {
         string,
         {
           count: number;
+          generatedPending: number;
+          generatedPendingCommission: number;
           revenue: number;
           commission: number;
           pending: number;
@@ -16379,21 +16401,33 @@ export const Actions = {
         const gain = affiliateGainOf(o, pct);
         const cur = stats.get(o.affiliateCode) ?? {
           count: 0,
+          generatedPending: 0,
+          generatedPendingCommission: 0,
           revenue: 0,
           commission: 0,
           pending: 0,
           paid: 0,
         };
-        cur.count += 1;
-        cur.revenue += o.totalCents;
-        cur.commission += gain;
-        if (o.commissionPaid === 1) cur.paid += gain;
-        else if (o.paymentStatus === "aprovado") cur.pending += gain;
+        // Mesmo critério do Dashboard: só pagamento aprovado é venda,
+        // receita e comissão. Gerado/aguardando é só potencial, fora
+        // do a receber, até o pagamento ser aprovado de verdade.
+        if (o.paymentStatus === "aprovado") {
+          cur.count += 1;
+          cur.revenue += o.totalCents;
+          cur.commission += gain;
+          if (o.commissionPaid === 1) cur.paid += gain;
+          else cur.pending += gain;
+        } else if (o.paymentStatus === "aguardando") {
+          cur.generatedPending += 1;
+          cur.generatedPendingCommission += gain;
+        }
         stats.set(o.affiliateCode, cur);
       }
       const toAdmin = (a: AffiliateRow): z.infer<typeof affiliateAdminShape> => {
         const st = stats.get(a.code) ?? {
           count: 0,
+          generatedPending: 0,
+          generatedPendingCommission: 0,
           revenue: 0,
           commission: 0,
           pending: 0,
@@ -16423,6 +16457,8 @@ export const Actions = {
           pending: a.approved !== 1,
           customerAccess: a.customerAccess === 1,
           salesCount: st.count,
+          generatedPendingCount: st.generatedPending,
+          generatedPendingCommissionCents: st.generatedPendingCommission,
           revenueCents: st.revenue,
           commissionCents: st.commission,
           commissionPendingCents: st.pending,
@@ -17214,7 +17250,7 @@ export const Actions = {
         confirmedTicketCents: z.number(),
         pendingOrders: z.number(),
         pendingRevenueCents: z.number(),
-        statusCounts: z.array(z.object({ status: z.string(), count: z.number() })),
+        statusCounts: z.array(z.object({ status: z.string(), count: z.number(), valueCents: z.number() })),
         paymentMethods: z.array(z.object({ method: z.string(), count: z.number(), revenueCents: z.number() })),
         coupons: z.array(z.object({ code: z.string(), count: z.number(), discountCents: z.number() })),
         couponDiscountCents: z.number(),
@@ -17351,13 +17387,27 @@ export const Actions = {
       const confirmed = inRange.filter((o) => o.paymentStatus === "aprovado");
       const pending = inRange.filter((o) => o.paymentStatus === "aguardando");
       const confirmedRevenue = confirmed.reduce((a, o) => a + o.totalCents, 0);
-      const statusMap = new Map<string, number>();
+      const statusMap = new Map<string, { count: number; valueCents: number }>();
       for (const o of inRange) {
-        // "Aguardando pagamento" é estado do PAGAMENTO, igual ao
-        // card do topo; o status de atendimento (pendente etc.) não
-        // pode usar o mesmo nome e divergir do card.
-        const key = o.paymentStatus === "aguardando" ? "aguardando_pagamento" : o.status;
-        statusMap.set(key, (statusMap.get(key) ?? 0) + 1);
+        // Um único critério em todo o Admin, pelo PAGAMENTO primeiro:
+        // aguardando = o mesmo total/valor do card do topo. Pedido
+        // antigo/teste com status de atendimento (confirmado etc.)
+        // mas sem pagamento aprovado NÃO é venda nem receita: fica
+        // separado como "..._sem_pagamento", fora da receita.
+        const key =
+          o.paymentStatus === "aguardando"
+            ? "aguardando_pagamento"
+            : o.paymentStatus !== "aprovado"
+              ? o.status === "cancelado"
+                ? "cancelado"
+                : `${o.status || "pendente"}_sem_pagamento`
+              : o.status === "pendente" || !o.status
+                ? "confirmado"
+                : o.status;
+        const cur = statusMap.get(key) ?? { count: 0, valueCents: 0 };
+        cur.count += 1;
+        cur.valueCents += o.totalCents;
+        statusMap.set(key, cur);
       }
       const payMap = new Map<string, { method: string; count: number; revenueCents: number }>();
       for (const o of confirmed) {
@@ -17532,7 +17582,9 @@ export const Actions = {
           confirmedTicketCents: confirmed.length ? Math.round(confirmedRevenue / confirmed.length) : 0,
           pendingOrders: pending.length,
           pendingRevenueCents: pending.reduce((a, o) => a + o.totalCents, 0),
-          statusCounts: [...statusMap.entries()].map(([status, count]) => ({ status, count })),
+          statusCounts: [...statusMap.entries()]
+            .map(([status, v]) => ({ status, count: v.count, valueCents: v.valueCents }))
+            .sort((a, b) => b.count - a.count),
           paymentMethods: [...payMap.values()].sort((a, b) => b.revenueCents - a.revenueCents),
           coupons: [...couponMap.values()].sort((a, b) => b.count - a.count),
           couponDiscountCents: inRange.reduce((a, o) => a + o.discountCents, 0),
