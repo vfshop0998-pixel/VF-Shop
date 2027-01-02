@@ -2226,26 +2226,37 @@ async function appmaxApi(
   body?: unknown,
   idempotencyKey?: string,
 ): Promise<MpResponse> {
-  const token = await appmaxAccessToken(s);
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 25_000);
-  try {
-    const res = await fetch(`${appmaxUrls(s).api}${path}`, {
-      method,
-      headers: {
-        Authorization: `Bearer ${token}`,
-        Accept: "application/json",
-        "Content-Type": "application/json",
-        ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey.slice(0, 255) } : {}),
-      },
-      body: body === undefined ? undefined : JSON.stringify(body),
-      signal: ctrl.signal,
-    });
-    const data = asRecord(await res.json().catch(() => ({})));
-    return { ok: res.ok, httpStatus: res.status, data };
-  } finally {
-    clearTimeout(timer);
+  const call = async (): Promise<MpResponse> => {
+    const token = await appmaxAccessToken(s);
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 25_000);
+    try {
+      const res = await fetch(`${appmaxUrls(s).api}${path}`, {
+        method,
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: "application/json",
+          "Content-Type": "application/json",
+          ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey.slice(0, 255) } : {}),
+        },
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal: ctrl.signal,
+      });
+      const data = asRecord(await res.json().catch(() => ({})));
+      return { ok: res.ok, httpStatus: res.status, data };
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  const first = await call();
+  // Token em cache recusado (expirado/revogado antes do prazo):
+  // limpa e tenta uma única vez com token novo, para a reconsulta
+  // de pedido pago não ficar falhando até o cache vencer sozinho.
+  if (first.httpStatus === 401) {
+    appmaxTokenCache = null;
+    return call();
   }
+  return first;
 }
 function appmaxErrorDetail(data: Record<string, unknown>, httpStatus: number): string {
   const err = asRecord(data.error);
@@ -18740,22 +18751,42 @@ export const Actions = {
 // reconciliação), exposto em /healthz/appmax-webhook: só evento,
 // resultado e contagens — nunca token, credencial ou dado do cliente.
 type AppmaxSyncStatus = {
+  // O diagnóstico é em memória por processo: deploy/reinício zera os
+  // contadores, por isso processStartedAt vai junto — lastWebhookAt
+  // nulo num processo novo não prova que webhook nunca chegou.
+  processStartedAt: string;
   lastWebhookAt: string | null;
   lastWebhookEvent: string;
   lastWebhookResult: string;
   lastReconcileAt: string | null;
   lastReconcileChecked: number;
   lastReconcileApproved: number;
+  lastReconcileErrors: number;
+  lastReconcileError: string;
   lastReconcileResult: string;
+  // Acumulado do processo e última aprovação: a rodada seguinte da
+  // reconciliação (0 aprovados, pedido já pago fora da lista) não
+  // apaga o registro de quem aprovou a venda.
+  totalApproved: number;
+  lastApprovalAt: string | null;
+  lastApprovalSource: string;
+  lastApprovalOrderCode: string;
 };
 const appmaxSync: AppmaxSyncStatus = {
+  processStartedAt: new Date().toISOString(),
   lastWebhookAt: null,
   lastWebhookEvent: "",
   lastWebhookResult: "nenhum webhook recebido neste processo",
   lastReconcileAt: null,
   lastReconcileChecked: 0,
   lastReconcileApproved: 0,
+  lastReconcileErrors: 0,
+  lastReconcileError: "",
   lastReconcileResult: "reconciliacao ainda nao rodou neste processo",
+  totalApproved: 0,
+  lastApprovalAt: null,
+  lastApprovalSource: "",
+  lastApprovalOrderCode: "",
 };
 export function appmaxSyncStatus(): AppmaxSyncStatus {
   return { ...appmaxSync };
@@ -18834,6 +18865,10 @@ async function applyAppmaxApproval(
     status: allPaid && row.status === "pendente" ? "confirmado" : row.status,
     stageTimestamps: JSON.stringify(stages),
   }).where(eq(schema.orders.id, row.id));
+  appmaxSync.totalApproved += 1;
+  appmaxSync.lastApprovalAt = now.toISOString();
+  appmaxSync.lastApprovalSource = source;
+  appmaxSync.lastApprovalOrderCode = row.code;
   console.log(`[appmax ${source}] pedido ${row.code} ${allPaid ? "aprovado" : "parte aprovada"} (status Appmax: ${remoteStatus || "pago"})`);
   if (allPaid) {
     const updated = { ...row, paymentInfo, paymentStatus: "aprovado", status: row.status === "pendente" ? "confirmado" : row.status, stageTimestamps: JSON.stringify(stages) };
@@ -18926,11 +18961,16 @@ async function reconcileAppmaxPendingOrdersOnce(ctx: Ctx): Promise<string> {
   const uniqueIds = [...new Set(pendingIds)].slice(0, 30);
   let approved = 0;
   let errors = 0;
+  let firstError = "";
   for (const appmaxOrderId of uniqueIds) {
     try {
       const check = await appmaxApi(s, "GET", `/v1/orders/${appmaxOrderId}`);
       if (!check.ok) {
-        if (check.httpStatus !== 404) errors += 1;
+        if (check.httpStatus !== 404) {
+          errors += 1;
+          // Só o status HTTP: nunca credencial nem dado do cliente.
+          if (!firstError) firstError = `reconsulta HTTP ${check.httpStatus}`;
+        }
         continue;
       }
       const remoteOrder = asRecord(asRecord(check.data.data).order);
@@ -18938,12 +18978,15 @@ async function reconcileAppmaxPendingOrdersOnce(ctx: Ctx): Promise<string> {
       if (message === "pedido aprovado" || message === "parte aprovada") approved += 1;
     } catch (e) {
       errors += 1;
+      if (!firstError) firstError = e instanceof Error ? e.message.slice(0, 160) : "erro desconhecido";
       console.error("[appmax reconciliacao]", e instanceof Error ? e.message : e);
     }
   }
   appmaxSync.lastReconcileAt = new Date().toISOString();
   appmaxSync.lastReconcileChecked = uniqueIds.length;
   appmaxSync.lastReconcileApproved = approved;
+  appmaxSync.lastReconcileErrors = errors;
+  appmaxSync.lastReconcileError = firstError;
   appmaxSync.lastReconcileResult =
     `conferidos ${uniqueIds.length} pedido(s) pendente(s) na Appmax; ${approved} aprovado(s)` +
     (errors ? `; ${errors} erro(s) de reconsulta` : "");
