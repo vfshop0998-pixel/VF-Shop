@@ -393,6 +393,7 @@ type CheckoutDraft = {
   shippingId: string;
   couponInput: string;
   coupon: { code: string; percent: number } | null;
+  couponManual: boolean;
   bumpChecked: boolean;
   selectedBumpSlugs: string[];
   method: Method;
@@ -437,6 +438,7 @@ function readCheckoutDraft(): CheckoutDraft | null {
         d.coupon && typeof d.coupon.code === "string" && typeof d.coupon.percent === "number"
           ? { code: d.coupon.code.slice(0, 40), percent: Math.min(90, Math.max(0, d.coupon.percent)) }
           : null,
+      couponManual: d.couponManual === true,
       bumpChecked: d.bumpChecked !== false,
       selectedBumpSlugs: Array.isArray(d.selectedBumpSlugs)
         ? d.selectedBumpSlugs.filter((x): x is string => typeof x === "string").slice(0, 6)
@@ -496,6 +498,22 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
     enabled: productSlug.length > 0,
   });
   const catalogProduct = catalogQuery.data?.product ?? null;
+  // Cliente veio pelo link de uma criadora/afiliado: o checkout
+  // mostra a indicação e pré-aplica o cupom dela em vez do
+  // VFSHOP10 (correção de 2027-01-02). Só no Brasil: cupom de
+  // criadora brasileira não vaza para a gringa.
+  const checkoutAffiliateQuery = useQuery({
+    queryKey: ["checkout-affiliate", refCode, productSlug],
+    queryFn: () =>
+      api.getCheckoutAffiliate({
+        code: refCode,
+        productSlug: productSlug || "escova",
+      }),
+    enabled: !isIntl && refCode.length > 0 && !isInternalTestCheckout,
+    staleTime: 60_000,
+  });
+  const checkoutAffiliate = checkoutAffiliateQuery.data?.affiliate ?? null;
+  const affiliateCoupon = checkoutAffiliateQuery.data?.coupon ?? null;
   const bumpCatalogQuery = useQuery({
     queryKey: ["checkout-bumps", isIntl ? "intl" : "br", refCode],
     queryFn: () => api.getPublicCatalog({ market: isIntl ? "intl" : "br", refCode }),
@@ -624,6 +642,9 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
   const [couponInput, setCouponInput] = useState(() => (!isInternalTestCheckout && sameDraftProduct ? (draft?.couponInput ?? "") : ""));
   const [coupon, setCoupon] = useState<{ code: string; percent: number } | null>(() => (!isInternalTestCheckout && sameDraftProduct ? (draft?.coupon ?? null) : null));
   const [couponMsg, setCouponMsg] = useState("");
+  const [couponManual, setCouponManual] = useState(
+    () => !isInternalTestCheckout && sameDraftProduct && draft?.couponManual === true,
+  );
   // Order bump (Admin > Order bump): produto extra opcional, marcado
   // por padrão quando está ligado no Admin; o cliente pode desmarcar.
   const [bumpChecked, setBumpChecked] = useState(() => (!isInternalTestCheckout && (draft?.bumpChecked ?? true)));
@@ -1020,7 +1041,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
           productSlug, qty, variations: chosenVariations, step,
           name, email, phone, contactConsent,
           cep, street, number, complement, neighborhood, city, uf,
-          shippingId, couponInput, coupon, bumpChecked, selectedBumpSlugs,
+          shippingId, couponInput, coupon, couponManual, bumpChecked, selectedBumpSlugs,
           method, split, part1Method, part2Method,
         };
         localStorage.setItem(CHECKOUT_DRAFT_KEY, JSON.stringify(value));
@@ -1029,7 +1050,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
     return () => window.clearTimeout(timer);
     // chosenVariations é derivado da sessão/rascunho na abertura.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [productSlug, qty, step, name, email, phone, contactConsent, cep, street, number, complement, neighborhood, city, uf, shippingId, couponInput, coupon, bumpChecked, selectedBumpSlugs, method, split, part1Method, part2Method]);
+  }, [productSlug, qty, step, name, email, phone, contactConsent, cep, street, number, complement, neighborhood, city, uf, shippingId, couponInput, coupon, couponManual, bumpChecked, selectedBumpSlugs, method, split, part1Method, part2Method]);
 
   const discardDraft = () => {
     draftClearedRef.current = true;
@@ -1039,7 +1060,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
     setName(""); setEmail(""); setCpf(""); setPhone(""); setContactConsent(false);
     setCep(""); setStreet(""); setNumber(""); setComplement("");
     setNeighborhood(""); setCity(""); setUf("");
-    setCouponInput(""); setCoupon(null); setSelectedBumpSlugs([]);
+    setCouponInput(""); setCoupon(null); setCouponManual(false); setSelectedBumpSlugs([]);
     setStep(1);
     // Volta a salvar normalmente se o cliente digitar de novo.
     window.setTimeout(() => { draftClearedRef.current = false; }, 600);
@@ -1072,15 +1093,26 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
   const couponFromPopup = useRef(false);
   useEffect(() => {
     if (isInternalTestCheckout || couponFromPopup.current) return;
+    // Com ref de criadora, espera saber o cupom dela antes de
+    // aplicar qualquer coisa, senão o VFSHOP10 entra primeiro e
+    // toma o lugar do cupom dela.
+    if (!isIntl && refCode && checkoutAffiliateQuery.isPending) return;
+    const welcome = takeWelcomeCoupon();
+    const draftCode = sameDraftProduct ? draft?.coupon?.code ?? "" : "";
+    // Prioridade: troca manual da cliente > cupom guardado maior
+    // do popup (VF15/VFAPP20) > cupom da criadora > rascunho >
+    // VFSHOP10. Sem ref, o comportamento de sempre continua.
     const code =
-      takeWelcomeCoupon() ||
-      (sameDraftProduct ? draft?.coupon?.code : "") ||
+      (couponManual && draftCode ? draftCode : "") ||
+      welcome ||
+      affiliateCoupon?.code ||
+      draftCode ||
       "VFSHOP10";
     couponFromPopup.current = true;
     setCouponInput(code);
     applyCoupon.mutate(code);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [checkoutAffiliateQuery.isPending]);
 
   const createOrder = useMutation({
     mutationFn: (
@@ -1492,14 +1524,31 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
         )}
         {/* Banner do cupom em HTML: o texto acompanha o idioma do
             cliente (a imagem antiga tinha português embutido). */}
-        {!isInternalTestCheckout && (
+        {!isInternalTestCheckout && checkoutAffiliate ? (
+          <div className="mb-4 flex items-center gap-3 rounded-2xl bg-gradient-to-r from-emerald-50 to-teal-50 px-4 py-3.5 shadow-sm ring-1 ring-emerald-600/20">
+            <BadgePercent size={26} className="shrink-0 text-emerald-600" aria-hidden="true" />
+            <p className="text-[15px] leading-snug">
+              {affiliateCoupon
+                ? withNoTranslate(
+                    tr("checkout.affiliateBannerCoupon", {
+                      name: checkoutAffiliate.name,
+                      code: affiliateCoupon.code,
+                    }),
+                    affiliateCoupon.code,
+                  )
+                : tr("checkout.affiliateBanner", {
+                    name: checkoutAffiliate.name,
+                  })}
+            </p>
+          </div>
+        ) : !isInternalTestCheckout ? (
           <div className="mb-4 flex items-center gap-3 rounded-2xl bg-gradient-to-r from-sky-50 to-cyan-50 px-4 py-3.5 shadow-sm ring-1 ring-black/5">
             <BadgePercent size={26} className="shrink-0 text-[var(--accent)]" aria-hidden="true" />
             <p className="text-[15px] leading-snug">
               {withNoTranslate(tr("checkout.couponBannerAlt"), "VFSHOP10")}
             </p>
           </div>
-        )}
+        ) : null}
         {/* RESUMO */}
         <section className="overflow-hidden rounded-2xl bg-[var(--surface)] shadow-sm" aria-label={tr("checkout.summaryAria")}>
           <button
@@ -1582,6 +1631,7 @@ export function CheckoutPage({ settings: baseSettings }: { settings: Settings })
                       setCouponMsg(tr("checkout.couponEmpty"));
                       return;
                     }
+                    setCouponManual(true);
                     applyCoupon.mutate(couponInput.trim());
                   }}
                   disabled={applyCoupon.isPending}

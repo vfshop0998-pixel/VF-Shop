@@ -54,6 +54,16 @@ export const FIELDS = {
       "maxLength": 40
     }
   },
+  "getCheckoutAffiliate": {
+    "code": {
+      "name": "code",
+      "maxLength": 40
+    },
+    "productSlug": {
+      "name": "productSlug",
+      "maxLength": 80
+    }
+  },
   "applyCoupon": {
     "code": {
       "name": "code",

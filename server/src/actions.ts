@@ -983,6 +983,17 @@ async function loadSettings(ctx: Ctx): Promise<StoreSettings> {
         productSlug: (c as { productSlug?: string }).productSlug ?? "",
         affiliateCode: (c as { affiliateCode?: string }).affiliateCode ?? "",
       }));
+      // Cupom da criadora Lar de Rica foi criado no Admin em
+      // 2026-12-31 sem o vínculo com o código dela; sem isso o
+      // checkout não sabia que LARDERICA10 é dela e empurrava o
+      // VFSHOP10 por cima. Vínculo reparado na leitura (correção
+      // autorizada em 2027-01-02); se o dono editar no Admin, a
+      // edição dele manda porque só preenche quando está vazio.
+      for (const c of merged.coupons) {
+        if (c.code.trim().toUpperCase() === "LARDERICA10" && !c.affiliateCode.trim()) {
+          c.affiliateCode = "SAMILLAHANT3RP";
+        }
+      }
     }
     if (typeof merged.defaultCommissionPercent !== "number") {
       merged.defaultCommissionPercent = DEFAULT_SETTINGS.defaultCommissionPercent;
@@ -11459,6 +11470,51 @@ export const Actions = {
           verified: r.verified === 1,
           createdAt: r.createdAt.toISOString(),
         })),
+      };
+    },
+  }),
+
+  getCheckoutAffiliate: defineAction({
+    description: "Public checkout helper: given an affiliate ref code and product, returns the affiliate's public display name and their best active coupon for that product, so checkout can show the referral and pre-apply the creator coupon instead of the store coupon. No personal contact data is returned.",
+    request: z.object({
+      code: z.string().trim().max(40).default(""),
+      productSlug: z.string().max(80).default(""),
+    }),
+    response: z.object({
+      affiliate: z.object({ name: z.string(), code: z.string() }).nullable(),
+      coupon: z.object({ code: z.string(), percent: z.number() }).nullable(),
+    }),
+    async handler(ctx, args) {
+      const code = args.code.trim().toUpperCase();
+      if (!code) return { affiliate: null, coupon: null };
+      const db = ctx.db<typeof schema>();
+      const rows = await db
+        .select()
+        .from(schema.affiliates)
+        .where(eq(schema.affiliates.code, code))
+        .limit(1);
+      const aff = rows[0];
+      if (!aff || aff.active !== 1 || aff.approved !== 1) return { affiliate: null, coupon: null };
+      const s = await loadSettings(ctx);
+      const slug = args.productSlug.trim();
+      const mine = (s.coupons ?? [])
+        .filter(
+          (c) =>
+            c.active !== false &&
+            (c.affiliateCode ?? "").trim().toUpperCase() === code &&
+            (!c.productSlug || c.productSlug === slug),
+        )
+        .sort((a, b) => b.percent - a.percent);
+      const best = mine[0];
+      const displayName =
+        (aff.customStoreName ?? "").trim() ||
+        aff.name.trim().split(/\s+/)[0] ||
+        aff.code;
+      return {
+        affiliate: { name: displayName, code: aff.code },
+        coupon: best
+          ? { code: best.code.trim().toUpperCase(), percent: best.percent }
+          : null,
       };
     },
   }),
