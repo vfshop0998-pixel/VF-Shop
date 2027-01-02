@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Bot, Check, Play, TriangleAlert } from "lucide-react";
 import { api, type ApiResponse } from "./api";
+import { affiliateSessionToken } from "./affiliate-session";
 
 type AssistantResult = ApiResponse<typeof api, "runAssistantCommand">;
 
@@ -48,6 +49,7 @@ export function AssistantBox({
     mutationFn: (args: { command: string; confirm: boolean }) =>
       affiliateCode
         ? api.runAffiliateAssistantCommand({
+            sessionToken: affiliateSessionToken(),
             code: affiliateCode,
             command: args.command,
             confirm: args.confirm,

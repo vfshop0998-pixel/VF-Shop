@@ -111,9 +111,29 @@ export const affiliates = pgTable("affiliates", {
   // Clientes do afiliado (remarketing/venda assistida): 1 = pode ver
   // contato de cliente que consentiu; dono desliga por afiliado.
   customerAccess: integer("customer_access").notNull().default(1),
+  // Senha do painel privado (hash scrypt com sal; "" = ainda nao ativou).
+  // O codigo publico de venda (?ref=) NUNCA abre o painel sozinho.
+  accessPasswordHash: text("access_password_hash").notNull().default(""),
   createdAt: timestamp("created_at", { mode: "date", withTimezone: true })
     .notNull()
     .defaultNow(),
+});
+
+export const affiliateAccessTokens = pgTable("affiliate_access_tokens", {
+  id: serial("id").primaryKey(),
+  tokenHash: text("token_hash").notNull().unique(),
+  affiliateCode: text("affiliate_code").notNull(),
+  expiresAt: timestamp("expires_at", { mode: "date", withTimezone: true }).notNull(),
+  usedAt: timestamp("used_at", { mode: "date", withTimezone: true }),
+  createdAt: timestamp("created_at", { mode: "date", withTimezone: true }).notNull().defaultNow(),
+});
+
+export const affiliateSessions = pgTable("affiliate_sessions", {
+  id: serial("id").primaryKey(),
+  tokenHash: text("token_hash").notNull().unique(),
+  affiliateCode: text("affiliate_code").notNull(),
+  expiresAt: timestamp("expires_at", { mode: "date", withTimezone: true }).notNull(),
+  createdAt: timestamp("created_at", { mode: "date", withTimezone: true }).notNull().defaultNow(),
 });
 
 export const importedProducts = pgTable("imported_products", {

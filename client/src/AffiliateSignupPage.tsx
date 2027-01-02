@@ -60,6 +60,8 @@ export function AffiliateSignupPage() {
   const [name, setName] = useState("");
   const [whatsapp, setWhatsapp] = useState("");
   const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [passwordConfirm, setPasswordConfirm] = useState("");
   const [trafficSources, setTrafficSources] = useState<
     (typeof TRAFFIC_SOURCES)[number]["id"][]
   >([]);
@@ -72,6 +74,7 @@ export function AffiliateSignupPage() {
         name,
         whatsapp,
         email,
+        password,
         trafficSources,
         trafficProfile,
         trafficOther,
@@ -88,6 +91,8 @@ export function AffiliateSignupPage() {
     name.trim().length >= 2 &&
     whatsapp.replace(/\D/g, "").length >= 10 &&
     email.trim().includes("@") &&
+    password.length >= 8 &&
+    password === passwordConfirm &&
     trafficSources.length >= 1 &&
     trafficProfile.trim().length >= 2 &&
     (!trafficSources.includes("other") || trafficOther.trim().length >= 2);
@@ -230,6 +235,16 @@ export function AffiliateSignupPage() {
                   placeholder={t("aff.signupEmailPh")}
                   className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-[15px] outline-none focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent)]/25"
                 />
+              </div>
+              <div>
+                <label htmlFor="aff-signup-password" className="mb-1 block text-sm font-semibold">Senha do seu painel privado</label>
+                <input id="aff-signup-password" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Pelo menos 8 caracteres" className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-[15px] outline-none focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent)]/25" />
+                <p className="mt-1 text-sm text-[var(--dim)]">Depois da aprovação, você entra no painel com seu e-mail e esta senha. O link público de venda não abre suas métricas.</p>
+              </div>
+              <div>
+                <label htmlFor="aff-signup-password-confirm" className="mb-1 block text-sm font-semibold">Repita a senha</label>
+                <input id="aff-signup-password-confirm" type="password" autoComplete="new-password" value={passwordConfirm} onChange={(e) => setPasswordConfirm(e.target.value)} className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-[15px] outline-none focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent)]/25" />
+                {passwordConfirm && password !== passwordConfirm && <p role="alert" className="mt-1 text-sm font-semibold text-red-600">As senhas não conferem.</p>}
               </div>
               <fieldset>
                 <legend className="mb-1 block text-sm font-semibold">

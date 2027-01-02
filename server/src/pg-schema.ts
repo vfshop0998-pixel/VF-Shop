@@ -392,6 +392,24 @@ CREATE TABLE IF NOT EXISTS product_clicks (
 );
 -- Clientes do afiliado com consentimento + checkout assistido (2026-12-16)
 ALTER TABLE affiliates ADD COLUMN IF NOT EXISTS customer_access integer NOT NULL DEFAULT 1;
+-- Painel privado da afiliada (2027-01-02): senha propria (hash) separada
+-- do codigo publico de venda; ativacao por link de uso unico do Admin.
+ALTER TABLE affiliates ADD COLUMN IF NOT EXISTS access_password_hash text NOT NULL DEFAULT '';
+CREATE TABLE IF NOT EXISTS affiliate_access_tokens (
+  id serial PRIMARY KEY,
+  token_hash text NOT NULL UNIQUE,
+  affiliate_code text NOT NULL,
+  expires_at timestamptz NOT NULL,
+  used_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS affiliate_sessions (
+  id serial PRIMARY KEY,
+  token_hash text NOT NULL UNIQUE,
+  affiliate_code text NOT NULL,
+  expires_at timestamptz NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS contact_consent integer NOT NULL DEFAULT 0;
 ALTER TABLE coupon_leads ADD COLUMN IF NOT EXISTS affiliate_code text NOT NULL DEFAULT '';
 ALTER TABLE coupon_leads ADD COLUMN IF NOT EXISTS contact_consent integer NOT NULL DEFAULT 0;
@@ -522,6 +540,8 @@ export const PG_TABLES = [
   "push_subscriptions",
   "product_clicks",
   "affiliate_customer_access_log",
+  "affiliate_access_tokens",
+  "affiliate_sessions",
   "assisted_checkout_links",
   "email_remarketing_log",
   "email_unsubscribes",

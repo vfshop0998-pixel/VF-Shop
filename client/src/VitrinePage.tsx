@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Check, Copy, LayoutGrid, Lock, PiggyBank, Search, Star, Store } from "lucide-react";
 import { api } from "./api";
+import { affiliateSession } from "./affiliate-session";
 import { actionFields } from "./fields";
 import type { Actions } from "../../server/src/actions";
 
@@ -28,7 +29,7 @@ function go(hash: string) {
 export function VitrinePage({ settings }: { settings: Settings }) {
   const { t: tr, isIntl, locale, currency } = useLocale();
   const [code, setCode] = useState(
-    () => sessionStorage.getItem("vf-vitrine-code") ?? "",
+    () => affiliateSession().code || (sessionStorage.getItem("vf-vitrine-code") ?? ""),
   );
   const [input, setInput] = useState("");
   const [denied, setDenied] = useState(false);
@@ -70,7 +71,7 @@ export function VitrinePage({ settings }: { settings: Settings }) {
 
   const vitrine = useQuery({
     queryKey: ["vitrine", code, market],
-    queryFn: () => api.getVitrine({ accessCode: code, market }),
+    queryFn: () => api.getVitrine({ accessCode: code, market, sessionToken: affiliateSession().code === code.trim().toUpperCase() ? affiliateSession().token : "" }),
     enabled: code.trim().length >= 1,
   });
 

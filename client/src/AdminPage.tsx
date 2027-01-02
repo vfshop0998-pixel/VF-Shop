@@ -4285,6 +4285,7 @@ function AffiliatesPanel({ pin }: { pin: string }) {
   const [generalCommission, setGeneralCommission] = useState<number | null>(null);
   const [generalFee, setGeneralFee] = useState<number | null>(null);
   const [generalMsg, setGeneralMsg] = useState("");
+  const [accessLinks, setAccessLinks] = useState<Record<string, string>>({});
   const saveGeneral = useMutation({
     mutationFn: async (percent: number) =>
       api.setAffiliateCommission({
@@ -4326,6 +4327,15 @@ function AffiliatesPanel({ pin }: { pin: string }) {
       void queryClient.invalidateQueries({ queryKey: ["admin-affiliates"] });
     },
     onError: (e) => setMsg(e instanceof Error ? e.message : "Erro ao salvar afiliado."),
+  });
+  const makeAccessLink = useMutation({
+    mutationFn: (a: AffiliateAdmin) => api.createAffiliateAccessLink({ pin, code: a.code }),
+    onSuccess: (r) => {
+      const link = `${window.location.origin}${window.location.pathname}#/afiliado/${r.code}?acesso=${r.token}`;
+      setAccessLinks((cur) => ({ ...cur, [r.code]: link }));
+      setMsg("Link privado gerado. Copie e envie só para ela, pelo canal privado que você já usa. Ele vale uma vez e expira em 72 horas.");
+    },
+    onError: (e) => setMsg(e instanceof Error ? e.message : "Erro ao gerar link privado."),
   });
   const toggleCustomers = useMutation({
     mutationFn: (a: AffiliateAdmin) =>
@@ -4618,9 +4628,10 @@ function AffiliatesPanel({ pin }: { pin: string }) {
               </div>
               {!a.pending && (
                 <p className="mt-2 text-xs text-[var(--dim)]">
-                  Link completo do afiliado: o endereço da loja VF Shop +{" "}
+                  Link público de venda: o endereço da loja VF Shop +{" "}
                   <strong>#/?ref={a.code}</strong> — funciona em posts, stories, anúncios e
-                  tráfego pago. Painel do afiliado: endereço da loja + <strong>#/afiliado/{a.code}</strong>.
+                  tráfego pago. O painel é privado: <strong>#/afiliado/{a.code}</strong> só abre
+                  com a senha dela. Acesso privado: {a.hasPrivateAccess ? "senha já criada" : "ainda não ativado — gere o link privado abaixo e envie só para ela"}.
                 </p>
               )}
               {!a.pending && (
@@ -4632,6 +4643,29 @@ function AffiliatesPanel({ pin }: { pin: string }) {
                 >
                   Clientes do afiliado: {a.customerAccess ? "ligado (toque para desligar)" : "desligado (toque para ligar)"}
                 </button>
+              )}
+              {!a.pending && (
+                <div className="mt-2">
+                  <button
+                    type="button"
+                    disabled={makeAccessLink.isPending}
+                    onClick={() => makeAccessLink.mutate(a)}
+                    className="min-h-10 rounded-full border-2 border-[var(--accent)] px-3.5 text-sm font-bold text-[var(--accent)] disabled:opacity-50"
+                  >
+                    {a.hasPrivateAccess ? "Gerar link privado para recuperar a senha" : "Gerar link privado de ativação do painel"}
+                  </button>
+                  {accessLinks[a.code] && (
+                    <div className="mt-2 flex min-w-0 items-center gap-2 rounded-lg bg-amber-50 px-3 py-2">
+                      <code className="min-w-0 flex-1 truncate text-sm font-bold">{accessLinks[a.code]}</code>
+                      <CopyTextButton text={accessLinks[a.code] ?? ""} label={`Copiar link privado de ${a.name}`} />
+                    </div>
+                  )}
+                  {accessLinks[a.code] && (
+                    <p className="mt-1 text-xs font-semibold text-amber-800">
+                      Envie este link só para ela, em conversa privada. Não poste: quem abrir cria a senha do painel dela. Vale uma vez e expira em 72 horas.
+                    </p>
+                  )}
+                </div>
               )}
               {!a.pending && (a.salesCount > 0 || a.generatedPendingCount > 0) && (
                 <AffiliateSalesAdmin pin={pin} affiliate={a} />

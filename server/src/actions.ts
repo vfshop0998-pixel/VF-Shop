@@ -23,7 +23,7 @@
 // checkout/tracking flow works end to end.
 
 import { defineAction, z, type ActionsModule, type Ctx } from "./sdk";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { and, desc, eq } from "drizzle-orm";
 import * as schema from "./schema";
 import { REVIEWS_143, REVIEWS_143_SENTINEL } from "./reviews143";
@@ -1203,6 +1203,74 @@ function assertAdmin(s: StoreSettings, pin: string) {
     throw new Error("PIN de administrador incorreto.");
   }
 }
+
+// ---------------------------------------------------------------------------
+// Painel privado da afiliada (2027-01-02)
+// O codigo publico de venda (?ref=CODIGO) e publico por natureza: ele vai
+// no post. Ele NUNCA abre o painel. O painel exige sessao privada criada
+// com a senha da propria afiliada (cadastro novo) ou por link de ativacao
+// de uso unico gerado no Admin (afiliadas ja aprovadas). Senha e tokens
+// ficam no banco so como hash.
+// ---------------------------------------------------------------------------
+const AFFILIATE_PRIVATE_ERROR =
+  "Acesso privado necessário. Entre com seu e-mail ou código e sua senha, ou use o link privado de ativação enviado pela VF Shop.";
+
+function hashAffiliatePassword(password: string): string {
+  const salt = randomBytes(16).toString("hex");
+  const hash = scryptSync(password, salt, 64).toString("hex");
+  return `${salt}:${hash}`;
+}
+function verifyAffiliatePassword(password: string, stored: string): boolean {
+  const [salt, hash] = stored.split(":");
+  if (!salt || !hash) return false;
+  const candidate = scryptSync(password, salt, 64);
+  const expected = Buffer.from(hash, "hex");
+  return candidate.length === expected.length && timingSafeEqual(candidate, expected);
+}
+const hashAccessToken = (token: string) =>
+  createHash("sha256").update(token).digest("hex");
+
+async function createAffiliateSession(ctx: Ctx, code: string): Promise<string> {
+  const db = ctx.db<typeof schema>();
+  const token = randomBytes(32).toString("base64url");
+  await db.insert(schema.affiliateSessions).values({
+    tokenHash: hashAccessToken(token),
+    affiliateCode: code,
+    expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+  });
+  return token;
+}
+
+async function requireAffiliateSession(
+  ctx: Ctx,
+  rawCode: string,
+  sessionToken: string,
+) {
+  const code = (rawCode ?? "").trim().toUpperCase();
+  const token = (sessionToken ?? "").trim();
+  if (!code || token.length < 20) throw new Error(AFFILIATE_PRIVATE_ERROR);
+  const db = ctx.db<typeof schema>();
+  const sessions = await db
+    .select()
+    .from(schema.affiliateSessions)
+    .where(eq(schema.affiliateSessions.tokenHash, hashAccessToken(token)))
+    .limit(1);
+  const session = sessions[0];
+  if (!session || session.affiliateCode !== code || session.expiresAt.getTime() <= Date.now()) {
+    throw new Error(AFFILIATE_PRIVATE_ERROR);
+  }
+  const rows = await db
+    .select()
+    .from(schema.affiliates)
+    .where(eq(schema.affiliates.code, code))
+    .limit(1);
+  const aff = rows[0];
+  if (!aff || aff.approved !== 1) {
+    throw new Error(AFFILIATE_PRIVATE_ERROR);
+  }
+  return aff;
+}
+
 
 // ---------------------------------------------------------------------------
 // Avaliações reais da CJ Dropshipping (API oficial)
@@ -3631,6 +3699,7 @@ const affiliateAdminShape = z.object({
   // foi aprovado pelo Flavio no Admin. Pendente aparece como "Pendente"
   // na lista; ativo/pausado são os já aprovados.
   pending: z.boolean(),
+  hasPrivateAccess: z.boolean(),
   customerAccess: z.boolean(),
   // Venda, receita e comissão contam SOMENTE pedido com pagamento
   // aprovado. Pedido gerado aguardando pagamento fica separado abaixo
@@ -13569,11 +13638,13 @@ export const Actions = {
       "Upload de imagem do painel do afiliado (galeria do celular/PC, código do afiliado aprovado e ativo): guarda no banco (Neon) e devolve a URL estável para ele trocar fotos da cópia dele no editor visual. Limite 10 MB; GIF animado preservado.",
     request: z.object({
       code: z.string().trim().min(2).max(40),
+      sessionToken: z.string().trim().max(200).default(""),
       dataBase64: z.string().min(10).max(14000000),
       mimeType: z.enum(["image/jpeg", "image/png", "image/webp", "image/gif"]),
     }),
     response: z.object({ url: z.string(), key: z.string() }),
     async handler(ctx, args) {
+      await requireAffiliateSession(ctx, args.code, args.sessionToken);
       const db = ctx.db<typeof schema>();
       const code = args.code.trim().toUpperCase();
       const rows = await db
@@ -13613,11 +13684,13 @@ export const Actions = {
       "Upload de vídeo curto do painel do afiliado (código aprovado e ativo): guarda no banco (Neon) e devolve a URL para o vídeo da cópia dele no editor visual. Limite 30 MB (MP4, MOV ou WEBM).",
     request: z.object({
       code: z.string().trim().min(2).max(40),
+      sessionToken: z.string().trim().max(200).default(""),
       dataBase64: z.string().min(10).max(42000000),
       mimeType: z.enum(["video/mp4", "video/quicktime", "video/webm"]),
     }),
     response: z.object({ url: z.string(), key: z.string() }),
     async handler(ctx, args) {
+      await requireAffiliateSession(ctx, args.code, args.sessionToken);
       const db = ctx.db<typeof schema>();
       const code = args.code.trim().toUpperCase();
       const rows = await db
@@ -13895,6 +13968,7 @@ export const Actions = {
       "Status das notificações de venda do afiliado aprovado: chave pública VAPID e quantos aparelhos dele estão inscritos. Pendente não ativa.",
     request: z.object({
       code: z.string().trim().min(2).max(40),
+      sessionToken: z.string().trim().max(200).default(""),
       endpoint: z.string().max(2000).default(""),
     }),
     response: z.object({
@@ -13903,6 +13977,7 @@ export const Actions = {
       registered: z.boolean(),
     }),
     async handler(ctx, args) {
+      await requireAffiliateSession(ctx, args.code, args.sessionToken);
       const db = ctx.db<typeof schema>();
       const code = args.code.trim().toUpperCase();
       const rows = await db
@@ -13932,6 +14007,7 @@ export const Actions = {
       "Guarda a inscrição de push do aparelho do afiliado aprovado, vinculada ao código dele: só recebe as vendas creditadas a ele.",
     request: z.object({
       code: z.string().trim().min(2).max(40),
+      sessionToken: z.string().trim().max(200).default(""),
       endpoint: z.string().url().max(2000),
       p256dh: z.string().min(10).max(300),
       auth: z.string().min(5).max(100),
@@ -13939,6 +14015,7 @@ export const Actions = {
     }),
     response: z.object({ ok: z.literal(true), subscriptions: z.number() }),
     async handler(ctx, args) {
+      await requireAffiliateSession(ctx, args.code, args.sessionToken);
       const db = ctx.db<typeof schema>();
       const code = args.code.trim().toUpperCase();
       const rows = await db
@@ -13985,10 +14062,12 @@ export const Actions = {
       "Remove a inscrição de push deste aparelho do afiliado (só a dele).",
     request: z.object({
       code: z.string().trim().min(2).max(40),
+      sessionToken: z.string().trim().max(200).default(""),
       endpoint: z.string().url().max(2000),
     }),
     response: z.object({ ok: z.literal(true), subscriptions: z.number() }),
     async handler(ctx, args) {
+      await requireAffiliateSession(ctx, args.code, args.sessionToken);
       const db = ctx.db<typeof schema>();
       const code = args.code.trim().toUpperCase();
       await db
@@ -14010,9 +14089,10 @@ export const Actions = {
   sendAffiliateTestPush: defineAction({
     description:
       "Notificação de teste só para os aparelhos do afiliado aprovado.",
-    request: z.object({ code: z.string().trim().min(2).max(40) }),
+    request: z.object({ code: z.string().trim().min(2).max(40), sessionToken: z.string().trim().max(200).default("") }),
     response: z.object({ sent: z.number(), failed: z.number() }),
     async handler(ctx, args) {
+      await requireAffiliateSession(ctx, args.code, args.sessionToken);
       const db = ctx.db<typeof schema>();
       const code = args.code.trim().toUpperCase();
       const rows = await db
@@ -14960,10 +15040,119 @@ export const Actions = {
     },
   }),
 
+
+  affiliateLogin: defineAction({
+    description:
+      "Login privado do painel da afiliada aprovada: e-mail ou codigo publico + senha propria dela. Devolve sessao privada de 30 dias. Codigo publico sozinho nunca abre o painel.",
+    request: z.object({
+      identifier: z.string().trim().min(2).max(160),
+      password: z.string().min(1).max(200),
+    }),
+    response: z.object({ ok: z.literal(true), code: z.string(), sessionToken: z.string() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const id = args.identifier.trim();
+      const rows = id.includes("@")
+        ? await db.select().from(schema.affiliates).where(eq(schema.affiliates.email, id.toLowerCase())).limit(1)
+        : await db.select().from(schema.affiliates).where(eq(schema.affiliates.code, id.toUpperCase())).limit(1);
+      const aff = rows[0];
+      if (!aff || aff.approved !== 1 || !aff.accessPasswordHash ||
+          !verifyAffiliatePassword(args.password, aff.accessPasswordHash)) {
+        throw new Error("Não foi possível entrar. Confira e-mail/código e senha, ou peça um novo link privado de ativação à VF Shop.");
+      }
+      const sessionToken = await createAffiliateSession(ctx, aff.code);
+      return { ok: true as const, code: aff.code, sessionToken };
+    },
+  }),
+
+  activateAffiliateAccess: defineAction({
+    description:
+      "Ativa/recupera o acesso privado da afiliada aprovada com link de uso unico gerado no Admin: ela cria a propria senha e ja entra. O link expira em 72h, vale uma vez e revoga sessoes antigas.",
+    request: z.object({
+      token: z.string().trim().min(20).max(200),
+      password: z.string().min(8).max(200),
+    }),
+    response: z.object({ ok: z.literal(true), code: z.string(), sessionToken: z.string() }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.affiliateAccessTokens)
+        .where(eq(schema.affiliateAccessTokens.tokenHash, hashAccessToken(args.token.trim()))).limit(1);
+      const link = rows[0];
+      if (!link || link.usedAt || link.expiresAt.getTime() <= Date.now()) {
+        throw new Error("Este link privado expirou ou já foi usado. Peça um novo à VF Shop.");
+      }
+      const affRows = await db.select().from(schema.affiliates)
+        .where(eq(schema.affiliates.code, link.affiliateCode)).limit(1);
+      const aff = affRows[0];
+      if (!aff || aff.approved !== 1) {
+        throw new Error("Este link privado expirou ou já foi usado. Peça um novo à VF Shop.");
+      }
+      await db.update(schema.affiliateAccessTokens).set({ usedAt: new Date() })
+        .where(eq(schema.affiliateAccessTokens.id, link.id));
+      await db.update(schema.affiliates)
+        .set({ accessPasswordHash: hashAffiliatePassword(args.password) })
+        .where(eq(schema.affiliates.id, aff.id));
+      await db.delete(schema.affiliateSessions)
+        .where(eq(schema.affiliateSessions.affiliateCode, aff.code));
+      const sessionToken = await createAffiliateSession(ctx, aff.code);
+      return { ok: true as const, code: aff.code, sessionToken };
+    },
+  }),
+
+  logoutAffiliate: defineAction({
+    description: "Sai do painel privado da afiliada neste aparelho, revogando a sessao.",
+    request: z.object({ sessionToken: z.string().trim().max(200).default("") }),
+    response: z.object({ ok: z.literal(true) }),
+    async handler(ctx, args) {
+      if (args.sessionToken.trim()) {
+        const db = ctx.db<typeof schema>();
+        await db.delete(schema.affiliateSessions)
+          .where(eq(schema.affiliateSessions.tokenHash, hashAccessToken(args.sessionToken.trim())));
+      }
+      return { ok: true as const };
+    },
+  }),
+
+  createAffiliateAccessLink: defineAction({
+    description:
+      "Admin (PIN): gera link privado de ativacao de uso unico (72h) para afiliada aprovada criar/recuperar a senha do painel. Gerar de novo invalida links anteriores nao usados. O token so aparece nesta resposta, para o dono enviar pelo canal privado que ja usa com ela.",
+    request: z.object({
+      pin: z.string().min(1).max(40),
+      code: z.string().trim().min(2).max(40),
+    }),
+    response: z.object({ ok: z.literal(true), code: z.string(), token: z.string(), expiresAt: z.string() }),
+    async handler(ctx, args) {
+      const s = await loadSettings(ctx);
+      assertAdmin(s, args.pin);
+      const db = ctx.db<typeof schema>();
+      const code = args.code.trim().toUpperCase();
+      const rows = await db.select().from(schema.affiliates)
+        .where(eq(schema.affiliates.code, code)).limit(1);
+      const aff = rows[0];
+      if (!aff || aff.approved !== 1) {
+        throw new Error("Afiliada ainda não aprovada: aprove antes de gerar o link privado.");
+      }
+      const old = await db.select().from(schema.affiliateAccessTokens)
+        .where(eq(schema.affiliateAccessTokens.affiliateCode, code));
+      for (const t of old) {
+        if (!t.usedAt) {
+          await db.update(schema.affiliateAccessTokens).set({ usedAt: new Date() })
+            .where(eq(schema.affiliateAccessTokens.id, t.id));
+        }
+      }
+      const token = randomBytes(32).toString("base64url");
+      const expiresAt = new Date(Date.now() + 72 * 60 * 60 * 1000);
+      await db.insert(schema.affiliateAccessTokens).values({
+        tokenHash: hashAccessToken(token), affiliateCode: code, expiresAt,
+      });
+      return { ok: true as const, code, token, expiresAt: expiresAt.toISOString() };
+    },
+  }),
+
   getAffiliatePanel: defineAction({
     description:
       "Public affiliate panel: returns the affiliate's name, link code, clicks, sales and earned commission, plus every sellable product (main product + vitrine) with the affiliate's own price/title/description overrides and the per-sale economics (commission %, fee %, his gain and the owner's profit per sale).",
-    request: z.object({ code: z.string().trim().min(2).max(40) }),
+    request: z.object({ code: z.string().trim().min(2).max(40), sessionToken: z.string().trim().max(200).default("") }),
     response: z.object({
       affiliate: z
         .object({
@@ -15132,6 +15321,7 @@ export const Actions = {
       coupons: z.array(coupon),
     }),
     async handler(ctx, args) {
+      await requireAffiliateSession(ctx, args.code, args.sessionToken);
       await ensureBulkProductsSeeded(ctx);
       await ensureCjProductsSeeded(ctx);
       await ensureAppmaxTestProduct(ctx);
@@ -15182,7 +15372,7 @@ export const Actions = {
         quantity: o.quantity,
         productTitle: o.productTitle,
         productSlug: o.productSlug,
-        totalCents: o.totalCents,
+        totalCents: affiliateGainOf(o, aff.commissionPercent), // so a comissao dela, nunca o total do pedido
         commissionCents: affiliateGainOf(o, aff.commissionPercent),
         status: o.status,
         paymentStatus: o.paymentStatus,
@@ -15208,7 +15398,7 @@ export const Actions = {
           commissionCents: 0,
         };
         cur.salesCount += 1;
-        cur.revenueCents += o.totalCents;
+        cur.revenueCents += affiliateGainOf(o, aff.commissionPercent);
         cur.commissionCents += affiliateGainOf(o, aff.commissionPercent);
         byProductMap.set(o.productSlug, cur);
       }
@@ -15390,7 +15580,7 @@ export const Actions = {
         totals: {
           salesCount: paidRows.length,
           generatedPendingCount: generatedPendingRows.length,
-          revenueCents: paidRows.reduce((a, o) => a + o.totalCents, 0),
+          revenueCents: paidRows.reduce((a, o) => a + affiliateGainOf(o, aff.commissionPercent), 0),
           commissionCents: paidRows.reduce(
             (a, o) => a + affiliateGainOf(o, aff.commissionPercent),
             0,
@@ -15402,7 +15592,7 @@ export const Actions = {
             .filter((o) => o.commissionPaid === 1)
             .reduce((a, o) => a + affiliateGainOf(o, aff.commissionPercent), 0),
           monthSalesCount: monthRows.length,
-          monthRevenueCents: monthRows.reduce((a, o) => a + o.totalCents, 0),
+          monthRevenueCents: monthRows.reduce((a, o) => a + affiliateGainOf(o, aff.commissionPercent), 0),
           monthCommissionCents: monthRows.reduce(
             (a, o) => a + affiliateGainOf(o, aff.commissionPercent),
             0,
@@ -15424,12 +15614,14 @@ export const Actions = {
       "Creates a personalized coupon for an affiliate (from his own panel, authenticated by his code): the coupon only works on orders with his ref (?ref=CÓDIGO). Optionally limited to one product. The code must be unique across the whole store.",
     request: z.object({
       affiliateCode: z.string().trim().min(2).max(40),
+      sessionToken: z.string().trim().max(200).default(""),
       code: z.string().trim().min(3).max(30),
       percent: z.number().int().min(1).max(90),
       productSlug: z.string().trim().max(80).default(""),
     }),
     response: okResponse,
     handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
+      await requireAffiliateSession(ctx, args.affiliateCode, args.sessionToken);
       const s = await loadSettings(ctx);
       const db = ctx.db<typeof schema>();
       const rows = await db
@@ -15479,11 +15671,13 @@ export const Actions = {
       "Activates or deactivates one of the affiliate's own coupons (from his panel, authenticated by his code). Only coupons that belong to him can be changed.",
     request: z.object({
       affiliateCode: z.string().trim().min(2).max(40),
+      sessionToken: z.string().trim().max(200).default(""),
       code: z.string().trim().min(1).max(30),
       active: z.boolean(),
     }),
     response: okResponse,
     handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
+      await requireAffiliateSession(ctx, args.affiliateCode, args.sessionToken);
       const s = await loadSettings(ctx);
       const db = ctx.db<typeof schema>();
       const rows = await db
@@ -15545,12 +15739,14 @@ export const Actions = {
       "Salva os pixels próprios do afiliado (Meta Pixel, Google Ads e TikTok Ads) no painel dele. Só o próprio afiliado, com o código dele, pode salvar — nunca o Admin nem outro afiliado. IDs inválidos são rejeitados com a mesma validação dos pixels da loja; vazio = pixel desligado.",
     request: z.object({
       code: z.string().trim().min(2).max(40),
+      sessionToken: z.string().trim().max(200).default(""),
       metaPixelId: z.string().max(30).default(""),
       googleAdsId: z.string().max(30).default(""),
       tiktokPixelId: z.string().max(30).default(""),
     }),
     response: okResponse,
     async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
+      await requireAffiliateSession(ctx, args.code, args.sessionToken);
       const db = ctx.db<typeof schema>();
       const code = args.code.trim().toUpperCase();
       const rows = await db
@@ -15579,9 +15775,11 @@ export const Actions = {
 
   saveAffiliateBranding: defineAction({
     description: "Salva a logomarca e o nome da loja do afiliado (só nas páginas do link dele; vazio volta para VF Shop). Só afiliado aprovado e ativo, com o código dele.",
-    request: z.object({ code: z.string().trim().min(2).max(40), customLogoUrl: z.string().trim().max(2000).default(""), customStoreName: z.string().trim().max(60).default("") }),
+    request: z.object({ code: z.string().trim().min(2).max(40),
+    sessionToken: z.string().trim().max(200).default(""), customLogoUrl: z.string().trim().max(2000).default(""), customStoreName: z.string().trim().max(60).default("") }),
     response: okResponse,
     async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
+      await requireAffiliateSession(ctx, args.code, args.sessionToken);
       const db = ctx.db<typeof schema>();
       const code = args.code.trim().toUpperCase();
       const rows = await db.select().from(schema.affiliates).where(eq(schema.affiliates.code, code)).limit(1);
@@ -15598,6 +15796,7 @@ export const Actions = {
     description: "Cadastra/edita chave Pix e/ou conta bancária do afiliado aprovado para receber comissões. Só ele, com o código dele; pendente não cadastra.",
     request: z.object({
       code: z.string().trim().min(2).max(40),
+      sessionToken: z.string().trim().max(200).default(""),
       pixType: z.enum(["", "cpf", "cnpj", "email", "telefone", "aleatoria"]).default(""),
       pixKey: z.string().trim().max(120).default(""),
       pixHolder: z.string().trim().max(100).default(""),
@@ -15610,6 +15809,7 @@ export const Actions = {
     }),
     response: okResponse,
     async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
+      await requireAffiliateSession(ctx, args.code, args.sessionToken);
       const db = ctx.db<typeof schema>();
       const code = args.code.trim().toUpperCase();
       const rows = await db.select().from(schema.affiliates).where(eq(schema.affiliates.code, code)).limit(1);
@@ -15651,11 +15851,13 @@ export const Actions = {
     description: "Afiliado aprovado solicita saque do saldo disponível via Pix ou conta cadastrada. Fica pendente para o dono pagar.",
     request: z.object({
       code: z.string().trim().min(2).max(40),
+      sessionToken: z.string().trim().max(200).default(""),
       amountCents: z.number().int().positive().max(100000000),
       method: z.enum(["pix", "banco"]),
     }),
     response: z.object({ ok: z.literal(true), id: z.number() }),
     async handler(ctx, args) {
+      await requireAffiliateSession(ctx, args.code, args.sessionToken);
       const s = await loadSettings(ctx);
       const db = ctx.db<typeof schema>();
       const code = args.code.trim().toUpperCase();
@@ -15770,12 +15972,14 @@ export const Actions = {
     description: "Salva oferta/ledzinho/cronômetro e botões próprios do afiliado aprovado (só no link dele). Vazio/reset volta ao padrão da loja. Pendente não salva.",
     request: z.object({
       code: z.string().trim().min(2).max(40),
+      sessionToken: z.string().trim().max(200).default(""),
       offer: offerSchema.nullable().default(null),
       buttons: buttonsSchema.nullable().default(null),
       reset: z.boolean().default(false),
     }),
     response: okResponse,
     async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
+      await requireAffiliateSession(ctx, args.code, args.sessionToken);
       const db = ctx.db<typeof schema>();
       const code = args.code.trim().toUpperCase();
       const rows = await db.select().from(schema.affiliates).where(eq(schema.affiliates.code, code)).limit(1);
@@ -15795,12 +15999,14 @@ export const Actions = {
       "O afiliado importa um produto do fornecedor (AliExpress, CJ Dropshipping ou qualquer link) no painel dele: lê a página do produto (fotos, descrição, características, avaliações, preço) exatamente como a importação do Admin. O produto é SÓ DELE — entra na lista dele com a página própria dele e só vende pelo link dele (?ref=CÓDIGO); nunca entra na vitrine do Flavio nem no Admin como produto dele. Se o fornecedor bloquear a leitura, o campo fica pendente e o afiliado completa à mão no editor dele, sem inventar dados.",
     request: z.object({
       code: z.string().trim().min(2).max(40),
+      sessionToken: z.string().trim().max(200).default(""),
       url: z.string().trim().url().max(2000),
       market: z.enum(["br", "intl", "both"]).default("br"),
       language: z.enum(["auto", "en", "es"]).default("auto"),
     }),
     response: z.object({ product: affiliateImportShape }),
     async handler(ctx, args) {
+      await requireAffiliateSession(ctx, args.code, args.sessionToken);
       const s = await loadSettings(ctx);
       const db = ctx.db<typeof schema>();
       const code = args.code.trim().toUpperCase();
@@ -15923,6 +16129,7 @@ export const Actions = {
       "O afiliado edita a página do produto que ELE importou (preço, título, descrição, fotos, imagem de descrição, Antes e Depois). Só a cópia dele muda — nunca o produto do dono nem o de outro afiliado. O preço vazio/zero deixa o produto como 'Preço em definição' com o checkout bloqueado até ele definir o preço.",
     request: z.object({
       code: z.string().trim().min(2).max(40),
+      sessionToken: z.string().trim().max(200).default(""),
       slug: z.string().trim().min(1).max(80),
       priceCents: z.number().int().min(0).max(100_000_000).nullable(),
       title: z.string().max(200).default(""),
@@ -15955,6 +16162,7 @@ export const Actions = {
     }),
     response: okResponse,
     async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
+      await requireAffiliateSession(ctx, args.code, args.sessionToken);
       const db = ctx.db<typeof schema>();
       const code = args.code.trim().toUpperCase();
       const rows = await db
@@ -16055,10 +16263,12 @@ export const Actions = {
       "O afiliado exclui um produto que ELE importou. Só a cópia dele é excluída — nada do dono nem de outro afiliado é tocado.",
     request: z.object({
       code: z.string().trim().min(2).max(40),
+      sessionToken: z.string().trim().max(200).default(""),
       slug: z.string().trim().min(1).max(80),
     }),
     response: okResponse,
     async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
+      await requireAffiliateSession(ctx, args.code, args.sessionToken);
       const db = ctx.db<typeof schema>();
       const code = args.code.trim().toUpperCase();
       const rows = await db
@@ -16174,6 +16384,7 @@ export const Actions = {
       "Saves an affiliate's own customization of one product (his price on top of the store's base price, his title and his description, plus his own photos, description image and Before/After) from the affiliate panel. Only the affiliate himself, with his code, can change his prices — never the Admin product settings and never the owner's product.",
     request: z.object({
       code: z.string().trim().min(2).max(40),
+      sessionToken: z.string().trim().max(200).default(""),
       productSlug: z.string().trim().min(1).max(80),
       customPriceCents: z.number().int().min(0).max(100000000).nullable(),
       customTitle: z.string().max(200).default(""),
@@ -16231,6 +16442,7 @@ export const Actions = {
     }),
     response: okResponse,
     handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
+      await requireAffiliateSession(ctx, args.code, args.sessionToken);
       const db = ctx.db<typeof schema>();
       const code = args.code.trim().toUpperCase();
       const affRows = await db
@@ -16455,6 +16667,7 @@ export const Actions = {
           clicks: a.clicks,
           active: a.active === 1,
           pending: a.approved !== 1,
+          hasPrivateAccess: Boolean(a.accessPasswordHash),
           customerAccess: a.customerAccess === 1,
           salesCount: st.count,
           generatedPendingCount: st.generatedPending,
@@ -16487,6 +16700,7 @@ export const Actions = {
       name: z.string().trim().min(2).max(100),
       whatsapp: z.string().trim().min(10).max(20),
       email: z.string().trim().max(160).email(),
+      password: z.string().min(8).max(200),
       // De onde vem o tráfego: pelo menos uma forma marcada.
       trafficSources: z
         .array(
@@ -16568,6 +16782,7 @@ export const Actions = {
         commissionPercent: s.defaultCommissionPercent,
         clicks: 0,
         active: 0,
+        accessPasswordHash: hashAffiliatePassword(args.password),
         approved: 0,
       });
       ctx.invalidateQueries();
@@ -16578,7 +16793,7 @@ export const Actions = {
   getAffiliateCustomers: defineAction({
     description:
       "Clientes do afiliado aprovado (pedidos e leads creditados ao link dele) para remarketing/venda assistida. WhatsApp completo só com consentimento do cliente e recurso ligado pelo dono; sem consentimento vai mascarado. Nunca CPF, endereço completo ou e-mail completo. Acesso registrado.",
-    request: z.object({ code: z.string().trim().min(2).max(40) }),
+    request: z.object({ code: z.string().trim().min(2).max(40), sessionToken: z.string().trim().max(200).default("") }),
     response: z.object({
       enabled: z.boolean(),
       messagePending: z.string(),
@@ -16602,6 +16817,7 @@ export const Actions = {
       })),
     }),
     async handler(ctx, args) {
+      await requireAffiliateSession(ctx, args.code, args.sessionToken);
       const s = await loadSettings(ctx);
       const db = ctx.db<typeof schema>();
       const rows = await db.select().from(schema.affiliates)
@@ -16625,7 +16841,7 @@ export const Actions = {
         ...orderRows.map((o) => ({
           kind: "pedido" as const, ref: o.code, name: o.customerName,
           productTitle: o.productTitle, productSlug: o.productSlug,
-          totalCents: o.totalCents, status: o.status, paymentStatus: o.paymentStatus,
+          totalCents: 0, status: o.status, paymentStatus: o.paymentStatus,
           city: o.city, uf: o.uf, neighborhood: o.neighborhood,
           consent: o.contactConsent === 1,
           whatsapp: enabled && o.contactConsent === 1 ? o.phone.replace(/\D/g, "") : "",
@@ -16662,11 +16878,13 @@ export const Actions = {
       "Gera link seguro de checkout assistido (72h, sem dado pessoal na URL) para cliente do afiliado concluir e pagar ele mesmo. Só pedido/lead do próprio afiliado e com consentimento.",
     request: z.object({
       code: z.string().trim().min(2).max(40),
+      sessionToken: z.string().trim().max(200).default(""),
       kind: z.enum(["pedido", "lead"]),
       ref: z.string().trim().min(1).max(60),
     }),
     response: z.object({ path: z.string(), expiresAt: z.string() }),
     async handler(ctx, args) {
+      await requireAffiliateSession(ctx, args.code, args.sessionToken);
       const s = await loadSettings(ctx);
       const db = ctx.db<typeof schema>();
       const rows = await db.select().from(schema.affiliates)
@@ -18428,6 +18646,7 @@ export const Actions = {
       "The complete store showcase (vitrine). Restricted: only the owner (Admin PIN) and active affiliates (their code) can open it. Returns every product individually — the main scrubber plus each vitrine product with its own page — with the affiliate's own prices applied when the access is an affiliate's.",
     request: z.object({
       accessCode: z.string().trim().min(1).max(40),
+      sessionToken: z.string().trim().max(200).default(""),
       // Qual vitrine mostrar: "br" (Vitrine Brasil) ou "intl" (Vitrine
       // Internacional). Produtos de mercado "both" aparecem nas duas.
       market: z.enum(["br", "intl"]).default("br"),
@@ -18483,7 +18702,8 @@ export const Actions = {
           .from(schema.affiliates)
           .where(eq(schema.affiliates.code, code.toUpperCase()))
           .limit(1);
-        if (aff[0] && aff[0].active === 1) {
+        if (aff[0] && aff[0].active === 1 && args.sessionToken.trim()) {
+          await requireAffiliateSession(ctx, aff[0].code, args.sessionToken);
           role = "afiliado";
           affiliateCode = aff[0].code;
           commissionPercent = aff[0].commissionPercent;
@@ -18968,11 +19188,13 @@ export const Actions = {
       "Assistente de comandos do painel do afiliado (código dele): os mesmos comandos em português, mas só sobre a cópia e os produtos importados DELE — nunca a vitrine do dono nem outro afiliado. Nunca inventa avaliações; apagar exige confirmação explícita.",
     request: z.object({
       code: z.string().trim().min(2).max(40),
+      sessionToken: z.string().trim().max(200).default(""),
       command: z.string().trim().min(1).max(2000),
       confirm: z.boolean().default(false),
     }),
     response: assistantResultShape,
     async handler(ctx, args) {
+      await requireAffiliateSession(ctx, args.code, args.sessionToken);
       const db = ctx.db<typeof schema>();
       const code = args.code.trim().toUpperCase();
       const rows = await db

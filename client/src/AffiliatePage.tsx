@@ -64,6 +64,7 @@ import {
   type VisualProductData,
 } from "./VisualEditor";
 import { AssistantBox } from "./AssistantBox";
+import { affiliateSession, affiliateSessionToken, clearAffiliateSession, saveAffiliateSession } from "./affiliate-session";
 
 /** Editor visual do afiliado: os mesmos blocos do dono, sem mercado/
  * comissão (isso é do Flavio). Só a cópia dele muda. */
@@ -206,7 +207,7 @@ function AffiliateProductEditor({
 
   const save = useMutation({
     mutationFn: () =>
-      api.saveAffiliateProduct({
+      api.saveAffiliateProduct({ sessionToken: affiliateSessionToken(),
         code,
         productSlug: product.slug,
         customPriceCents: parsedPrice,
@@ -248,7 +249,7 @@ function AffiliateProductEditor({
           markCleared("quantityTiers", d.quantityTiers.length === 0, pg.quantityTiers.length > 0);
           // Campo igual ao do dono volta a herdar dele (vazio/null);
           // campo diferente vira personalização só da cópia dele.
-          await api.saveAffiliateProduct({
+          await api.saveAffiliateProduct({ sessionToken: affiliateSessionToken(),
             code,
             productSlug: product.slug,
             customPriceCents:
@@ -635,7 +636,7 @@ function AffiliateBrandingForm({ code, initialLogo, initialName }: { code: strin
   const [name, setName] = useState(initialName);
   const [msg, setMsg] = useState("");
   const save = useMutation({
-    mutationFn: () => api.saveAffiliateBranding({ code, customLogoUrl: logo.trim(), customStoreName: name.trim() }),
+    mutationFn: () => api.saveAffiliateBranding({ sessionToken: affiliateSessionToken(), code, customLogoUrl: logo.trim(), customStoreName: name.trim() }),
     onSuccess: () => { setMsg("Salvo! Sua logomarca já aparece nas páginas do seu link."); void queryClient.invalidateQueries({ queryKey: ["affiliate-panel"] }); },
     onError: (e) => setMsg(e instanceof Error ? e.message : "Erro ao salvar."),
   });
@@ -686,7 +687,7 @@ function AffiliatePixelsForm({
   const hasError = !!(errors.metaPixelId || errors.googleAdsId || errors.tiktokPixelId);
   const save = useMutation({
     mutationFn: () =>
-      api.saveAffiliatePixels({
+      api.saveAffiliatePixels({ sessionToken: affiliateSessionToken(),
         code,
         metaPixelId: meta.trim(),
         googleAdsId: google.trim(),
@@ -787,7 +788,7 @@ function AffiliateCouponsSection({
   const [msg, setMsg] = useState("");
   const create = useMutation({
     mutationFn: () =>
-      api.createAffiliateCoupon({
+      api.createAffiliateCoupon({ sessionToken: affiliateSessionToken(),
         affiliateCode: code,
         code: newCode.trim().toUpperCase(),
         percent: Math.round(Number(newPercent) || 0),
@@ -804,7 +805,7 @@ function AffiliateCouponsSection({
   });
   const toggle = useMutation({
     mutationFn: (c: { code: string; active: boolean }) =>
-      api.setAffiliateCouponActive({ affiliateCode: code, code: c.code, active: !c.active }),
+      api.setAffiliateCouponActive({ sessionToken: affiliateSessionToken(), affiliateCode: code, code: c.code, active: !c.active }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["affiliate-panel"] });
     },
@@ -963,7 +964,7 @@ function AffiliateImportEditor({
 
   const save = useMutation({
     mutationFn: () =>
-      api.saveAffiliateImport({
+      api.saveAffiliateImport({ sessionToken: affiliateSessionToken(),
         code,
         slug: product.slug,
         priceCents: parsedPrice,
@@ -989,7 +990,7 @@ function AffiliateImportEditor({
   });
   const saveVisualImport = async (raw: VisualProductData) => {
     const d = cleanVisualAff(raw);
-    await api.saveAffiliateImport({
+    await api.saveAffiliateImport({ sessionToken: affiliateSessionToken(),
       code,
       slug: product.slug,
       priceCents: d.priceCents > 0 ? d.priceCents : null,
@@ -1021,7 +1022,7 @@ function AffiliateImportEditor({
     void queryClient.invalidateQueries({ queryKey: ["affiliate-panel"] });
   };
   const del = useMutation({
-    mutationFn: () => api.deleteAffiliateImport({ code, slug: product.slug }),
+    mutationFn: () => api.deleteAffiliateImport({ sessionToken: affiliateSessionToken(), code, slug: product.slug }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["affiliate-panel"] });
     },
@@ -1422,7 +1423,7 @@ function AffiliateImportSection({
   const [openSlug, setOpenSlug] = useState("");
   const imp = useMutation({
     mutationFn: (u: string) =>
-      api.importAffiliateProduct({ code, url: u, market, language }),
+      api.importAffiliateProduct({ sessionToken: affiliateSessionToken(), code, url: u, market, language }),
     onSuccess: (r) => {
       setMsg(
         t("aff.importSuccess", {
@@ -1786,7 +1787,7 @@ function AffiliatePushPanel({ code }: { code: string }) {
   const [pref, setPref] = useState(() => pushPreference(scope));
   const status = useQuery({
     queryKey: ["affiliate-push-status", code, deviceEndpoint],
-    queryFn: () => api.getAffiliatePushStatus({ code, endpoint: deviceEndpoint }),
+    queryFn: () => api.getAffiliatePushStatus({ sessionToken: affiliateSessionToken(), code, endpoint: deviceEndpoint }),
   });
   // Automático depois da primeira permissão, igual ao Admin: reinscreve
   // e regrava sozinho, com novas tentativas se a loja estiver
@@ -1805,9 +1806,9 @@ function AffiliatePushPanel({ code }: { code: string }) {
     const sub = await autoRepairPushSubscription({
       scope,
       getPublicKey: async () =>
-        (await api.getAffiliatePushStatus({ code, endpoint: "" })).publicKey,
+        (await api.getAffiliatePushStatus({ sessionToken: affiliateSessionToken(), code, endpoint: "" })).publicKey,
       save: async (saved) => {
-        await api.subscribeAffiliatePush({
+        await api.subscribeAffiliatePush({ sessionToken: affiliateSessionToken(),
           code,
           endpoint: saved.endpoint,
           p256dh: saved.p256dh,
@@ -1845,9 +1846,9 @@ function AffiliatePushPanel({ code }: { code: string }) {
   const activate = async () => {
     setBusy(true); setMsg(""); setError("");
     try {
-      const { publicKey } = status.data ?? (await api.getAffiliatePushStatus({ code, endpoint: deviceEndpoint }));
+      const { publicKey } = status.data ?? (await api.getAffiliatePushStatus({ sessionToken: affiliateSessionToken(), code, endpoint: deviceEndpoint }));
       const sub = await subscribeToPush(publicKey);
-      await api.subscribeAffiliatePush({
+      await api.subscribeAffiliatePush({ sessionToken: affiliateSessionToken(),
         code,
         endpoint: sub.endpoint,
         p256dh: sub.p256dh,
@@ -1870,7 +1871,7 @@ function AffiliatePushPanel({ code }: { code: string }) {
     setPref("off");
     try {
       const endpoint = (await currentPushSubscription().catch(() => null))?.endpoint;
-      if (endpoint) await api.unsubscribeAffiliatePush({ code, endpoint });
+      if (endpoint) await api.unsubscribeAffiliatePush({ sessionToken: affiliateSessionToken(), code, endpoint });
       setDeviceEndpoint("");
       setThisDevice(false);
       setMsg("Notificações desativadas neste aparelho. Elas só voltam se você tocar em ativar de novo.");
@@ -1891,7 +1892,7 @@ function AffiliatePushPanel({ code }: { code: string }) {
     try {
       const heard = await playCashRegisterSound({ force: true, suppressPushMs: 10000 });
       await repair().catch(() => false);
-      const r = await api.sendAffiliateTestPush({ code });
+      const r = await api.sendAffiliateTestPush({ sessionToken: affiliateSessionToken(), code });
       setMsg(r.sent > 0
         ? `Teste enviado para ${r.sent} aparelho(s). ${heard ? "Som da caixa tocado neste aparelho." : "Notificação enviada, mas o som foi bloqueado neste aparelho: toque em Ouvir som da caixa."}`
         : r.failed > 0
@@ -1983,7 +1984,7 @@ function AffiliateStoreCustomizationPanel({ aff }: { aff: NonNullable<PanelData[
   const save = async (reset: boolean) => {
     setBusy(true); setMsg("");
     try {
-      await api.saveAffiliateStoreCustomization({
+      await api.saveAffiliateStoreCustomization({ sessionToken: affiliateSessionToken(),
         code: aff.code,
         reset,
         offer: reset ? null : (offer as never),
@@ -2092,7 +2093,7 @@ function AffiliateFinancePanel({ aff }: { aff: NonNullable<PanelData["affiliate"
     if (!window.confirm("Salvar estes dados de recebimento? Confira a chave/conta com atenção: é para onde suas comissões serão pagas.")) return;
     setBusy(true); setMsg("");
     try {
-      await api.saveAffiliatePayoutAccount({ code: aff.code, ...form, pixType: form.pixType as never, bankType: form.bankType as never });
+      await api.saveAffiliatePayoutAccount({ sessionToken: affiliateSessionToken(), code: aff.code, ...form, pixType: form.pixType as never, bankType: form.bankType as never });
       setMsg("Dados de recebimento salvos.");
       refresh();
     } catch (e) { setMsg(e instanceof Error ? e.message : "Erro ao salvar."); }
@@ -2102,7 +2103,7 @@ function AffiliateFinancePanel({ aff }: { aff: NonNullable<PanelData["affiliate"
     if (!window.confirm("Remover sua chave Pix e conta bancária cadastradas?")) return;
     setBusy(true); setMsg("");
     try {
-      await api.saveAffiliatePayoutAccount({ code: aff.code, pixType: "", pixKey: "", pixHolder: "", bankName: "", bankAgency: "", bankAccount: "", bankType: "", bankHolder: "", bankDocument: "" });
+      await api.saveAffiliatePayoutAccount({ sessionToken: affiliateSessionToken(), code: aff.code, pixType: "", pixKey: "", pixHolder: "", bankName: "", bankAgency: "", bankAccount: "", bankType: "", bankHolder: "", bankDocument: "" });
       setForm({ pixType: "", pixKey: "", pixHolder: "", bankName: "", bankAgency: "", bankAccount: "", bankType: "", bankHolder: "", bankDocument: "" });
       setMsg("Dados de recebimento removidos.");
       refresh();
@@ -2115,7 +2116,7 @@ function AffiliateFinancePanel({ aff }: { aff: NonNullable<PanelData["affiliate"
     if (!window.confirm(`Solicitar saque de ${fmtBRL(cents)} via ${method === "pix" ? "Pix" : "conta bancária"}? O pedido fica pendente para a loja pagar.`)) return;
     setBusy(true); setMsg("");
     try {
-      await api.requestAffiliateWithdrawal({ code: aff.code, amountCents: cents, method });
+      await api.requestAffiliateWithdrawal({ sessionToken: affiliateSessionToken(), code: aff.code, amountCents: cents, method });
       setMsg("Saque solicitado! Ele aparece abaixo como pendente.");
       setAmount("");
       refresh();
@@ -2243,7 +2244,7 @@ function AffiliateCustomers({ code }: { code: string }) {
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const q = useQuery({
     queryKey: ["affiliate-customers", code],
-    queryFn: () => api.getAffiliateCustomers({ code }),
+    queryFn: () => api.getAffiliateCustomers({ sessionToken: affiliateSessionToken(), code }),
   });
   const customers = q.data?.customers ?? [];
   const fill = (tpl: string, c: (typeof customers)[number], link: string) =>
@@ -2255,7 +2256,7 @@ function AffiliateCustomers({ code }: { code: string }) {
       .replaceAll("{link}", link);
   const assisted = async (c: (typeof customers)[number]) => {
     try {
-      const r = await api.createAssistedCheckoutLink({ code, kind: c.kind, ref: c.ref });
+      const r = await api.createAssistedCheckoutLink({ sessionToken: affiliateSessionToken(), code, kind: c.kind, ref: c.ref });
       const link = `${window.location.origin}/${r.path}`;
       const tpl = c.kind === "pedido" ? (q.data?.messagePending ?? "") : (q.data?.messageLead ?? "");
       const text = drafts[c.ref] ?? fill(tpl, c, link);
@@ -2356,8 +2357,19 @@ function AffiliateCustomers({ code }: { code: string }) {
 export function AffiliatePage({ initialCode }: { initialCode: string }) {
   const { t, dateTime } = useLocale();
   const queryClient = useQueryClient();
-  const [codeInput, setCodeInput] = useState(initialCode);
-  const [code, setCode] = useState(initialCode);
+  const [, setCodeInput] = useState(initialCode || affiliateSession().code);
+  const [code, setCode] = useState(initialCode || affiliateSession().code);
+  const [identifier, setIdentifier] = useState(initialCode || affiliateSession().code);
+  const [password, setPassword] = useState("");
+  const [passwordConfirm, setPasswordConfirm] = useState("");
+  const [authError, setAuthError] = useState("");
+  const activationToken = (() => {
+    try {
+      const hash = window.location.hash;
+      const q = hash.includes("?") ? hash.slice(hash.indexOf("?") + 1) : "";
+      return new URLSearchParams(q).get("acesso") ?? "";
+    } catch { return ""; }
+  })();
   const [tab, setTab] = useState<AffTab>("inicio");
   const [maisScreen, setMaisScreen] = useState<MaisScreen>("menu");
   const [detailSlug, setDetailSlug] = useState("");
@@ -2372,8 +2384,8 @@ export function AffiliatePage({ initialCode }: { initialCode: string }) {
   const [toast, setToast] = useState("");
 
   const panel = useQuery({
-    queryKey: ["affiliate-panel", code],
-    queryFn: () => api.getAffiliatePanel({ code }),
+    queryKey: ["affiliate-panel", code, affiliateSession().token],
+    queryFn: () => api.getAffiliatePanel({ sessionToken: affiliateSession().code === code ? affiliateSessionToken() : "", code }),
     enabled: code.trim().length >= 2,
   });
   const aff = panel.data?.affiliate ?? null;
@@ -2387,9 +2399,31 @@ export function AffiliatePage({ initialCode }: { initialCode: string }) {
     window.setTimeout(() => setToast(""), 3000);
   };
 
+  const enterPanel = (nextCode: string, token: string) => {
+    saveAffiliateSession(nextCode, token);
+    setCode(nextCode);
+    setCodeInput(nextCode);
+    setIdentifier(nextCode);
+    setPassword("");
+    setPasswordConfirm("");
+    setAuthError("");
+    try { window.history.replaceState(null, "", `#/afiliado/${nextCode}`); } catch { /* mantem a rota */ }
+    void queryClient.invalidateQueries({ queryKey: ["affiliate-panel"] });
+  };
+  const login = useMutation({
+    mutationFn: () => api.affiliateLogin({ identifier: identifier.trim(), password }),
+    onSuccess: (r) => enterPanel(r.code, r.sessionToken),
+    onError: (e) => setAuthError(e instanceof Error ? e.message : "Não foi possível entrar."),
+  });
+  const activate = useMutation({
+    mutationFn: () => api.activateAffiliateAccess({ token: activationToken, password }),
+    onSuccess: (r) => enterPanel(r.code, r.sessionToken),
+    onError: (e) => setAuthError(e instanceof Error ? e.message : "Não foi possível ativar o acesso."),
+  });
+
   const saveProductState = useMutation({
     mutationFn: (args: { product: AffiliateProduct; paused?: boolean }) =>
-      api.saveAffiliateProduct({
+      api.saveAffiliateProduct({ sessionToken: affiliateSessionToken(),
         code: aff?.code ?? code,
         productSlug: args.product.slug,
         customPriceCents: args.product.customPriceCents,
@@ -2569,77 +2603,61 @@ export function AffiliatePage({ initialCode }: { initialCode: string }) {
 
       <main className="mx-auto max-w-3xl px-4 pb-28 pt-5">
         {!aff && (
-          <>
-            <h1 className="font-display text-2xl font-black">{t("aff.title")}</h1>
+          <section className="mx-auto max-w-md">
+            <h1 className="font-display text-2xl font-black">Painel de comissões</h1>
             <p className="mt-1 text-[15px] text-[var(--dim)]">
-              {t("aff.subtitle")}
+              Este painel é privado. O link público de venda não abre suas
+              métricas: entre com seu e-mail ou código e a sua senha.
             </p>
-            <form
-              className="mt-5 flex gap-2"
-              onSubmit={(e) => {
-                e.preventDefault();
-                setCode(codeInput.trim().toUpperCase());
-              }}
-            >
-              <label htmlFor="aff-code" className="sr-only">
-                {t("aff.codeLabel")}
-              </label>
-              <input
-                {...FIELDS.getAffiliatePanel.code}
-                id="aff-code"
-                value={codeInput}
-                onChange={(e) => setCodeInput(e.target.value.toUpperCase())}
-                placeholder={t("aff.codePh")}
-                className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-[15px] uppercase outline-none focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent)]/25"
-              />
-              <button
-                type="submit"
-                disabled={panel.isFetching || codeInput.trim().length < 2}
-                className="font-display flex shrink-0 items-center gap-2 rounded-xl bg-[var(--accent)] px-5 font-bold text-white disabled:opacity-50"
+            {activationToken ? (
+              <form
+                className="mt-5 rounded-3xl bg-[var(--surface)] p-5 shadow-sm"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (password.length < 8) { setAuthError("Crie uma senha com pelo menos 8 caracteres."); return; }
+                  if (password !== passwordConfirm) { setAuthError("As senhas não conferem."); return; }
+                  activate.mutate();
+                }}
               >
-                <Search size={18} /> {t("aff.viewPanel")}
-              </button>
-            </form>
-            <p className="mt-3 text-center text-sm text-[var(--dim)]">
-              <button
-                type="button"
-                onClick={() => go("#/afiliado/cadastro")}
-                className="font-semibold text-[var(--accent)] underline underline-offset-2"
-              >
-                {t("aff.becomeAffiliate")}
-              </button>
-            </p>
-            {panel.isPending && code && (
-              <p className="py-8 text-center text-[var(--dim)]">
-                {t("aff.loading")}
-              </p>
-            )}
-            {panel.isError && (
-              <p
-                role="alert"
-                className="mt-4 rounded-xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-700"
-              >
-                {t("aff.loadError")}
-              </p>
-            )}
-            {data && !aff && code && !panel.isPending && (
-              <div className="mt-6 rounded-3xl bg-[var(--surface)] p-6 text-center shadow-sm">
-                <p className="font-display font-extrabold">
-                  {t("aff.notFoundTitle")}
-                </p>
+                <h2 className="font-display text-lg font-extrabold">Ativar seu acesso privado</h2>
                 <p className="mt-1 text-sm text-[var(--dim)]">
-                  {t("aff.notFoundText")}
+                  Crie a senha do seu painel. Este link vale uma vez e
+                  expira em 72 horas; depois, você entra com e-mail/código e senha.
                 </p>
-                <button
-                  type="button"
-                  onClick={() => go("#/afiliado/cadastro")}
-                  className="font-display mt-4 min-h-11 rounded-full bg-[var(--accent)] px-5 font-bold text-white"
-                >
-                  {t("aff.becomeAffiliate")}
+                <label className="mt-4 block text-sm font-semibold" htmlFor="aff-new-password">Nova senha</label>
+                <input id="aff-new-password" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} className={affInputCls} />
+                <label className="mt-3 block text-sm font-semibold" htmlFor="aff-new-password-confirm">Repita a senha</label>
+                <input id="aff-new-password-confirm" type="password" autoComplete="new-password" value={passwordConfirm} onChange={(e) => setPasswordConfirm(e.target.value)} className={affInputCls} />
+                {authError && <p role="alert" className="mt-3 rounded-xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">{authError}</p>}
+                <button type="submit" disabled={activate.isPending} className="font-display mt-4 min-h-12 w-full rounded-full bg-[var(--accent)] font-black text-white disabled:opacity-50">
+                  {activate.isPending ? "Ativando..." : "Criar senha e entrar"}
                 </button>
-              </div>
+              </form>
+            ) : (
+              <form
+                className="mt-5 rounded-3xl bg-[var(--surface)] p-5 shadow-sm"
+                onSubmit={(e) => { e.preventDefault(); setAuthError(""); login.mutate(); }}
+              >
+                <label className="block text-sm font-semibold" htmlFor="aff-identifier">E-mail ou código</label>
+                <input id="aff-identifier" autoComplete="username" value={identifier} onChange={(e) => setIdentifier(e.target.value)} placeholder="Seu e-mail ou código" className={affInputCls} />
+                <label className="mt-3 block text-sm font-semibold" htmlFor="aff-password">Senha</label>
+                <input id="aff-password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} className={affInputCls} />
+                {authError && <p role="alert" className="mt-3 rounded-xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">{authError}</p>}
+                <button type="submit" disabled={login.isPending || !identifier.trim() || !password} className="font-display mt-4 min-h-12 w-full rounded-full bg-[var(--accent)] font-black text-white disabled:opacity-50">
+                  {login.isPending ? "Entrando..." : "Entrar no meu painel"}
+                </button>
+                <p className="mt-3 text-center text-sm text-[var(--dim)]">
+                  Ainda não criou sua senha? Peça à VF Shop o link privado de ativação.
+                </p>
+              </form>
             )}
-          </>
+            <p className="mt-4 text-center text-sm text-[var(--dim)]">
+              Ainda não é parceira?{" "}
+              <button type="button" onClick={() => go("#/afiliado/cadastro")} className="font-semibold text-[var(--accent)] underline underline-offset-2">
+                Fazer cadastro
+              </button>
+            </p>
+          </section>
         )}
 
         {aff && data && detail && (
@@ -2799,13 +2817,13 @@ export function AffiliatePage({ initialCode }: { initialCode: string }) {
               </p>
               <p className="mt-1 flex items-center gap-2 text-sm font-semibold text-[var(--dim)]">
                 <span className="h-2.5 w-2.5 rounded-full bg-[var(--orange)]" />
-                Vendido no período: {fmtBRL(curRevenue)} · já pago:{" "}
+                Sua comissão no período: {fmtBRL(curRevenue)} · já pago:{" "}
                 {fmtBRL(data.totals.commissionPaidCents)}
               </p>
               <div
                 className="mt-5 flex h-36 items-end gap-1"
                 role="img"
-                aria-label={`Gráfico de vendas do período: total vendido ${fmtBRL(curRevenue)}`}
+                aria-label={`Gráfico de comissão do período: total ${fmtBRL(curRevenue)}`}
               >
                 {chartBuckets.map((b, i) => (
                   <div
@@ -2846,7 +2864,7 @@ export function AffiliatePage({ initialCode }: { initialCode: string }) {
               />
               <StatCard
                 icon={TrendingUp}
-                label="Total vendido"
+                label="Comissão no período"
                 value={fmtBRL(curRevenue)}
                 sub={`${deltaLabel(curRevenue, prevRevenue)} ${ranges.prevLabel}`}
               />
@@ -2858,7 +2876,7 @@ export function AffiliatePage({ initialCode }: { initialCode: string }) {
               />
               <StatCard
                 icon={ReceiptText}
-                label="Ticket médio"
+                label="Comissão média por venda"
                 value={fmtBRL(curTicket)}
                 sub={`${deltaLabel(curTicket, prevTicket)} ${ranges.prevLabel}`}
               />
@@ -2898,7 +2916,7 @@ export function AffiliatePage({ initialCode }: { initialCode: string }) {
               />
               <StatCard
                 icon={BadgeCheck}
-                label="Receita confirmada"
+                label="Comissão confirmada"
                 value={fmtBRL(sum(approved, (s) => s.totalCents))}
               />
               <StatCard
@@ -3447,10 +3465,14 @@ export function AffiliatePage({ initialCode }: { initialCode: string }) {
               <button
                 type="button"
                 onClick={() => {
+                  void api.logoutAffiliate({ sessionToken: affiliateSessionToken() }).catch(() => undefined);
+                  clearAffiliateSession();
                   setCode("");
                   setCodeInput("");
+                  setIdentifier("");
                   setTab("inicio");
                   setDetailSlug("");
+                  void queryClient.invalidateQueries({ queryKey: ["affiliate-panel"] });
                 }}
                 className="flex min-h-11 items-center gap-1.5 rounded-full px-3 text-sm font-extrabold text-red-600"
               >
@@ -3549,13 +3571,13 @@ export function AffiliatePage({ initialCode }: { initialCode: string }) {
                     />
                     <StatCard
                       icon={TrendingUp}
-                      label="Total vendido"
+                      label="Comissão no período"
                       value={fmtBRL(data.totals.revenueCents)}
                     />
                   </div>
                   <p className="mt-3 rounded-2xl bg-[var(--surface)] px-4 py-3 text-sm shadow-sm">
                     Neste mês: {data.totals.monthSalesCount} venda(s) paga(s) ·{" "}
-                    {fmtBRL(data.totals.monthRevenueCents)} vendidos ·{" "}
+                    {fmtBRL(data.totals.monthRevenueCents)} de comissão ·{" "}
                     {fmtBRL(data.totals.monthCommissionCents)} de comissão.
                   </p>
                   <AffiliateFinancePanel aff={aff} />
@@ -3576,7 +3598,7 @@ export function AffiliatePage({ initialCode }: { initialCode: string }) {
                               </p>
                               <p className="text-xs text-[var(--dim)]">
                                 {bp.salesCount} venda(s) paga(s) ·{" "}
-                                {fmtBRL(bp.revenueCents)} vendidos
+                                {fmtBRL(bp.revenueCents)} de comissão
                               </p>
                             </div>
                             <p className="rounded-full bg-emerald-50 px-2.5 py-1 text-sm font-bold text-emerald-700">

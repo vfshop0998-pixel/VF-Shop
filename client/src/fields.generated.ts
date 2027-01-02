@@ -1437,6 +1437,10 @@ export const FIELDS = {
       "required": true,
       "maxLength": 40
     },
+    "sessionToken": {
+      "name": "sessionToken",
+      "maxLength": 200
+    },
     "dataBase64": {
       "name": "dataBase64",
       "minLength": 10,
@@ -1453,6 +1457,10 @@ export const FIELDS = {
       "minLength": 2,
       "required": true,
       "maxLength": 40
+    },
+    "sessionToken": {
+      "name": "sessionToken",
+      "maxLength": 200
     },
     "dataBase64": {
       "name": "dataBase64",
@@ -1645,6 +1653,10 @@ export const FIELDS = {
       "required": true,
       "maxLength": 40
     },
+    "sessionToken": {
+      "name": "sessionToken",
+      "maxLength": 200
+    },
     "endpoint": {
       "name": "endpoint",
       "maxLength": 2000
@@ -1656,6 +1668,10 @@ export const FIELDS = {
       "minLength": 2,
       "required": true,
       "maxLength": 40
+    },
+    "sessionToken": {
+      "name": "sessionToken",
+      "maxLength": 200
     },
     "endpoint": {
       "name": "endpoint",
@@ -1687,6 +1703,10 @@ export const FIELDS = {
       "required": true,
       "maxLength": 40
     },
+    "sessionToken": {
+      "name": "sessionToken",
+      "maxLength": 200
+    },
     "endpoint": {
       "name": "endpoint",
       "maxLength": 2000,
@@ -1700,6 +1720,10 @@ export const FIELDS = {
       "minLength": 2,
       "required": true,
       "maxLength": 40
+    },
+    "sessionToken": {
+      "name": "sessionToken",
+      "maxLength": 200
     }
   },
   "listOrders": {
@@ -1747,12 +1771,64 @@ export const FIELDS = {
       "maxLength": 40
     }
   },
+  "affiliateLogin": {
+    "identifier": {
+      "name": "identifier",
+      "minLength": 2,
+      "required": true,
+      "maxLength": 160
+    },
+    "password": {
+      "name": "password",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 200
+    }
+  },
+  "activateAffiliateAccess": {
+    "token": {
+      "name": "token",
+      "minLength": 20,
+      "required": true,
+      "maxLength": 200
+    },
+    "password": {
+      "name": "password",
+      "minLength": 8,
+      "required": true,
+      "maxLength": 200
+    }
+  },
+  "logoutAffiliate": {
+    "sessionToken": {
+      "name": "sessionToken",
+      "maxLength": 200
+    }
+  },
+  "createAffiliateAccessLink": {
+    "pin": {
+      "name": "pin",
+      "minLength": 1,
+      "required": true,
+      "maxLength": 40
+    },
+    "code": {
+      "name": "code",
+      "minLength": 2,
+      "required": true,
+      "maxLength": 40
+    }
+  },
   "getAffiliatePanel": {
     "code": {
       "name": "code",
       "minLength": 2,
       "required": true,
       "maxLength": 40
+    },
+    "sessionToken": {
+      "name": "sessionToken",
+      "maxLength": 200
     }
   },
   "createAffiliateCoupon": {
@@ -1761,6 +1837,10 @@ export const FIELDS = {
       "minLength": 2,
       "required": true,
       "maxLength": 40
+    },
+    "sessionToken": {
+      "name": "sessionToken",
+      "maxLength": 200
     },
     "code": {
       "name": "code",
@@ -1788,6 +1868,10 @@ export const FIELDS = {
       "required": true,
       "maxLength": 40
     },
+    "sessionToken": {
+      "name": "sessionToken",
+      "maxLength": 200
+    },
     "code": {
       "name": "code",
       "minLength": 1,
@@ -1813,6 +1897,10 @@ export const FIELDS = {
       "required": true,
       "maxLength": 40
     },
+    "sessionToken": {
+      "name": "sessionToken",
+      "maxLength": 200
+    },
     "metaPixelId": {
       "name": "metaPixelId",
       "maxLength": 30
@@ -1833,6 +1921,10 @@ export const FIELDS = {
       "required": true,
       "maxLength": 40
     },
+    "sessionToken": {
+      "name": "sessionToken",
+      "maxLength": 200
+    },
     "customLogoUrl": {
       "name": "customLogoUrl",
       "maxLength": 2000
@@ -1848,6 +1940,10 @@ export const FIELDS = {
       "minLength": 2,
       "required": true,
       "maxLength": 40
+    },
+    "sessionToken": {
+      "name": "sessionToken",
+      "maxLength": 200
     },
     "pixType": {
       "name": "pixType"
@@ -1890,6 +1986,10 @@ export const FIELDS = {
       "minLength": 2,
       "required": true,
       "maxLength": 40
+    },
+    "sessionToken": {
+      "name": "sessionToken",
+      "maxLength": 200
     },
     "amountCents": {
       "name": "amountCents",
@@ -1939,6 +2039,10 @@ export const FIELDS = {
       "minLength": 2,
       "required": true,
       "maxLength": 40
+    },
+    "sessionToken": {
+      "name": "sessionToken",
+      "maxLength": 200
     },
     "offer": {
       "topBarEnabled": {
@@ -2035,6 +2139,10 @@ export const FIELDS = {
       "required": true,
       "maxLength": 40
     },
+    "sessionToken": {
+      "name": "sessionToken",
+      "maxLength": 200
+    },
     "url": {
       "name": "url",
       "maxLength": 2000,
@@ -2054,6 +2162,10 @@ export const FIELDS = {
       "minLength": 2,
       "required": true,
       "maxLength": 40
+    },
+    "sessionToken": {
+      "name": "sessionToken",
+      "maxLength": 200
     },
     "slug": {
       "name": "slug",
@@ -2276,6 +2388,10 @@ export const FIELDS = {
       "required": true,
       "maxLength": 40
     },
+    "sessionToken": {
+      "name": "sessionToken",
+      "maxLength": 200
+    },
     "slug": {
       "name": "slug",
       "minLength": 1,
@@ -2320,6 +2436,10 @@ export const FIELDS = {
       "minLength": 2,
       "required": true,
       "maxLength": 40
+    },
+    "sessionToken": {
+      "name": "sessionToken",
+      "maxLength": 200
     },
     "productSlug": {
       "name": "productSlug",
@@ -2569,6 +2689,12 @@ export const FIELDS = {
       "type": "email",
       "required": true
     },
+    "password": {
+      "name": "password",
+      "minLength": 8,
+      "required": true,
+      "maxLength": 200
+    },
     "trafficSources": {
       "name": "trafficSources"
     },
@@ -2589,6 +2715,10 @@ export const FIELDS = {
       "minLength": 2,
       "required": true,
       "maxLength": 40
+    },
+    "sessionToken": {
+      "name": "sessionToken",
+      "maxLength": 200
     }
   },
   "createAssistedCheckoutLink": {
@@ -2597,6 +2727,10 @@ export const FIELDS = {
       "minLength": 2,
       "required": true,
       "maxLength": 40
+    },
+    "sessionToken": {
+      "name": "sessionToken",
+      "maxLength": 200
     },
     "kind": {
       "name": "kind"
@@ -3389,6 +3523,10 @@ export const FIELDS = {
       "required": true,
       "maxLength": 40
     },
+    "sessionToken": {
+      "name": "sessionToken",
+      "maxLength": 200
+    },
     "market": {
       "name": "market"
     }
@@ -3708,6 +3846,10 @@ export const FIELDS = {
       "minLength": 2,
       "required": true,
       "maxLength": 40
+    },
+    "sessionToken": {
+      "name": "sessionToken",
+      "maxLength": 200
     },
     "command": {
       "name": "command",

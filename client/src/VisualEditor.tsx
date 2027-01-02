@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { affiliateSessionToken } from "./affiliate-session";
 import {
   ArrowDown,
   ArrowLeft,
@@ -287,6 +288,7 @@ async function uploadImage(upload: VisualUpload, file: File): Promise<string> {
           mimeType: prepared.mimeType,
         })
       : await api.uploadAffiliateImage({
+          sessionToken: affiliateSessionToken(),
           code: upload.code,
           dataBase64: prepared.dataBase64,
           mimeType: prepared.mimeType,
@@ -315,6 +317,7 @@ async function uploadVideo(upload: VisualUpload, file: File): Promise<string> {
           mimeType: mime,
         })
       : await api.uploadAffiliateVideo({
+          sessionToken: affiliateSessionToken(),
           code: upload.code,
           dataBase64: r.dataBase64,
           mimeType: mime,
